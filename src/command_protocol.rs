@@ -107,6 +107,7 @@ enum Parser {
     Players,
     SinglePlayer,
     Component,
+    GameMode,
     Profiles,
     Message,
 }
@@ -235,6 +236,7 @@ impl Tree {
                             output.varint(7);
                         }
                         Parser::Component => {output.varint(17);},
+                        Parser::GameMode => {output.varint(41);},
                         Parser::Message => {
                             output.varint(19);
                         }
@@ -325,6 +327,7 @@ pub fn native_command_tree(permission_level: u8) -> Result<Packet> {
     let objective=tree.argument(trigger,"objective",Parser::Objective,true);
     for name in ["add","set"] {let branch=tree.literal(objective,name,false);tree.argument(branch,"value",Parser::SignedInteger,false);}
     if permission_level>=2 {
+        let gamemode=tree.literal(0,"gamemode",false);let mode=tree.argument(gamemode,"gamemode",Parser::GameMode,false);tree.argument(mode,"target",Parser::Players,false);
         let title=tree.literal(0,"title",false);let targets=tree.argument(title,"targets",Parser::Players,false);tree.nodes[targets].executable=false;
         for name in ["clear","reset"]{tree.literal(targets,name,true);}
         for name in ["title","subtitle","actionbar"]{let branch=tree.literal(targets,name,false);tree.argument(branch,"title",Parser::Component,false);}
@@ -669,7 +672,7 @@ fn administration_suggestions_with_time(
         && "worldborder".starts_with(&lowered) && remaining!="worldborder" {matches.push("worldborder".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none()
         && "setworldspawn".starts_with(&lowered) && remaining!="setworldspawn" {matches.push("setworldspawn".to_owned());}
-    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["experience","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
+    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["experience","gamemode","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
     if include_time && permission_level>=2 && last_separator.is_none() && "recipe".starts_with(&lowered) && remaining!="recipe" {matches.push("recipe".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none() && "say".starts_with(&lowered) && remaining!="say" {matches.push("say".to_owned());}
     if include_time && last_separator.is_none() {for name in ["msg","tell","w"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
@@ -761,6 +764,13 @@ mod native_weather_tests {
 pub fn tellraw_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
     let leading=usize::from(request.command.starts_with('/'));
     let s=crate::commands::tellraw_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn gamemode_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::gamemode_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
     let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
     let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
 }

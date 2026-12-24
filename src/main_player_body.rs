@@ -117,7 +117,6 @@ impl<'a> BodyHooks<'a> {
             item_runtime,
             player_random,
             player_lifecycle,
-            player_damage,
             world_interactions,
             ..
         } = &mut *self.players;
@@ -129,7 +128,6 @@ impl<'a> BodyHooks<'a> {
             lifecycle: player_lifecycle
                 .get_mut(&self.uuid)
                 .context("native body lifecycle missing")?,
-            damage: player_damage,
             manager: &chunk_runtime.manager,
             region: self.region,
             fluid_shapes: &mut world_interactions.fluid_shapes,
@@ -160,7 +158,6 @@ impl<'a> BodyHooks<'a> {
             gameplay,
             player_lifecycle,
             player_food_runtime,
-            player_damage,
             ..
         } = &mut *self.players;
         let lifecycle = player_lifecycle
@@ -174,8 +171,7 @@ impl<'a> BodyHooks<'a> {
                 main_player_food::MainFoodServices {
                     registry,
                     gameplay,
-                    damage: player_damage,
-                    events: self.events,
+                            events: self.events,
                 },
             ),
             _ => {
@@ -186,8 +182,7 @@ impl<'a> BodyHooks<'a> {
                     main_player_food::MainFoodServices {
                         registry,
                         gameplay,
-                        damage: player_damage,
-                        events: self.events,
+                                    events: self.events,
                     },
                 )?;
                 player_food_runtime.send_health_changes(
@@ -197,8 +192,7 @@ impl<'a> BodyHooks<'a> {
                     main_player_food::MainFoodServices {
                         registry,
                         gameplay,
-                        damage: player_damage,
-                        events: self.events,
+                                    events: self.events,
                     },
                 )?;
                 Ok(())
@@ -527,7 +521,7 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
         if life.abilities.invulnerable && source != "out_of_world" {
             return Ok(false);
         }
-        Ok(self.players.player_damage.hurt(self.id, source, amount))
+        Ok(super::main_player_damage::hurt(self.id, source, amount))
     }
     fn body_oxygen_bonus(&self) -> Result<f64> {
         let head = self
@@ -873,7 +867,7 @@ impl LivePlayers {
                     runs_normally: true,
                     disable_elytra_movement_check: false,
                     singleplayer_owner: false,
-                    flight_allowed: self.allow_flight,
+                    flight_allowed: self.game_modes.allow_flight,
                 },
                 rain_known_absent: !self.world_context.weather().is_raining(),
                 dead_or_dying: false,

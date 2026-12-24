@@ -95,6 +95,7 @@ fn english_template(key: &str) -> &'static str {
         "parsing.int.invalid" => "Invalid integer '%s'",
         "parsing.bool.invalid" => "Invalid boolean, expected 'true' or 'false' but found '%s'",
         "parsing.quote.escape" => "Invalid escape sequence '\\%s' in quoted string",
+        "argument.gamemode.invalid" => "Unknown game mode: %s",
         "argument.literal.incorrect" => "Expected literal %s",
         "argument.long.big" => "Long must not be more than %s, found %s",
         "argument.long.low" => "Long must not be less than %s, found %s",

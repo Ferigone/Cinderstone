@@ -200,7 +200,6 @@ pub(super) fn prepare_furnace_experience(
 ) -> Result<PreparedFurnaceExperience> {
     require_native_experience_world(world, players)?;
     let player = players.registry.get(id).context("XP actor missing")?;
-    require_no_mending(players.containers.get(&id).context("XP actor inventory missing")?)?;
     let at = Vec3::new(player.position.x, player.position.y, player.position.z);
     ensure!(players.native_body_ready.contains(&id), "XP actor body is not FULL-ready");
     let index = players.item_runtime.prepare_experience_index()?;
@@ -462,40 +461,6 @@ pub(super) fn prepare_grindstone_experience_after_drops(
 
 /// Mending requires the actual equipped-item/enchantment effect owner. The
 /// bounded host rejects that path before consuming a reward or pickup delay.
-fn require_no_mending(container: &SharedContainer) -> Result<()> {
-    let id = mending_id()?;
-    container.read(|menu| -> Result<()> {
-        let equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&menu.inventory)?;
-        for slot in EquipmentSlot::ALL {
-            let stack = equipment.get(slot);
-            if stack.is_empty() || stack.component_value(3)?.and_then(|v|v.as_i64()).unwrap_or(0) <= 0 { continue; }
-            if let Some(enchantments) = stack.component_value(9)? {
-                ensure!(!enchantments["enchantments"].as_array().context("invalid item enchantments")?.iter()
-                    .any(|e|e["id"].as_i64()==Some(i64::from(id))&&e["level"].as_i64().unwrap_or(0)>0),
-                    "XP repair requires the actual Mending effect owner");
-            }
-        }
-        Ok(())
-    })?
-}
-fn mending_id() -> Result<i32> {
-    static ID: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    if let Some(id) = ID.get() { return Ok(*id); }
-    let capture: serde_json::Value = serde_json::from_str(include_str!("../fixtures/configuration.json"))?;
-    for packet in capture["packets"].as_array().context("configuration packets missing")? {
-        if packet["name"] != "registry_data" { continue; }
-        let bytes = STANDARD.decode(packet["payload"].as_str().context("registry payload missing")?)?;
-        let mut r = Reader::new(&bytes);
-        if r.string(32767)? != "minecraft:enchantment" { continue; }
-        for index in 0..r.varint()? {
-            let name = r.string(32767)?;
-            if r.bool()? { let (_,n)=Tag::decode_anonymous_prefix(r.remaining())?;r.bytes(n)?; }
-            if name == "minecraft:mending" { let _=ID.set(index);return Ok(index); }
-        }
-    }
-    bail!("pinned Mending definition missing")
-}
-
 struct OrbServices<'a> {
     items: &'a mut RuntimeEntities,
     hooks: MainPressurePlateEntities<'a>,
@@ -674,24 +639,25 @@ impl MainExperienceRuntime {
         &mut self, handle:EntityHandle, id:i32, physical:&EntityPhysicalState,
         items:&mut RuntimeEntities, registry:&mut EntityRegistry,
         lifecycles:&mut BTreeMap<[u8;16],PlayerLifecycle>, containers:&BTreeMap<i32,SharedContainer>,
-        events:&broadcast::Sender<PlayerEvent>,
+        random:&mut LegacyRandomSource,events:&broadcast::Sender<PlayerEvent>,
     )->Result<()> {
         if self.pickup_delay.get(&id).copied().unwrap_or(0)!=0 { return Ok(()); }
         let Some(orb)=self.orbs.get(&handle.id).filter(|o|o.handle==Some(handle)&&!o.state.removed) else { return Ok(()); };
         if !physical.bounds.inflate(Vec3::new(1.,0.5,1.)).intersects(&orb.state.bounds) { return Ok(()); }
         let player=registry.get(id).context("XP player missing")?;
         if player.gamemode==3 || !matches!(player.entity_data.get(9),Some(MetadataValue::Float(h))if *h>0.) {return Ok(());}
-        require_no_mending(containers.get(&id).context("XP player container missing")?)?;
         let uuid=player.profile.uuid;
         let score=match player.entity_data.get(16){Some(MetadataValue::Int(v))=>*v,_=>bail!("XP score owner missing")};
         let amount=orb.state.value;
         let audience=orb.seen.iter().copied().collect::<Vec<_>>();
         let lifecycle=lifecycles.get_mut(&uuid).context("XP lifecycle missing")?;
+        let rest=containers.get(&id).context("XP player container missing")?
+            .transact(|menu|Ok((menu.repair_with_experience(amount,random)?,vec![])))?;
         let mut xp=lifecycle.experience.clone();let mut levels=Vec::new();let mut previous=xp.level;
-        experience::give_experience_points(&mut xp,amount,|level|{if level>previous||(previous==i32::MAX&&level==0){levels.push(level);}previous=level;Ok(())})?;
+        if rest>0 {experience::give_experience_points(&mut xp,rest,|level|{if level>previous||(previous==i32::MAX&&level==0){levels.push(level);}previous=level;Ok(())})?;}
         self.pickup_delay.insert(id,2);
         emit(events,audience,vec![experience::take_packet(handle.id,id)]);
-        registry.set_entity_data(id,16,MetadataValue::Int(score.wrapping_add(amount)),false)?;
+        registry.set_entity_data(id,16,MetadataValue::Int(score.wrapping_add(rest.max(0))),false)?;
         lifecycle.experience=xp;
         self.level_up_sounds(id,&levels,physical,items,registry,events)?;
         // The embedding Player.doTick sends SetExperience from finish_player_tick.
@@ -720,7 +686,8 @@ impl LivePlayers {
         events:&broadcast::Sender<PlayerEvent>)->Result<()> {
         self.gameplay.require_supported_floor()?;
         self.experience_runtime.pickup_one(handle,id,physical,&mut self.item_runtime,&mut self.registry,
-            &mut self.player_lifecycle,&self.containers,events)
+            &mut self.player_lifecycle,&self.containers,
+            self.player_random.get_mut(&id).context("XP player random missing")?,events)
     }
     pub(super) fn pickup_native_experience_for_player(&mut self,id:i32,physical:&EntityPhysicalState,
         events:&broadcast::Sender<PlayerEvent>)->Result<()> {

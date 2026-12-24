@@ -248,6 +248,47 @@ impl PlayerContainer {
         self.add_pickup_to_inventory(&mut result, false)?;
         Ok(if result.is_empty() { ItemStack::empty() } else { result })
     }
+    /// `ExperienceOrb.repairPlayerItems`: Mending spends the experience on
+    /// random damaged equipment. Returns what is left for the player. The
+    /// ordinary menu phase sends the repaired slots.
+    pub fn repair_with_experience(
+        &mut self,
+        mut value: i32,
+        player_random: &mut crate::random::LegacyRandomSource,
+    ) -> Result<i32> {
+        use crate::loot::{enchant::item_enchantment_level, function::set_damage_value};
+        // EquipmentSlot.values(); a player has no BODY slot.
+        let slots = [36 + self.inventory.selected_hotbar(), 45, 8, 7, 6, 5];
+        loop {
+            let mut damaged = Vec::new();
+            for slot in slots {
+                let stack = &self.inventory.slots()[slot];
+                if stack.is_damageable()?
+                    && stack.damage_value()? > 0
+                    && item_enchantment_level(stack, "minecraft:mending")? > 0
+                {
+                    damaged.push(slot);
+                }
+            }
+            if damaged.is_empty() {
+                return Ok(value);
+            }
+            let slot = damaged[player_random.next_bounded_i32(damaged.len() as i32)? as usize];
+            let mut stack = self.inventory.slots()[slot].clone();
+            let damage = stack.damage_value()?;
+            let repairable = value.wrapping_mul(2).max(0);
+            let repaired = repairable.min(damage);
+            set_damage_value(&mut stack, damage - repaired)?;
+            self.inventory.set_slot_authoritative(slot, stack);
+            if repaired <= 0 {
+                return Ok(0);
+            }
+            value -= repaired.wrapping_mul(value) / repairable;
+            if value <= 0 {
+                return Ok(0);
+            }
+        }
+    }
     /// Send one hand slot again although the server never changed it, because
     /// the client predicted a use which was refused.
     pub fn resync_hand_slot(&mut self, hand: i32) -> Result<Packet> {
@@ -1247,6 +1288,35 @@ mod tests {
     use super::*;
     include!("../tools/selected_drop_tests.rs");
     include!("../tools/container_local_listener_tests.rs");
+    #[test]
+    fn mending_spends_experience_on_damaged_equipment() {
+        use crate::loot::{enchant::{enchant, new_stack}, function::set_damage_value};
+        let mended = |item: &str, damage: i32| {
+            let mut stack = new_stack(item).unwrap();
+            enchant(&mut stack, "minecraft:mending", 1).unwrap();
+            set_damage_value(&mut stack, damage).unwrap();
+            stack
+        };
+        let mut random = crate::random::LegacyRandomSource::new(1);
+        let before = random.state48();
+        let mut menu = PlayerContainer::new();
+        assert_eq!(menu.repair_with_experience(7, &mut random).unwrap(), 7);
+        // An undamaged Mending item takes nothing and draws nothing.
+        menu.set_hand_stack(0, mended("minecraft:iron_pickaxe", 0)).unwrap();
+        assert_eq!(menu.repair_with_experience(7, &mut random).unwrap(), 7);
+        assert_eq!(random.state48(), before);
+        // Two durability for each point; the odd half point is lost as in Java.
+        menu.set_hand_stack(0, mended("minecraft:iron_pickaxe", 5)).unwrap();
+        assert_eq!(menu.repair_with_experience(7, &mut random).unwrap(), 7 - 5 * 7 / 14);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap().damage_value().unwrap(), 0);
+        menu.set_hand_stack(0, mended("minecraft:iron_pickaxe", 100)).unwrap();
+        assert_eq!(menu.repair_with_experience(7, &mut random).unwrap(), 0);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap().damage_value().unwrap(), 86);
+        // The remainder goes to another damaged item before the player.
+        menu.set_hand_stack(0, mended("minecraft:iron_pickaxe", 4)).unwrap();
+        menu.set_hand_stack(1, mended("minecraft:shield", 4)).unwrap();
+        assert_eq!(menu.repair_with_experience(10, &mut random).unwrap(), 6);
+    }
     fn check_drop_arguments(actual: &[DroppedStack], expected: &serde_json::Value) {
         let flags = expected["drop_flags"]
             .as_array()

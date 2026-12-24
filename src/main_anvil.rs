@@ -328,6 +328,10 @@ impl Server {
             return Ok(());
         }
         if matches!(&request, AnvilRequest::Click(_) | AnvilRequest::Rename(_)) {
+            // The next tick retires a menu whose player left creative mode.
+            if players.registry.get(id).is_some_and(|player| player.gamemode != 1) {
+                return Ok(());
+            }
             main_anvil_dispatch::require_anvil_actor(players, id)?;
             let player = players
                 .registry

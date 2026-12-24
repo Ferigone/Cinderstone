@@ -338,7 +338,7 @@ impl Server {
         let Some(kind) = native_block_entities::container_kind(state) else {
             return Ok(false);
         };
-        if !can_reach_block(player.position, player.metadata, target) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
             return Ok(true);
         }
         ensure!((0..=1).contains(&hand), "invalid interaction hand");

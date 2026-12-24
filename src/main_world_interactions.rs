@@ -597,15 +597,8 @@ impl Server {
             return Ok(MainInteractionResult::Pass);
         }
         if !geometry::valid_use_item_hit_location(target, hit)
-            || !can_reach_block(player.position, player.metadata, target)
+            || !can_reach_block(player.position, player.metadata, player.gamemode, target)
         {
-            return Ok(MainInteractionResult::Rejected);
-        }
-        let eyes = geometry::player_eye_position(
-            Vec3::new(player.position.x, player.position.y, player.position.z),
-            player_physics::player_dimensions(player.metadata.pose, 1.)?.eye_height);
-        if !geometry::can_interact_with_block(eyes, target,
-            block_interaction_range(player.gamemode), geometry::INTERACTION_VERIFICATION_BUFFER) {
             return Ok(MainInteractionResult::Rejected);
         }
         let container = players
@@ -789,7 +782,7 @@ impl Server {
         if !(world::MIN_Y..=world::MAX_Y).contains(&at.1) {
             return Ok(MainInteractionResult::Rejected);
         }
-        if !can_reach_block(player.position, player.metadata, at) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, at) {
             return Ok(MainInteractionResult::Rejected);
         }
         let powder_owner = players.block_runtime.concrete_powder_owner()?.clone();

@@ -282,7 +282,6 @@ pub(super) struct MainMotionHooks<'a> {
     pub(super) registry: &'a EntityRegistry,
     pub(super) gameplay: &'a mut MainItemGameplay,
     pub(super) lifecycle: &'a mut PlayerLifecycle,
-    pub(super) damage: &'a mut super::main_player_damage::PlayerDamageBoundary,
     pub(super) manager: &'a mc121_rust::runtime_chunk_manager::RuntimeChunkManager,
     pub(super) region: Option<main_chunk_runtime::CurrentChunkQueryRegion>,
     pub(super) fluid_shapes: &'a mut mc121_rust::fluid_physics::FluidShapeCache,
@@ -399,7 +398,7 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
             }
             if !invulnerable {
                 let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
-                self.damage.hurt(self.id, "in_fire", if soul { 2. } else { 1. });
+                super::main_player_damage::hurt(self.id, "in_fire", if soul { 2. } else { 1. });
             }
             Ok(())
         } else {
@@ -539,7 +538,7 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         let damage =
             mc121_rust::survival::calculate_fall_damage(fall_distance, 1., 3., 1., false);
         if damage > 0 {
-            self.damage.hurt(self.id, "fall", damage as f32);
+            super::main_player_damage::hurt(self.id, "fall", damage as f32);
         }
         Ok(())
     }
@@ -670,7 +669,7 @@ impl LivePlayers {
                 runs_normally: true,
                 disable_elytra_movement_check: false,
                 singleplayer_owner: false,
-                flight_allowed: self.allow_flight,
+                flight_allowed: self.game_modes.allow_flight,
             },
             rain_known_absent: !self.world_context.weather().is_raining(),
             dead_or_dying: matches!(player.entity_data.get(9),Some(MetadataValue::Float(v)) if *v<=0.),

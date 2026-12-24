@@ -32,7 +32,6 @@ pub(super) struct MainFoodFacts {
 pub(super) struct MainFoodServices<'a> {
     pub registry: &'a mut EntityRegistry,
     pub gameplay: &'a mut MainItemGameplay,
-    pub damage: &'a mut super::main_player_damage::PlayerDamageBoundary,
     pub events: &'a broadcast::Sender<PlayerEvent>,
 }
 
@@ -263,7 +262,7 @@ impl PlayerFoodHost for NativeFoodHost<'_> {
     }
     fn hurt_starvation(&mut self, amount: f32) -> Result<bool> {
         // Starvation does not bypass creative Player invulnerability.
-        Ok(!self.invulnerable && self.services.damage.hurt(self.id, "starve", amount))
+        Ok(!self.invulnerable && super::main_player_damage::hurt(self.id, "starve", amount))
     }
     fn is_alive(&mut self) -> Result<bool> {
         // Registry membership establishes !removed for this live callback.
@@ -322,7 +321,6 @@ impl super::LivePlayers {
             MainFoodServices {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
-                damage: &mut self.player_damage,
                 events,
             },
         )
@@ -350,7 +348,6 @@ impl super::LivePlayers {
             MainFoodServices {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
-                damage: &mut self.player_damage,
                 events,
             },
         )?;
@@ -361,7 +358,6 @@ impl super::LivePlayers {
             MainFoodServices {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
-                damage: &mut self.player_damage,
                 events,
             },
         )?;

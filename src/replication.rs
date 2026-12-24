@@ -309,6 +309,14 @@ impl PlayerTracker {
                     packets.push(entity::player_info_update(std::slice::from_ref(&known.player), 0x02)?);
                 }
             }
+            EntityEvent::GameMode { uuid, gamemode, .. } => {
+                if let Some(known) = self.known.get_mut(&id) {
+                    known.player.gamemode = *gamemode;
+                    known.revision = update.revision;
+                    packets.push(entity::game_mode_packet(*uuid, *gamemode));
+                    self.reconcile_visibility(id, loaded, &mut packets)?;
+                }
+            }
             EntityEvent::Move { current, .. } => {
                 current.validate()?;
                 if let Some(player) = self.known.get_mut(&id) {

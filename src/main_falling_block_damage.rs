@@ -157,13 +157,15 @@ impl<A: FallingBlockDamageActor> FallingBlockDamageHost<A> for MainFallingDamage
         Ok(targets)
     }
     fn hurt_target(&mut self, _actor: &mut A, target: &Self::Target,
-        source: &Self::DamageSource, _amount: f32) -> Result<()> {
+        source: &Self::DamageSource, amount: f32) -> Result<()> {
         ensure!(Arc::ptr_eq(&source.registry, &self.damage_types.0)
             && source.registry.values.get(source.type_index).is_some()
             && source.direct_entity == self.actor && source.causing_entity == self.actor,
             "foreign actual falling damage source holder");
         ensure!(self.items.entity_kind(*target) == Some(EntityKind::Player), "stale falling victim");
-        bail!("actual survival LivingEntity.hurt owner is not connected to falling damage")
+        let name = if source.type_index == source.registry.falling_anvil { "falling_anvil" } else { "falling_block" };
+        main_player_damage::hurt(target.id, name, amount);
+        Ok(())
     }
     fn state_in_anvil_tag(&mut self, state: u32) -> Result<bool> {
         mc121_rust::placement::placement_block_name(state)?;

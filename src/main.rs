@@ -147,6 +147,7 @@ mod main_recipe_command;
 mod main_experience_command;
 mod main_tellraw_command;
 mod main_title_command;
+mod main_gamemode;
 mod main_chat_dispatch;
 mod main_chat_keys;
 mod main_connection;
@@ -568,9 +569,7 @@ struct LivePlayers {
     motion: BTreeMap<i32, PlayerMotionTracker>,
     player_motion_runtime: main_player_motion_hooks::MainPlayerMotionRuntime,
     player_food_runtime: main_player_food::MainPlayerFoodRuntime,
-    player_damage: main_player_damage::PlayerDamageBoundary,
-    /// `allow-flight` of server.properties.
-    allow_flight: bool,
+    game_modes: main_gamemode::GameModeSettings,
     item_use_runtime: main_item_use::MainItemUseRuntime,
     math_random: Option<mc121_rust::item_use::JdkMathRandom>,
     native_body_ready: BTreeSet<i32>,
@@ -844,8 +843,7 @@ impl LivePlayers {
             motion: BTreeMap::new(),
             player_motion_runtime: main_player_motion_hooks::MainPlayerMotionRuntime::new(),
             player_food_runtime: main_player_food::MainPlayerFoodRuntime::default(),
-            player_damage: main_player_damage::PlayerDamageBoundary::default(),
-            allow_flight: false,
+            game_modes: main_gamemode::GameModeSettings::default(),
             item_use_runtime: main_item_use::MainItemUseRuntime::default(),
             math_random: None,
             native_body_ready: BTreeSet::new(),
@@ -3104,6 +3102,9 @@ async fn main() -> Result<()> {
     let mut connection_settings = mc121_rust::connection_settings::DedicatedConnectionSettings::try_from_lookup(
         |key| main_administration::property_value_from_bytes(&property_bytes, key),
     )?;
+    let game_modes = main_gamemode::GameModeSettings::load(
+        |key| main_administration::property_value_from_bytes(&property_bytes, key),
+    )?;
     if let Some(value) = options.rate_limit { connection_settings.rate_limit = value; }
     if let Some(value) = options.compression_threshold { connection_settings.network_compression_threshold = value; }
     if let Some(value) = options.secure_profile_override { connection_settings.enforce_secure_profile = value; }
@@ -3148,6 +3149,7 @@ async fn main() -> Result<()> {
         entity_events.clone(),
     );
     let mut next_entity_id = 1;
+    players.game_modes = game_modes;
     players.math_random = Some(mc121_rust::item_use::JdkMathRandom::fresh()?);
     players.redstone_runtime.configure_neighbor_limit(options.max_chained_neighbor_updates);
     players.native_difficulty = mc121_rust::survival::Difficulty::from_id(options.difficulty);
@@ -3867,9 +3869,11 @@ async fn play(
         let mut player = PlayerState::new(entity_id, profile, position)?;
         let (inventory, stats, mut lifecycle) = if let Some(saved) = saved {
             saved.apply_to_player(&mut player)?;
+            player.gamemode = players.game_modes.admission_mode(Some(player.gamemode));
             (saved.inventory, saved.stats, saved.lifecycle)
         } else {
             seed_admission = main_player_data::EnchantmentSeedAdmission::NewPlayer;
+            player.gamemode = players.game_modes.admission_mode(None);
             let mut stats = PlayerStats::default();
             if let Some(root) = &server.options.anvil_world {
                 let uuid_text = mc121_rust::player_data::uuid_string(uuid);
@@ -3889,6 +3893,8 @@ async fn play(
                 PlayerLifecycle::new("minecraft:overworld", player.gamemode)?,
             )
         };
+        // ServerPlayer.loadGameTypes derives the abilities from the mode again.
+        lifecycle.abilities.apply_game_mode(player.gamemode);
         ensure!(
             lifecycle.dimension == "minecraft:overworld",
             "saved player dimension is unsupported by this world host"
@@ -4059,22 +4065,7 @@ async fn play(
     let spawn_packet = server.default_spawn_packet().await?;
     send(&codec, &mut writer, spawn_packet.id, spawn_packet.payload).await?;
     send_packets(&codec, &mut writer, initial_world.weather_packets(false)).await?;
-    send(
-        &codec,
-        &mut writer,
-        0x38,
-        encoded(|w| {
-            let abilities = &login_lifecycle.abilities;
-            let flags = u8::from(abilities.invulnerable)
-                | (u8::from(abilities.flying) << 1)
-                | (u8::from(abilities.may_fly) << 2)
-                | (u8::from(abilities.instant_build) << 3);
-            w.u8(flags)
-                .f32(abilities.flying_speed)
-                .f32(abilities.walking_speed);
-        }),
-    )
-    .await?;
+    send_packets(&codec, &mut writer, vec![main_gamemode::abilities_packet(&login_lifecycle.abilities)]).await?;
     send(
         &codec,
         &mut writer,
@@ -4383,7 +4374,8 @@ async fn play(
                         if server.click_native_furnace(entity_id,&click).await? {continue;}
                         if server.click_native_crafting_table(entity_id,&click).await? {continue;}
                         if server.click_native_container(entity_id,&click).await? {continue;}
-                        let result=server.execute_menu_action(entity_id,&container,|menu|menu.click(&click,gamemode==1,&recipe_context),None).await;
+                        let creative=server.current_game_mode(entity_id)?==1;
+                        let result=server.execute_menu_action(entity_id,&container,|menu|menu.click(&click,creative,&recipe_context),None).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },
                     0x0f => {
@@ -4395,7 +4387,7 @@ async fn play(
                     },
                     0x2f => { let slot=fields.i16()?; fields.finish()?; container.transact(|menu| {menu.inventory.set_selected_hotbar(slot)?;Ok(((),vec![]))})?; server.record_player_action(entity_id)?; },
                     0x32 => {
-                        if gamemode != 1 { continue; }
+                        if server.current_game_mode(entity_id)? != 1 { continue; }
                         let slot=fields.i16()?; let stack=ItemStack::decode_exact(fields.remaining())?;
                         if let Err(error) = main_workstation_components::require_supported_stack(&stack) {
                             // Preserve actual slot/cursor ownership and repair
@@ -4442,7 +4434,7 @@ async fn play(
                         // Release-use returns before destroy-block acknowledgment.
                         if action==5 {server.release_item_use(entity_id).await?;continue;}
                         let (x, y, z) = unpack_position(packed);
-                        let in_reach=can_reach_block(position,server.current_metadata(entity_id)?,(x,y,z));
+                        let in_reach=can_reach_block(position,server.current_metadata(entity_id)?,server.current_game_mode(entity_id)?,(x,y,z));
                         if teleport_confirmed && matches!(action, 0 | 2) && in_reach {
                             let result = server.edit_world_block(entity_id,(x,y,z),0).await?;
                             if result == main_world_interactions::MainInteractionResult::Applied {server.drain_world_interaction_phase().await?;}
@@ -4457,7 +4449,7 @@ async fn play(
                         let direction=[geometry::Direction::Down,geometry::Direction::Up,geometry::Direction::North,geometry::Direction::South,geometry::Direction::West,geometry::Direction::East][face as usize];
                         let hit=Vec3::new(f64::from(target.0)+f64::from(cursor[0]),f64::from(target.1)+f64::from(cursor[1]),f64::from(target.2)+f64::from(cursor[2]));
                         // Java returns before interaction and resync for these invalid hits.
-                        if !can_reach_block(position,server.current_metadata(entity_id)?,target)
+                        if !can_reach_block(position,server.current_metadata(entity_id)?,server.current_game_mode(entity_id)?,target)
                             || !geometry::valid_use_item_hit_location(target,hit) {
                             server.acknowledge_block_changes_up_to(entity_id,sequence)?;
                             continue;
@@ -4629,7 +4621,8 @@ fn item_query_chunk_range(
     ))
 }
 
-fn can_reach_block(position: Position, metadata: PlayerMetadata, block: (i32, i32, i32)) -> bool {
+/// `Player.canInteractWithBlock(pos, 1.0)` without attribute modifiers.
+fn can_reach_block(position: Position, metadata: PlayerMetadata, gamemode: i32, block: (i32, i32, i32)) -> bool {
     let eye_height = player_physics::player_dimensions(metadata.pose, 1.)
         .expect("validated player pose")
         .eye_height;
@@ -4638,7 +4631,7 @@ fn can_reach_block(position: Position, metadata: PlayerMetadata, block: (i32, i3
     geometry::can_interact_with_block(
         eyes,
         block,
-        geometry::CREATIVE_BLOCK_INTERACTION_RANGE,
+        main_world_interactions::block_interaction_range(gamemode),
         geometry::INTERACTION_VERIFICATION_BUFFER,
     )
 }
