@@ -89,6 +89,19 @@ impl MainRandomBlockTicks {
         }
         Ok(())
     }
+    /// `LevelChunkSection.setBlockState` of a committed plan. A chunk without
+    /// counters yet is counted from the world when it first ticks.
+    pub(super) fn observe_loaded(&mut self, plan: &InteractionPlan) -> Result<()> {
+        for event in &plan.events {
+            if let InteractionEvent::Write { position, old_state, state, .. } = event {
+                let chunk = (position.0.div_euclid(16), position.2.div_euclid(16));
+                if self.sections.contains_chunk(chunk, position.1.div_euclid(16), 1) {
+                    self.sections.observe_block_write(*position, *old_state, *state)?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub(super) fn section(&self, chunk: (i32, i32), section_y: i32) -> Result<SectionTickCounters> {
         self.sections.section(chunk, section_y)
     }
@@ -113,6 +126,13 @@ pub(super) struct MainRandomTickReport {
     pub resident_chunks: usize,
     pub executed_chunks: usize,
     pub reports: Vec<((i32, i32), RandomTickReport)>,
+}
+/// Say once per run which random effect has no implementation.
+fn report_skipped(name: &str) {
+    static REPORTED: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+    if REPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(name.to_owned()) {
+        eprintln!("{}", json!({"event":"random_tick_unavailable","name":name}));
+    }
 }
 struct MainRandomHost<'a> {
     fire: MainFireHost<'a>,
@@ -273,11 +293,37 @@ impl RandomBlockTickHost for MainRandomHost<'_> {
     fn thunder(
         &mut self,
         _world: &mut WorldBackend,
-        seed: (i32, i32, i32),
+        _seed: (i32, i32, i32),
         _random: &mut LegacyRandomSource,
         _rand_value: &mut i32,
     ) -> Result<()> {
-        bail!("random thunder seed {seed:?} requires original lightning-target/entity spawning callbacks")
+        // Lightning needs its target search and entity.
+        report_skipped("minecraft:lightning_bolt");
+        Ok(())
+    }
+    fn other_random_block_tick(
+        &mut self,
+        world: &mut WorldBackend,
+        tick: random_block_ticks::SampledBlockTick,
+        random: &mut LegacyRandomSource,
+        _rand_value: &mut i32,
+    ) -> Result<()> {
+        if tick.block_name != "minecraft:ice" {
+            // Growth, oxidation and the like. The block stays as it is; a
+            // missing effect must not end the level tick.
+            report_skipped(tick.block_name);
+            return Ok(());
+        }
+        // IceBlock.randomTick. Fully darkened, raw brightness is the block light.
+        let light = CropRandomTickHost::raw_brightness(self, world, tick.position, 15)?;
+        let blocked = i32::from(mc121_rust::lighting::state_properties(tick.state)?.opacity);
+        if light <= 11 - blocked {
+            return Ok(());
+        }
+        // The water schedules its own fluid tick when it is placed, so the
+        // original's extra neighborChanged on it has nothing left to do.
+        let water = placement::block_named("minecraft:water")?;
+        GrassRandomTickHost::set_block(self, world, tick.position, water, 3, random)
     }
     fn precipitation(
         &mut self,
@@ -485,6 +531,7 @@ impl LivePlayers {
                     active_items,
                     border,
                     random_ticks: Some(random_block_ticks),
+                    loot: None,
                 },
                 rain: rain_context.as_mut(),
                 raining: world_context.weather().is_raining(),

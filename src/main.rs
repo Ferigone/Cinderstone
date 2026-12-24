@@ -618,6 +618,8 @@ struct LivePlayers {
     /// ServerLevel.randomSequences; None where the world seed itself is unknown.
     random_sequences: Option<mc121_rust::loot::sequences::RandomSequences>,
     dig_sessions: BTreeMap<i32, mc121_rust::blocks::breaking::session::DigSession>,
+    /// Loot of blocks that a spreading fluid replaced in this tick.
+    fluid_drops: Vec<((i32, i32, i32), mc121_rust::blocks::breaking::harvest::Drops)>,
     world_interactions: main_world_interactions::WorldInteractionRuntime,
     fluid_runtime: main_fluid_simulation::MainFluidRuntime,
     fire_runtime: main_fire_simulation::MainFireRuntime,
@@ -901,6 +903,7 @@ impl LivePlayers {
             entity_source: None,
             random_sequences: None,
             dig_sessions: BTreeMap::new(),
+            fluid_drops: Vec::new(),
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
             fluid_runtime: main_fluid_simulation::MainFluidRuntime::default(),
             fire_runtime: main_fire_simulation::MainFireRuntime::new(1).expect("native Easy difficulty ID is valid"),
@@ -2322,6 +2325,17 @@ impl Server {
         for id in players.containers.keys().copied().collect::<Vec<_>>() {
             let equipment = players.containers[&id]
                 .read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
+            let mining = main_block_break::mining_attributes_packet(id, &equipment)?;
+            let known = match players.registry.get(id) {
+                Some(player) => main_block_break::mining_attributes_packet(id, &player.equipment)?,
+                None => mining.clone(),
+            };
+            if mining != known {
+                let _ = self.entity_events.send(PlayerEvent::WorldAudience {
+                    recipients: Arc::new(vec![id]),
+                    packets: Arc::new(vec![mining]),
+                });
+            }
             if let Some(event) = players.registry.update_equipment_state(id, equipment)? {
                 equipment_events.insert(id, event);
             }

@@ -236,6 +236,11 @@ struct ToggleFacts {
     open_sound_id: i32,
     close_sound_id: i32,
 }
+/// The open or close sound of a door, trapdoor or fence gate.
+pub(crate) fn toggle_sound(state: u32, open: bool) -> Result<i32> {
+    let facts = toggle_facts(state)?;
+    Ok(if open { facts.open_sound_id } else { facts.close_sound_id })
+}
 fn toggle_facts(state: u32) -> Result<&'static ToggleFacts> {
     static DATA: OnceLock<Vec<ToggleFacts>> = OnceLock::new();
     let name = &facts(state)?.name;
@@ -270,8 +275,7 @@ pub fn game_event_radius(name: &str) -> Result<i32> {
 
 /// Certify the original neighbourChanged callbacks that perform no mutation.
 /// Base BlockBehaviour callbacks are established from the actual declaring
-/// method. Door/trapdoor/gate callbacks additionally read the live signal fact;
-/// they are quiescent only while their stored powered bit already matches it.
+/// method. Callbacks that the redstone executor owns count as settled here.
 /// False preserves work for a further callback executor; it never swallows it.
 pub fn neighbour_notice_is_quiescent(
     position: BlockPosition,
@@ -296,7 +300,7 @@ fn neighbour_notice_quiescent(
     world: &mut impl PlacementWorld,
     fluid_callbacks_done: bool,
 ) -> Result<bool> {
-    let source = facts(source_state)?;
+    facts(source_state)?;
     for direction in [
         Direction::West,
         Direction::East,
@@ -316,23 +320,6 @@ fn neighbour_notice_quiescent(
             "dtb" => {}
             _ if crate::redstone::owns_neighbor_callback(state)? => {}
             "dko" if fluid_callbacks_done => {}
-            "die" if source.min == block.min => {}
-            "die" | "dom" | "dix" => {
-                let mut signal = world.has_neighbor_signal(at)?;
-                if class == "die" && !signal {
-                    signal = world.has_neighbor_signal(step(
-                        at,
-                        if property(state, "half")? == "lower" {
-                            Direction::Up
-                        } else {
-                            Direction::Down
-                        },
-                    ))?;
-                }
-                if property(state, "powered")? != signal.to_string() {
-                    return Ok(false);
-                }
-            }
             _ => return Ok(false),
         }
     }

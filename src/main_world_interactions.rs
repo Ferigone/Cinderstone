@@ -806,6 +806,7 @@ impl Server {
                 eprintln!("{}", json!({"event":"placement_statistic_unsupported","entity_id":id,"reason":format!("{error:#}")}));
             }
         }
+        players.random_block_ticks.observe_loaded(&plan)?;
         players.observe_native_source_edit(world, source_edit, !changes.is_empty())?;
         for change in &changes {
             if let WorldUpdate::Block(b) = change {

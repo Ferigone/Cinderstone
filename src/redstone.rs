@@ -48,6 +48,9 @@ pub trait RedstoneWorld:SignalWorld{
  fn level_event(&mut self,p:Position,event:i32,data:i32)->Result<()>;
  fn entities_on_plate(&mut self,p:Position,mobs_only:bool)->Result<usize>;
  fn arrow_on_button(&mut self,p:Position,s:u32)->Result<bool>;
+ /// `Level.random.nextFloat()`.
+ fn random_float(&mut self)->Result<f32>;
+ fn schedule_water(&mut self,p:Position)->Result<()>;
 }
 #[derive(Default)]pub struct RedstoneRuntime{burnout:VecDeque<(Position,i64)>}
 impl RedstoneRuntime{pub fn new()->Self{Self::default()}fn recent(&mut self,p:Position,now:i64,add:bool)->bool{while self.burnout.front().is_some_and(|(_,t)|now.wrapping_sub(*t)>60){self.burnout.pop_front();}if add{self.burnout.push_back((p,now));}self.burnout.iter().filter(|(at,_)|*at==p).count()>=8}}
@@ -57,12 +60,48 @@ fn diode_priority(w:&mut impl SignalWorld,p:Position,s:u32)->Result<TickPriority
 fn diode_output(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{let d=direction(s)?;let q=step(p,d.opposite());w.update_neighbors(q,s,Some(d))}
 fn switch_neighbors(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{w.update_neighbors(p,s,None)?;w.update_neighbors(step(p,connected(s)?.opposite()),s,None)}
 pub fn owns_scheduled_callback(s:u32,delay:i32)->Result<bool>{let b=block(s)?;Ok(match b.class.as_str(){"dmc"=>delay==4,"dlj"=>delay==2,"dmg"=>matches!(delay,1|2|4|6|8),"dmd"|"dme"=>matches!(delay,2|160),"dgi"=>delay==b.pressed_time,"dlw"|"dpp"=>delay==b.pressed_time,_=>false})}
-pub fn owns_neighbor_callback(s:u32)->Result<bool>{Ok(matches!(block(s)?.neighbor.as_str(),"dtb"|"dmc"|"dmd"|"dme")||block(s)?.name=="minecraft:repeater")}
+pub fn owns_neighbor_callback(s:u32)->Result<bool>{Ok(matches!(block(s)?.neighbor.as_str(),"dtb"|"dmc"|"dmd"|"dme"|"die"|"dom"|"dix")||block(s)?.name=="minecraft:repeater")}
 pub fn neighbor_changed(w:&mut impl RedstoneWorld,p:Position,source:u32)->Result<bool>{let s=w.block(p)?;let b=block(s)?;match b.neighbor.as_str(){
 "dtb"=>Ok(true),"dmc"=>{let on=yes(s,"lit")?;let input=has_neighbor_signal(w,p)?;if on!=input{if on{w.schedule(p,s,4,TickPriority::Normal)?}else{w.set_block(p,set(s,"lit",true)?,2)?;}}Ok(true)},
 "dmd"|"dme"=>{let input=torch_input(w,p,s)?;if yes(s,"lit")?==input&&!w.will_tick(p,s)?{w.schedule(p,s,2,TickPriority::Normal)?;}Ok(true)},
 "dia" if b.name=="minecraft:repeater"=>{if !diode_locked(w,p,s)?&&yes(s,"powered")?!=diode_input(w,p,s)?&&!w.will_tick(p,s)?{let priority=diode_priority(w,p,s)?;w.schedule(p,s,2*prop(s,"delay")?.parse::<i32>()?,priority)?;}Ok(true)},
-_=>{let _=source;Ok(false)}}}
+"die"|"dom"|"dix"=>opening_neighbor_changed(w,p,s,source).map(|()|true),
+_=>Ok(false)}}
+/// `neighborChanged` of doors, trapdoors and fence gates: a signal opens them
+/// and its end closes them.
+fn opening_neighbor_changed(w: &mut impl RedstoneWorld, p: Position, s: u32, source: u32) -> Result<()> {
+    let b = block(s)?;
+    let mut input = has_neighbor_signal(w, p)?;
+    if b.neighbor == "die" {
+        let other = if prop(s, "half")? == "lower" { Direction::Up } else { Direction::Down };
+        input = input || has_neighbor_signal(w, step(p, other))?;
+        if block(source)?.min == b.min {
+            return Ok(());
+        }
+    }
+    if input == yes(s, "powered")? {
+        return Ok(());
+    }
+    let toggles = input != yes(s, "open")?;
+    let next = set(set(s, "powered", input)?, "open", input)?;
+    // A gate changes before its sound and the other two after it.
+    let gate = b.neighbor == "dix";
+    if gate {
+        w.set_block(p, next, 2)?;
+    }
+    if toggles {
+        let pitch = w.random_float()? * 0.1 + 0.9;
+        w.sound(p, crate::world_interactions::toggle_sound(s, input)?, 1., pitch)?;
+        w.game_event(p, if input { "minecraft:block_open" } else { "minecraft:block_close" })?;
+    }
+    if !gate {
+        w.set_block(p, next, 2)?;
+    }
+    if b.neighbor == "dom" && yes(s, "waterlogged")? {
+        w.schedule_water(p)?;
+    }
+    Ok(())
+}
 fn torch_input(w:&mut impl SignalWorld,p:Position,s:u32)->Result<bool>{let d=if block(s)?.class=="dme"{direction(s)?.opposite()}else{Direction::Down};Ok(signal(w,step(p,d),d)?>0)}
 pub fn scheduled_tick(runtime:&mut RedstoneRuntime,w:&mut impl RedstoneWorld,p:Position,now:i64)->Result<()>{let s=w.block(p)?;let b=block(s)?;match b.class.as_str(){
 "dmc"=>{if yes(s,"lit")?&&!has_neighbor_signal(w,p)?{w.set_block(p,set(s,"lit",false)?,2)?;}},
@@ -104,4 +143,78 @@ pub fn owns_change_callbacks_after_fluid(old:u32,new:u32)->Result<bool>{
  let a=block(old)?;let b=block(new)?;
  Ok((a.min==b.min||matches!(a.on_remove.as_str(),"dtb"|"dfy"|"dkl"|"dgi"|"dfm"|"dmd"|"dme")||a.name=="minecraft:repeater")
    &&(matches!(b.on_place.as_str(),"dtb"|"dfy"|"dmd"|"dme"|"dko")||b.name=="minecraft:repeater"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct World {
+        blocks: BTreeMap<Position, u32>,
+        log: Vec<String>,
+    }
+    impl SignalWorld for World {
+        fn block(&mut self, p: Position) -> Result<u32> {
+            Ok(self.blocks.get(&p).copied().unwrap_or(0))
+        }
+    }
+    impl RedstoneWorld for World {
+        fn set_block(&mut self, p: Position, s: u32, flags: u32) -> Result<()> {
+            self.log.push(format!("set {flags}"));
+            self.blocks.insert(p, s);
+            Ok(())
+        }
+        fn schedule(&mut self, _: Position, _: u32, _: i32, _: TickPriority) -> Result<()> { bail!("unexpected tick") }
+        fn has_scheduled(&self, _: Position, _: u32) -> Result<bool> { Ok(false) }
+        fn will_tick(&mut self, _: Position, _: u32) -> Result<bool> { Ok(false) }
+        fn update_neighbors(&mut self, _: Position, _: u32, _: Option<Direction>) -> Result<()> { bail!("unexpected notice") }
+        fn sound(&mut self, _: Position, id: i32, volume: f32, pitch: f32) -> Result<()> {
+            assert!(id > 0 && volume == 1. && pitch == 0.5_f32 * 0.1 + 0.9);
+            self.log.push("sound".into());
+            Ok(())
+        }
+        fn game_event(&mut self, _: Position, name: &'static str) -> Result<()> { self.log.push(name.into()); Ok(()) }
+        fn level_event(&mut self, _: Position, _: i32, _: i32) -> Result<()> { bail!("unexpected event") }
+        fn entities_on_plate(&mut self, _: Position, _: bool) -> Result<usize> { Ok(0) }
+        fn arrow_on_button(&mut self, _: Position, _: u32) -> Result<bool> { Ok(false) }
+        fn random_float(&mut self) -> Result<f32> { Ok(0.5) }
+        fn schedule_water(&mut self, _: Position) -> Result<()> { self.log.push("water".into()); Ok(()) }
+    }
+
+    #[test]
+    fn a_signal_opens_and_its_end_closes_doors_trapdoors_and_gates() {
+        let at = (0, 0, 0);
+        let stone = placement::block_named("minecraft:stone").unwrap();
+        let source = placement::block_named("minecraft:redstone_block").unwrap();
+        for (name, waterlogged, opened, closed) in [
+            ("minecraft:oak_door", false, ["sound", "minecraft:block_open", "set 2"], "minecraft:block_close"),
+            ("minecraft:iron_trapdoor", true, ["sound", "minecraft:block_open", "set 2"], "minecraft:block_close"),
+            ("minecraft:oak_fence_gate", false, ["set 2", "sound", "minecraft:block_open"], "minecraft:block_close"),
+        ] {
+            let mut block = placement::block_named(name).unwrap();
+            if waterlogged { block = set(block, "waterlogged", true).unwrap(); }
+            let mut world = World { blocks: BTreeMap::from([(at, block)]), ..World::default() };
+            // No signal, nothing to do.
+            assert!(neighbor_changed(&mut world, at, stone).unwrap());
+            assert!(world.log.is_empty(), "{name}");
+            // The upper half's neighbour reaches the lower half of a door only.
+            world.blocks.insert(if name == "minecraft:oak_door" { (1, 1, 0) } else { (1, 0, 0) }, source);
+            assert!(neighbor_changed(&mut world, at, stone).unwrap());
+            let mut log = opened.map(String::from).to_vec();
+            if waterlogged { log.push("water".into()); }
+            assert_eq!(std::mem::take(&mut world.log), log, "{name}");
+            let open = world.blocks[&at];
+            assert!(yes(open, "open").unwrap() && yes(open, "powered").unwrap());
+            world.blocks.retain(|p, _| *p == at);
+            assert!(neighbor_changed(&mut world, at, stone).unwrap());
+            assert!(world.log.contains(&closed.to_owned()));
+            assert_eq!(world.blocks[&at], block);
+        }
+        // A door ignores notices that another door of its kind sends.
+        let door = placement::block_named("minecraft:oak_door").unwrap();
+        let mut world = World { blocks: BTreeMap::from([(at, door), ((1, 0, 0), source)]), ..World::default() };
+        assert!(neighbor_changed(&mut world, at, door).unwrap());
+        assert!(world.log.is_empty());
+    }
 }

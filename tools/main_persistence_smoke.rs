@@ -92,6 +92,7 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json"),
     ).await.unwrap();
     let server = Arc::new(Server {
+        spawn_protection: 0,
         options,
         connection_settings,
         connection_rates: StdRwLock::new(BTreeMap::new()),

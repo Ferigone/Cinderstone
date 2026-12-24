@@ -423,21 +423,7 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
         )
     }
     fn swim_emission(&mut self, s: &EntityPhysicalState) -> Result<()> {
-        let v = s.velocity;
-        let speed = (v.x * v.x * f64::from(0.2f32) + v.y * v.y + v.z * v.z * f64::from(0.2f32))
-            .sqrt() as f32;
-        let volume = (speed * 0.35f32).min(1.);
-        let pitch =
-            1f32 + (self.entity_random.next_f32() - self.entity_random.next_f32()) * 0.4f32;
-        super::main_player_body::player_sound(
-            self.registry,
-            self.runtime,
-            self.events,
-            s,
-            "uu",
-            volume,
-            pitch,
-        )?;
+        self.swim_sound(s)?;
         self.post(s, "minecraft:swim")
     }
     fn position_changed(&mut self, state: &EntityPhysicalState) -> Result<()> {
@@ -467,6 +453,9 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
         block: u32,
     ) -> Result<()> {
         self.validate(state)?;
+        if state.was_touching_water {
+            self.swim_sound(state)?;
+        }
         let registry = self.registry;
         let events = self.events;
         let runtime = &mut *self.runtime;
@@ -486,6 +475,26 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
         // Only the recipe advancements register ENTER_BLOCK listeners (boats:
         // in_water). Matching reads the state alone, with no RNG draw.
         self.gameplay.enter_block(state.uuid, block)
+    }
+}
+impl MainMotionHooks<'_> {
+    /// `Entity.waterSwimSound`.
+    fn swim_sound(&mut self, s: &EntityPhysicalState) -> Result<()> {
+        let v = s.velocity;
+        let speed = (v.x * v.x * f64::from(0.2f32) + v.y * v.y + v.z * v.z * f64::from(0.2f32))
+            .sqrt() as f32;
+        let volume = (speed * 0.35f32).min(1.);
+        let pitch =
+            1f32 + (self.entity_random.next_f32() - self.entity_random.next_f32()) * 0.4f32;
+        super::main_player_body::player_sound(
+            self.registry,
+            self.runtime,
+            self.events,
+            s,
+            "uu",
+            volume,
+            pitch,
+        )
     }
 }
 impl PlayerMotionHooks for MainMotionHooks<'_> {

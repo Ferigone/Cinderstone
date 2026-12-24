@@ -457,6 +457,7 @@ impl MainDigHost<'_> {
         if let Contents::Furnace { retired, .. } = contents {
             self.players.furnaces.commit_removal_retirement(retired);
         }
+        self.players.random_block_ticks.observe_loaded(&plan).expect("known block states");
         self.players.observe_native_source_edit(self.world, source, !changes.is_empty()).expect("staged source edit");
         for change in &changes {
             if let WorldUpdate::Block(block) = change {
@@ -603,6 +604,42 @@ impl DigHost for MainDigHost<'_> {
     }
 }
 
+/// `WaterFluid.beforeDestroyingBlock`.
+pub(super) fn washed_away(world: &WorldBackend, at: BlockPos, state: u32, do_tile_drops: bool,
+    random: &mut LegacyRandomSource, sequences: &mut loot::sequences::RandomSequences) -> Result<Drops> {
+    let WorldBackend::Fixture(flat) = world else { bail!("imported worlds are read-only") };
+    require_owned_callbacks(block_facts(state)?, &Contents::Nothing)?;
+    let level = StagedLevel { world: flat, written: BTreeMap::new() };
+    let source = DropSource { at, state, do_tile_drops, ..DropSource::default() };
+    Ok(drop_resources(source, &level, random, sequences)?)
+}
+
+/// What `ServerEntity.sendDirtyEntityData` tells a player about the attributes
+/// that its own digging prediction reads. The copies that other clients would
+/// get are not sent: nothing there reads them.
+pub(super) fn mining_attributes_packet(id: i32, equipment: &mc121_rust::equipment::PlayerEquipment) -> Result<Packet> {
+    let level = |slot, name| item_enchantment_level(equipment.get(slot), name);
+    let efficiency = f64::from(level(EquipmentSlot::MainHand, "minecraft:efficiency")?);
+    let aqua_affinity = f64::from(level(EquipmentSlot::Head, "minecraft:aqua_affinity")?);
+    let base = MiningAttributes::default();
+    let mut w = Writer::new();
+    w.varint(id).varint(2);
+    for (attribute, base, modifier) in [
+        ("minecraft:player.mining_efficiency", base.mining_efficiency, (efficiency > 0.)
+            .then_some(("minecraft:enchantment.efficiency/mainhand", efficiency * efficiency + 1., 0))),
+        ("minecraft:player.submerged_mining_speed", base.submerged_mining_speed, (aqua_affinity > 0.)
+            .then_some(("minecraft:enchantment.aqua_affinity/head", 4. * aqua_affinity, 2))),
+    ] {
+        let attribute = main_player_motion_hooks::effects::ATTRIBUTE_KEYS.iter().position(|key| *key == attribute)
+            .context("unknown attribute")?;
+        w.varint(attribute as i32).f64(base).varint(i32::from(modifier.is_some()));
+        if let Some((key, amount, operation)) = modifier {
+            w.string(key).f64(amount).varint(operation);
+        }
+    }
+    Ok(Packet { id: 0x75, payload: w.into_inner() })
+}
+
 impl Server {
     /// `Level.mayInteract`: spawn protection, then the world border.
     pub(super) fn may_interact(&self, uuid: [u8; 16], at: BlockPos, border: CollisionBorder) -> Result<bool> {
@@ -617,6 +654,24 @@ impl Server {
         Ok(x + 1. > border.min_x && x < border.max_x && z + 1. > border.min_z && z < border.max_z)
     }
 
+    /// Spawn what the fluid tick washed away. Its loot has already been rolled.
+    pub(super) fn spawn_fluid_drops(&self, players: &mut LivePlayers) -> Result<()> {
+        let washed = std::mem::take(&mut players.fluid_drops);
+        if washed.iter().all(|(_, drops)| drops.items.is_empty()) {
+            return Ok(());
+        }
+        let first_id = self.entities.load(Ordering::Acquire);
+        let mut staged = StagedDrops::new(players, first_id)?;
+        for (at, drops) in washed {
+            ensure!(drops.experience == 0, "a washed away block has experience");
+            staged.drops(players, at, drops)?;
+        }
+        let entities = players.item_runtime.prepare_native_entities(staged.additions)?;
+        ensure!(self.entities.compare_exchange(first_id, staged.next_id, Ordering::AcqRel, Ordering::Acquire).is_ok(),
+            "another entity was created during the fluid tick");
+        entities.commit_with_world_random_ordered(staged.level_random, |_, _| {});
+        Ok(())
+    }
     fn dig_context(&self) -> Result<(i64, CollisionBorder)> {
         let now = self.clock.read().map_err(|_| anyhow!("clock poisoned"))?.game_time;
         let bounds = self.border.read().map_err(|_| anyhow!("world border lock poisoned"))?
@@ -661,5 +716,76 @@ impl Server {
             players.dig_sessions.insert(id, session);
         }
         broken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc121_rust::loot::enchant::{enchant, new_stack};
+
+    fn border() -> CollisionBorder {
+        CollisionBorder { min_x: -1e7, min_z: -1e7, max_x: 1e7, max_z: 1e7 }
+    }
+    fn named(name: &str, properties: &[(&str, &str)]) -> u32 {
+        let properties = properties.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        inventory::block_state_with_properties(placement::block_named(name).unwrap(), &properties).unwrap()
+    }
+    fn plan(blocks: &[(BlockPos, u32)], edits: &[(BlockPos, u32, u8)]) -> (Vec<InteractionEvent>, Vec<(bool, usize)>) {
+        let mut flat = world::FlatWorld::new(0, 1, 10, 9, 39);
+        for &(at, state) in blocks { assert!(flat.set_block(at.0, at.1, at.2, state)); }
+        let mut world = WorldBackend::Fixture(flat);
+        let mut query = RuntimeInteractionWorld::new(&mut world, world::MIN_Y, world::MAX_Y + 1, border(),
+            |_, _| bail!("nothing is placed")).unwrap();
+        let (plan, ends) = world_interactions::plan_edits(edits, &mut query).unwrap();
+        (plan.events, ends)
+    }
+    fn dropped(events: &[InteractionEvent]) -> Vec<BlockPos> {
+        events.iter().filter_map(|event| match event {
+            InteractionEvent::DropResources { position, .. } => Some(*position),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn a_torch_on_the_broken_block_drops_within_the_same_edit() {
+        let (at, up) = ((3, 80, 3), (3, 81, 3));
+        let (events, ends) = plan(&[(at, 1), (up, named("minecraft:torch", &[]))], &[(at, 0, 3)]);
+        assert_eq!(dropped(&events), [up]);
+        assert_eq!(ends, [(true, events.len())]);
+    }
+    #[test]
+    fn a_door_drops_from_its_lower_half_unless_that_goes_first() {
+        let (low, up) = ((3, 80, 3), (3, 81, 3));
+        let half = |half| named("minecraft:oak_door", &[("half", half)]);
+        let blocks = [((3, 79, 3), 1), (low, half("lower")), (up, half("upper"))];
+        // The lower half goes silently. Its shape update still asks the upper
+        // half for drops, and the loot table has none for that half.
+        let (events, ends) = plan(&blocks, &[(low, 0, 35), (up, 0, 3)]);
+        assert_eq!(dropped(&events), [up]);
+        assert!(ends[0].0 && !ends[1].0, "{ends:?}");
+        // Without it the lower half drops once the upper one is gone.
+        let (events, _) = plan(&blocks, &[(up, 0, 3)]);
+        assert_eq!(dropped(&events), [low]);
+        assert!(events.iter().any(|event| matches!(event,
+            InteractionEvent::Write { position, state: 0, .. } if *position == low)));
+    }
+    #[test]
+    fn mining_attributes_follow_efficiency_and_aqua_affinity() {
+        let mut equipment = mc121_rust::equipment::PlayerEquipment::default();
+        let bare = mining_attributes_packet(7, &equipment).unwrap();
+        let mut expected = Writer::new();
+        expected.varint(7).varint(2).varint(19).f64(0.).varint(0).varint(28).f64(0.2).varint(0);
+        assert_eq!((bare.id, bare.payload), (0x75, expected.into_inner()));
+        let mut inventory = PlayerContainer::new();
+        let mut pickaxe = new_stack("minecraft:diamond_pickaxe").unwrap();
+        enchant(&mut pickaxe, "minecraft:efficiency", 5).unwrap();
+        inventory.set_hand_stack(0, pickaxe).unwrap();
+        equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&inventory.inventory).unwrap();
+        let mut expected = Writer::new();
+        expected.varint(7).varint(2).varint(19).f64(0.).varint(1)
+            .string("minecraft:enchantment.efficiency/mainhand").f64(26.).varint(0)
+            .varint(28).f64(0.2).varint(0);
+        assert_eq!(mining_attributes_packet(7, &equipment).unwrap().payload, expected.into_inner());
     }
 }

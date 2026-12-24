@@ -398,6 +398,7 @@ impl LivePlayers {
             active_items,
             border,
             random_ticks: Some(random_block_ticks),
+            loot: None,
         };
         let mut host = MainFireHost {
             fluid,

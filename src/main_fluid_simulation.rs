@@ -222,6 +222,14 @@ pub(super) struct MainFluidHost<'a> {
     pub(super) active_items: usize,
     pub(super) border: CollisionBorder,
     pub(super) random_ticks: Option<&'a mut crate::main_random_block_ticks::MainRandomBlockTicks>,
+    /// Absent where no fluid spreads, so nothing can be washed away.
+    pub(super) loot: Option<FluidLoot<'a>>,
+}
+pub(super) struct FluidLoot<'a> {
+    pub(super) sequences: &'a mut Option<mc121_rust::loot::sequences::RandomSequences>,
+    pub(super) do_tile_drops: bool,
+    /// Rolled in the tick's order; `tick_fluid_world` spawns them after it.
+    pub(super) drops: &'a mut Vec<((i32, i32, i32), mc121_rust::blocks::breaking::harvest::Drops)>,
 }
 #[derive(Clone, Copy)]
 enum PrimaryCallbacks {
@@ -377,12 +385,16 @@ impl FluidSimulationHost for MainFluidHost<'_> {
     }
     fn before_destroying_block(
         &mut self,
-        _: &mut WorldBackend,
+        world: &mut WorldBackend,
         at: (i32, i32, i32),
         old: u32,
-        _: &mut LegacyRandomSource,
+        random: &mut LegacyRandomSource,
     ) -> Result<()> {
-        bail!("water destruction at {at:?}, state {old}, requires the actual block loot context")
+        let loot = self.loot.as_mut().with_context(|| format!("water destruction at {at:?} has no loot owner"))?;
+        let sequences = loot.sequences.as_mut().context("loot sequences unavailable")?;
+        let drops = main_block_break::washed_away(world, at, old, loot.do_tile_drops, random, sequences)?;
+        loot.drops.push((at, drops));
+        Ok(())
     }
     fn level_event(&mut self, event: i32, at: (i32, i32, i32), data: i32) -> Result<()> {
         let recipients = self
@@ -472,6 +484,7 @@ impl LivePlayers {
         change: Option<((i32, i32, i32), u32, u32, u8)>,
     ) -> Result<FluidTickReport> {
         let world_facts = facts(&self.world_context)?;
+        let do_tile_drops = self.world_context.rules.boolean("doTileDrops").context("doTileDrops missing")?;
         let players = self.registry.snapshot();
         let active_items = self.item_runtime.item_count();
         let Self {
@@ -483,6 +496,8 @@ impl LivePlayers {
             entity_source,
             world_revision,
             random_block_ticks,
+            random_sequences,
+            fluid_drops,
             ..
         } = self;
         runtime.healthy()?;
@@ -517,6 +532,7 @@ impl LivePlayers {
             active_items,
             border,
             random_ticks: Some(random_block_ticks),
+            loot: Some(FluidLoot { sequences: random_sequences, do_tile_drops, drops: fluid_drops }),
         };
         let mut context = FluidTickContext {
             world,
@@ -607,6 +623,8 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        players.fluid_frame(&mut world, game_time, border, &self.entity_events, None)
+        let report = players.fluid_frame(&mut world, game_time, border, &self.entity_events, None)?;
+        self.spawn_fluid_drops(&mut players)?;
+        Ok(report)
     }
 }
