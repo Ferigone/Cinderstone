@@ -1,6 +1,6 @@
-//! Native creative BucketItem endpoint. World, menu and statistic changes are
+//! Native BucketItem endpoint. World, menu and statistic changes are
 //! prepared before the shared menu transaction publishes any packets.
-use super::main_world_interactions::MainInteractionResult;
+use super::main_world_interactions::{block_interaction_range, MainInteractionResult};
 use super::*;
 use mc121_rust::{
     bucket_interactions::{self, BucketAction, BucketKind, BucketResult, BucketWorld},
@@ -16,7 +16,7 @@ struct BucketQuery<'a, 'b, F> {
     placement: RuntimeInteractionWorld<'a, F>,
     fluid_shapes: &'b mut FluidShapeCache,
     ultrawarm: bool,
-    native_creative_permissions: bool,
+    may_build: bool,
 }
 impl<F: FnMut(u32, BlockPosition) -> Result<bool>> PlacementWorld for BucketQuery<'_, '_, F> {
     fn block(&mut self, p: BlockPosition) -> Result<u32> {
@@ -48,14 +48,14 @@ impl<F: FnMut(u32, BlockPosition) -> Result<bool>> InteractionWorld for BucketQu
 }
 impl<F: FnMut(u32, BlockPosition) -> Result<bool>> BucketWorld for BucketQuery<'_, '_, F> {
     fn may_interact(&mut self, _position: BlockPosition) -> Result<bool> {
-        Ok(self.native_creative_permissions)
+        Ok(self.may_build)
     }
     fn may_use_item_at(
         &mut self,
         _position: BlockPosition,
         _face: geometry::Direction,
     ) -> Result<bool> {
-        Ok(self.native_creative_permissions)
+        Ok(self.may_build)
     }
     fn ultrawarm(&mut self) -> Result<bool> {
         Ok(self.ultrawarm)
@@ -106,12 +106,88 @@ fn stage_fixture_bucket(
     Ok(Some((staged, changes)))
 }
 
+/// ItemUtils.createFilledResult on the used hand. The outcome carries what
+/// Player.drop would throw when a stacked bucket's result fits nowhere.
+fn apply_bucket_result(
+    menu: &mut PlayerContainer,
+    hand: i32,
+    action: BucketAction,
+    output: &ItemStack,
+    infinite_materials: bool,
+) -> Result<ClickOutcome> {
+    let mut outcome = ClickOutcome::default();
+    if infinite_materials {
+        if action == BucketAction::Pickup {
+            let mut contains = false;
+            for slot in &menu.inventory.slots()[5..46] {
+                if !slot.is_empty() && slot.same_item_same_components(output)? {
+                    contains = true;
+                    break;
+                }
+            }
+            if !contains {
+                // Creative Inventory.add deliberately discards overflow;
+                // ItemUtils does not create an overflow entity here.
+                menu.add_pickup_to_inventory(&mut output.clone(), true)?;
+            }
+        }
+        outcome.packets = menu.broadcast_changes()?;
+    } else {
+        let overflow = menu.use_up_hand_item(hand, 1, output.clone())?;
+        if !overflow.is_empty() {
+            outcome.drops.push(mc121_rust::container::DroppedStack {
+                stack: overflow,
+                around: false,
+                trace_item: false,
+            });
+        }
+        // ServerPlayerGameMode.useItem sends the whole inventory after a use
+        // which changed the held stack.
+        outcome.packets = vec![menu.full_sync()];
+    }
+    Ok(outcome)
+}
+
 impl Server {
+    /// A refusal answers with the whole inventory, because the client has
+    /// already filled or emptied the bucket in its own prediction.
     pub(super) async fn use_bucket_item(
         &self,
         id: i32,
         hand: i32,
     ) -> Result<MainInteractionResult> {
+        let mut committed = false;
+        let result = match self.try_use_bucket_item(id, hand, &mut committed).await {
+            Err(error) if !committed => {
+                eprintln!("{}", json!({"event":"bucket_interaction_refused","entity_id":id,"reason":format!("{error:#}")}));
+                MainInteractionResult::Unsupported
+            }
+            result => result?,
+        };
+        if matches!(result, MainInteractionResult::Rejected | MainInteractionResult::Unsupported) {
+            let players = self
+                .players
+                .read()
+                .map_err(|_| anyhow!("player registry lock poisoned"))?;
+            if let Some(container) = players.containers.get(&id) {
+                container.transact(|menu| Ok(((), vec![menu.full_sync()])))?;
+            }
+        }
+        Ok(result)
+    }
+
+    async fn try_use_bucket_item(
+        &self,
+        id: i32,
+        hand: i32,
+        committed: &mut bool,
+    ) -> Result<MainInteractionResult> {
+        let _operation = self.chat_dispatch.lock().await;
+        let now = self
+            .clock
+            .read()
+            .map_err(|_| anyhow!("world clock lock poisoned"))?
+            .game_time;
         let bounds = self
             .border
             .read()
@@ -146,11 +222,13 @@ impl Server {
         if selected.is_empty() {
             return Ok(MainInteractionResult::Pass);
         }
-        // This server's explicit fresh native creative policy owns permission
-        // state. Imported source permissions and survival consumption do not
-        // inherit that policy merely because their data could be read.
-        if player.gamemode != 1
-            || !matches!(&*world, WorldBackend::Fixture(_))
+        if player.gamemode == 3 {
+            return Ok(MainInteractionResult::Pass);
+        }
+        // This server's explicit fresh native policy owns permission state.
+        // Imported source permissions do not inherit that policy merely
+        // because their data could be read.
+        if !matches!(&*world, WorldBackend::Fixture(_))
             || players.gameplay.require_supported_floor().is_err()
         {
             return Ok(MainInteractionResult::Unsupported);
@@ -164,7 +242,7 @@ impl Server {
             eyes,
             player.position.pitch,
             player.position.yaw,
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE,
+            block_interaction_range(player.gamemode),
         )?;
         let ultrawarm = players.world_context.dimension.ultrawarm;
         let mut query = BucketQuery {
@@ -177,7 +255,8 @@ impl Server {
             )?,
             fluid_shapes: &mut players.world_interactions.fluid_shapes,
             ultrawarm,
-            native_creative_permissions: true,
+            // Without mayBuild only can_place_on admits a use; no evaluator.
+            may_build: player.gamemode != 2,
         };
         let bucket = match bucket_interactions::plan_bucket_use(kind, eyes, end, &mut query)? {
             BucketResult::Plan(plan) => plan,
@@ -199,6 +278,28 @@ impl Server {
         {
             return Ok(MainInteractionResult::Unsupported);
         }
+        let output = ItemStack::new(bucket.resulting_bucket.item_id(), 1)?;
+        let action = bucket.action;
+        let infinite = player.gamemode == 1;
+        let overflows = !container
+            .read(|menu| apply_bucket_result(&mut menu.clone(), hand, action, &output, infinite))??
+            .drops
+            .is_empty();
+        let position = player.position;
+        let eye_height = dimensions.eye_height;
+        let drop = if overflows {
+            players.certify_player_drop(
+                &mut world,
+                player.profile.uuid,
+                position,
+                player.metadata.pose,
+                now,
+                border,
+                &self.entity_events,
+            )?
+        } else {
+            PlayerDrop { player_uuid: player.profile.uuid, position, eye_height, around: false, trace_item: false }
+        };
         players.random_block_ticks.prepare_plan(&mut world, &plan)?;
         let source_edit = match players.prepare_required_native_source_edit(&world, &plan) {
             Ok(token) => Some(token),
@@ -217,10 +318,7 @@ impl Server {
         let stat = mc121_rust::player_stats::stat_key("minecraft:used", kind.registry_name())
             .context("bucket use statistic missing")?;
         stats.increment(stat, 1)?;
-        let output = ItemStack::new(bucket.resulting_bucket.item_id(), 1)?;
-        let action = bucket.action;
         let uuid = player.profile.uuid;
-        let actor_position = player.position;
         let counter_plan = plan.clone();
         let LivePlayers {
             gameplay,
@@ -228,92 +326,157 @@ impl Server {
             chunk_runtime,
             entity_source,
             random_block_ticks,
+            item_runtime,
+            player_random,
             ..
         } = &mut *players;
-        container.transact_with_commit(
-            move |menu| {
+        let mut published = Ok(());
+        menu_action_with_items(
+            &container,
+            DropCommitOwner {
+                runtime: item_runtime,
+                player_random: player_random
+                    .get_mut(&id)
+                    .context("retained player random missing")?,
+                stats,
+                entity_counter: &self.entities,
+            },
+            drop,
+            |menu| {
                 ensure!(
                     menu.inventory.selected_stack(hand)? == &selected,
                     "bucket hand changed during transaction"
                 );
-                if action == BucketAction::Pickup {
-                    let mut contains = false;
-                    for slot in &menu.inventory.slots()[5..46] {
-                        if !slot.is_empty() && slot.same_item_same_components(&output)? {
-                            contains = true;
-                            break;
-                        }
-                    }
-                    if !contains {
-                        let mut result = output;
-                        // Creative Inventory.add deliberately discards overflow;
-                        // ItemUtils does not create an overflow entity here.
-                        menu.add_pickup_to_inventory(&mut result, true)?;
-                    }
-                }
-                let packets = menu.broadcast_changes()?;
-                let local = menu.take_local_slot_changes();
-                let prepared = gameplay.prepare_menu_block_commit(
-                    uuid,
-                    &menu.inventory,
-                    local,
-                    stats,
-                    changes.clone(),
-                )?;
-                Ok(((prepared, staged_world, changes, plan.events), packets))
+                apply_bucket_result(menu, hand, action, &output, infinite)
             },
-            |(prepared, staged_world, changes, events)| {
-                *world = WorldBackend::Fixture(staged_world);
-                let counter_result = random_block_ticks.observe_plan(&counter_plan);
-                let lighting = (|| -> Result<Vec<WorldUpdate>> {
-                    for change in &changes {
-                        chunk_runtime.invalidate_block_lighting((change.x, change.y, change.z))?;
-                    }
-                    chunk_runtime.settle_lighting(&world)
-                })();
-                let source_result = if let Some(source) = entity_source {
-                    if counter_result.is_err() {
-                        source.invalidate(
-                            "bucket random tick counter update failed after world commit",
-                        );
-                        Ok(())
-                    } else {
-                        match source_edit {
-                            Some(token) => source.observe_owned_commit(token, &world),
-                            None if !changes.is_empty() => {
-                                source.invalidate(
-                                    "bucket mutation has no complete native transaction",
-                                );
-                                Ok(())
+            |_| {
+                ensure!(overflows, "bucket overflow changed during transaction");
+                Ok(())
+            },
+            || random_seed::create_random().map_err(anyhow::Error::from),
+            DropCommitCallbacks {
+                prepare: move |menu: &mut PlayerContainer, stats| {
+                    let local = menu.take_local_slot_changes();
+                    let prepared = gameplay.prepare_menu_block_commit(
+                        uuid,
+                        &menu.inventory,
+                        local,
+                        stats,
+                        changes.clone(),
+                    )?;
+                    Ok((prepared, staged_world, changes, plan.events))
+                },
+                before_spawn: || {},
+                commit: |(prepared, staged_world, changes, events): (
+                    main_item_gameplay::PreparedGameplayMenu<'_>, _, Vec<BlockChange>, Vec<InteractionEvent>,
+                )| {
+                    *committed = true;
+                    *world = WorldBackend::Fixture(staged_world);
+                    let counter_result = random_block_ticks.observe_plan(&counter_plan);
+                    let lighting = (|| -> Result<Vec<WorldUpdate>> {
+                        for change in &changes {
+                            chunk_runtime.invalidate_block_lighting((change.x, change.y, change.z))?;
+                        }
+                        chunk_runtime.settle_lighting(&world)
+                    })();
+                    let source_result = if let Some(source) = entity_source {
+                        if counter_result.is_err() {
+                            source.invalidate(
+                                "bucket random tick counter update failed after world commit",
+                            );
+                            Ok(())
+                        } else {
+                            match source_edit {
+                                Some(token) => source.observe_owned_commit(token, &world),
+                                None if !changes.is_empty() => {
+                                    source.invalidate(
+                                        "bucket mutation has no complete native transaction",
+                                    );
+                                    Ok(())
+                                }
+                                None => Ok(()),
                             }
-                            None => Ok(()),
                         }
-                    }
-                } else {
-                    Ok(())
-                };
-                prepared.commit();
-                world_interactions.append_from_player(id, actor_position, events);
-                let mut updates = changes
-                    .into_iter()
-                    .map(WorldUpdate::Block)
-                    .collect::<Vec<_>>();
-                match counter_result.and(source_result).and(lighting) {
-                    Ok(light) => {
-                        updates.extend(light);
-                        self.publish_blocks(updates);
+                    } else {
                         Ok(())
-                    }
-                    Err(error) => {
-                        // World/menu/stat data already form a complete commit.
-                        // The real lighting owner retains its failed work; keep
-                        // ordered block publication and report the light error.
-                        self.publish_blocks(updates);
-                        Err(error)
-                    }
-                }
+                    };
+                    prepared.commit();
+                    world_interactions.append_from_player(id, position, events);
+                    let mut updates = changes
+                        .into_iter()
+                        .map(WorldUpdate::Block)
+                        .collect::<Vec<_>>();
+                    published = match counter_result.and(source_result).and(lighting) {
+                        Ok(light) => {
+                            updates.extend(light);
+                            self.publish_blocks(updates);
+                            Ok(())
+                        }
+                        Err(error) => {
+                            // World/menu/stat data already form a complete commit.
+                            // The real lighting owner retains its failed work; keep
+                            // ordered block publication and report the light error.
+                            self.publish_blocks(updates);
+                            Err(error)
+                        }
+                    };
+                },
             },
-        )??;
+        )?;
+        published?;
         Ok(MainInteractionResult::Applied)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bucket(kind: BucketKind, count: i32) -> ItemStack {
+        ItemStack::new(kind.item_id(), count).unwrap()
+    }
+    fn apply(held: ItemStack, output: BucketKind, full: bool, creative: bool) -> (PlayerContainer, ClickOutcome) {
+        let mut menu = PlayerContainer::new();
+        if full {
+            for slot in 9..45 {
+                menu.inventory.set_creative_slot(slot, ItemStack::new(1, 64).unwrap()).unwrap();
+            }
+        }
+        let action = if held.item_id == BucketKind::Empty.item_id() { BucketAction::Pickup } else { BucketAction::Empty };
+        menu.set_hand_stack(0, held).unwrap();
+        let outcome = apply_bucket_result(&mut menu, 0, action, &bucket(output, 1), creative).unwrap();
+        (menu, outcome)
+    }
+    fn water_count(menu: &PlayerContainer) -> i32 {
+        menu.inventory.slots().iter().filter(|s| s.item_id == BucketKind::Water.item_id()).map(|s| s.count).sum()
+    }
+
+    #[test]
+    fn a_single_bucket_is_replaced_in_the_hand() {
+        for (held, output) in [(BucketKind::Empty, BucketKind::Water), (BucketKind::Water, BucketKind::Empty), (BucketKind::Lava, BucketKind::Empty)] {
+            let (menu, outcome) = apply(bucket(held, 1), output, true, false);
+            assert_eq!(menu.inventory.selected_stack(0).unwrap(), &bucket(output, 1));
+            assert!(outcome.drops.is_empty());
+            assert_eq!(outcome.packets.iter().map(|p| p.id).collect::<Vec<_>>(), [0x13]);
+        }
+    }
+    #[test]
+    fn a_stack_of_sixteen_loses_one_and_stores_or_drops_the_filled_bucket() {
+        let (menu, outcome) = apply(bucket(BucketKind::Empty, 16), BucketKind::Water, false, false);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap(), &bucket(BucketKind::Empty, 15));
+        assert_eq!((water_count(&menu), outcome.drops.len()), (1, 0));
+        let (menu, outcome) = apply(bucket(BucketKind::Empty, 16), BucketKind::Water, true, false);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap(), &bucket(BucketKind::Empty, 15));
+        assert_eq!((water_count(&menu), outcome.drops.len()), (0, 1));
+        let drop = &outcome.drops[0];
+        assert_eq!((&drop.stack, drop.around, drop.trace_item), (&bucket(BucketKind::Water, 1), false, false));
+    }
+    #[test]
+    fn creative_keeps_the_held_bucket_and_owns_one_filled_copy() {
+        let (menu, outcome) = apply(bucket(BucketKind::Empty, 16), BucketKind::Water, false, true);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap(), &bucket(BucketKind::Empty, 16));
+        assert_eq!((water_count(&menu), outcome.drops.len()), (1, 0));
+        let (menu, _) = apply(bucket(BucketKind::Water, 1), BucketKind::Empty, false, true);
+        assert_eq!(menu.inventory.selected_stack(0).unwrap(), &bucket(BucketKind::Water, 1));
     }
 }

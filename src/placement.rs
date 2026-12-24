@@ -63,6 +63,10 @@ fn item_placement(id: i32) -> Option<&'static ItemPlacement> {
     let i = items.binary_search_by_key(&id, |item| item.id).ok()?;
     Some(&items[i])
 }
+/// Default state of any BlockItem's block, including items named differently.
+pub fn item_placing_state(item_id: i32) -> Option<u32> {
+    item_placement(item_id).map(|item| item.primary_state)
+}
 fn block_named(name: &str) -> Result<u32> {
     catalog()
         .blocks

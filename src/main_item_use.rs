@@ -1,4 +1,4 @@
-//! Real packet/body item-use composition for the native creative player.
+//! Real packet/body item-use composition for the native player.
 //! Inventory edits are authoritative and await the ordinary menu broadcast.
 use super::main_world_interactions::MainInteractionResult;
 use super::*;
@@ -40,8 +40,19 @@ impl MainItemUseRuntime {
     }
 }
 
+/// Owners which only a remainder dropped by a finished use needs.
+pub(super) struct UseDropOwners<'a> {
+    pub world: &'a mut WorldBackend,
+    pub entity_counter: &'a AtomicI32,
+    pub game_time: i64,
+    pub border: CollisionBorder,
+}
 struct NativeUseHost<'a> {
     players: &'a mut LivePlayers,
+    infinite_materials: bool,
+    entity_counter: Option<&'a AtomicI32>,
+    /// Proved by certify_use_result for a remainder that fits nowhere.
+    drop: Option<PlayerDrop>,
     id: i32,
     uuid: [u8; 16],
     position: Vec3,
@@ -118,6 +129,67 @@ impl NativeUseHost<'_> {
         self.players.gameplay.award_scoreboard_stat(self.uuid, key, 1)?;
         Ok(())
     }
+    fn container(&self) -> Result<SharedContainer> {
+        Ok(self.players.containers.get(&self.id).context("item-use inventory missing")?.clone())
+    }
+    /// Shrink the hand and place the remainder as one menu transaction. None
+    /// means that the hand no longer holds the finished stack; otherwise the
+    /// remainder which has to be dropped after the finish callbacks. The
+    /// ordinary menu tick publishes the changed slots.
+    fn use_up(&mut self, stack: &ItemStack, spec: &UseSpec, hand: i32) -> Result<Option<ItemStack>> {
+        if self.infinite_materials {
+            return Ok(Some(ItemStack::empty()));
+        }
+        let used = spec.used_up()?;
+        let may_drop = self.drop.is_some();
+        self.container()?.transact(|menu| {
+            if menu.inventory.selected_stack(hand)? != stack {
+                return Ok((None, vec![menu.full_sync()]));
+            }
+            let overflow = menu.use_up_hand_item(hand, used.consumed, used.remainder)?;
+            if !used.drops_overflow || overflow.is_empty() {
+                return Ok((Some(ItemStack::empty()), vec![]));
+            }
+            ensure!(may_drop, "item-use overflow changed after its preflight");
+            Ok((Some(overflow), vec![]))
+        })
+    }
+    fn drop_overflow(&mut self, stack: ItemStack) -> Result<()> {
+        if stack.is_empty() {
+            return Ok(());
+        }
+        let container = self.container()?;
+        let stats = self.players.gameplay.snapshot_player_stats(self.uuid)?;
+        let LivePlayers { item_runtime, player_random, gameplay, .. } = &mut *self.players;
+        let uuid = self.uuid;
+        menu_action_with_items(
+            &container,
+            DropCommitOwner {
+                runtime: item_runtime,
+                player_random: player_random.get_mut(&self.id).context("actual item-use entity RNG missing")?,
+                stats,
+                entity_counter: self.entity_counter.context("item-use drop counter missing")?,
+            },
+            self.drop.take().context("item-use drop was not certified")?,
+            |_| {
+                Ok(ClickOutcome {
+                    drops: vec![mc121_rust::container::DroppedStack { stack, around: false, trace_item: false }],
+                    ..ClickOutcome::default()
+                })
+            },
+            |_| Ok(()),
+            || random_seed::create_random().map_err(anyhow::Error::from),
+            DropCommitCallbacks {
+                prepare: move |menu: &mut PlayerContainer, stats| {
+                    let gameplay = gameplay;
+                    let changes = menu.take_local_slot_changes();
+                    gameplay.prepare_menu_commit(uuid, &menu.inventory, changes, stats)
+                },
+                before_spawn: || {},
+                commit: |prepared: main_item_gameplay::PreparedGameplayMenu<'_>| prepared.commit(),
+            },
+        )
+    }
     fn food_finish(&mut self, stack: &ItemStack, spec: &UseSpec) -> Result<()> {
         let life = self
             .players
@@ -141,8 +213,8 @@ impl NativeUseHost<'_> {
         let random = self.players.item_runtime.world_random_mut();
         let pitch = 1. + (random.next_f32() - random.next_f32()) * 0.4;
         self.sound(spec.sound, 6, 1., pitch, false)?;
-        // Active food effects were checked before use; ItemStack.consume is
-        // a real no-shrink branch for this player's instant-build ability.
+        // Active food effects were checked before use; use_up has already run
+        // the ItemStack.consume and usingConvertsTo inventory changes.
         self.game_event("minecraft:eat")
     }
 }
@@ -229,7 +301,12 @@ impl ItemUseHost for NativeUseHost<'_> {
         );
         Ok(())
     }
-    fn finish(&mut self, stack: &ItemStack, spec: &UseSpec, _hand: i32) -> Result<()> {
+    fn finish(&mut self, stack: &ItemStack, spec: &UseSpec, hand: i32) -> Result<()> {
+        // The callbacks below read no inventory, so the only step that can
+        // still be refused runs first.
+        let Some(overflow) = self.use_up(stack, spec, hand)? else {
+            return Ok(());
+        };
         match spec.kind {
             UseKind::Food => {
                 if spec.has_food {
@@ -247,11 +324,14 @@ impl ItemUseHost for NativeUseHost<'_> {
                 // Native constructor-owned effect set is empty; removePoison
                 // has no effect callback. Creative keeps the honey stack and
                 // does not create the glass-bottle remainder.
-                Ok(())
+                self.drop_overflow(overflow)
             }
             UseKind::Milk => {
                 self.players.gameplay.require_supported_floor()?;
                 self.used_stat(stack)?;
+                if !self.infinite_materials {
+                    return self.drop_overflow(overflow);
+                }
                 // Same empty native effect owner as the supported body path.
                 // Milk calls createFilledResult(..., false): even creative
                 // inserts a bucket while retaining the unshrunk milk stack.
@@ -291,12 +371,12 @@ impl LivePlayers {
             .player_lifecycle
             .get(&uuid)
             .context("item-use lifecycle missing")?;
+        let infinite_materials = player.gamemode == 1;
         ensure!(
-            player.gamemode == 1
-                && life.abilities.instant_build
-                && life.abilities.invulnerable
+            matches!(player.gamemode, 0..=2)
+                && life.abilities.instant_build == infinite_materials
                 && life.dimension == "minecraft:overworld",
-            "item-use native creative source unavailable"
+            "item-use native player source unavailable"
         );
         let flags = match player.entity_data.get(8) {
             Some(MetadataValue::Byte(v)) => *v,
@@ -304,6 +384,9 @@ impl LivePlayers {
         };
         Ok(NativeUseHost {
             players: self,
+            infinite_materials,
+            entity_counter: None,
+            drop: None,
             id,
             uuid,
             position,
@@ -313,35 +396,139 @@ impl LivePlayers {
             events,
         })
     }
+    /// Certify the chunks one use callback can reach around the player.
+    fn item_use_region(
+        &mut self,
+        world: &mut WorldBackend,
+        position: Vec3,
+        now: i64,
+        events: &broadcast::Sender<PlayerEvent>,
+    ) -> Result<main_chunk_runtime::CurrentChunkQueryRegion> {
+        self.require_current_native_source(world)?;
+        let chunk = |value: f64| (value.floor() as i32).div_euclid(16);
+        self.chunk_runtime.certify_current_query_region(
+            world,
+            &mut self.chunk_transports,
+            events,
+            now,
+            (chunk(position.x - 17.), chunk(position.z - 17.)),
+            (chunk(position.x + 17.), chunk(position.z + 17.)),
+        )
+    }
+    /// Stop the client's predicted use and restore the slot it was using.
+    fn correct_item_use(&mut self, id: i32, hand: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
+        let Some(player) = self.registry.get(id) else {
+            return Ok(());
+        };
+        let flags = match player.entity_data.get(8) {
+            Some(MetadataValue::Byte(flags)) => *flags,
+            _ => 0,
+        };
+        let idle = MetadataValue::Byte(flags & !1);
+        self.registry.set_entity_data(id, 8, idle.clone(), false)?;
+        if let Some(packet) = mc121_rust::metadata::encode_values(id, &[(8, idle)])? {
+            let _ = events.send(PlayerEvent::WorldAudience {
+                recipients: Arc::new(vec![id]),
+                packets: Arc::new(vec![packet]),
+            });
+        }
+        self.containers
+            .get(&id)
+            .context("item-use inventory missing")?
+            .transact(|menu| Ok(((), vec![menu.resync_hand_slot(hand)?])))
+    }
+    /// Give up an active use without any finish or release callback.
+    fn abandon_item_use(
+        &mut self,
+        id: i32,
+        clock: &mut ItemUseClock,
+        reason: &anyhow::Error,
+        events: &broadcast::Sender<PlayerEvent>,
+    ) -> Result<()> {
+        log_refusal(id, reason);
+        match clock.active.take() {
+            Some(active) => self.correct_item_use(id, active.hand, events),
+            None => Ok(()),
+        }
+    }
+    /// Everything a finishing use of a player without infinite materials can
+    /// refuse, before the client is told that it completed. The stack itself
+    /// is only changed by use_up.
+    fn certify_use_result(
+        &mut self,
+        id: i32,
+        stack: &ItemStack,
+        spec: &UseSpec,
+        hand: i32,
+        physical: &EntityPhysicalState,
+        owners: UseDropOwners<'_>,
+        events: &broadcast::Sender<PlayerEvent>,
+    ) -> Result<Option<PlayerDrop>> {
+        let used = spec.used_up()?;
+        let mut menu = self
+            .containers
+            .get(&id)
+            .context("item-use inventory missing")?
+            .read(|menu| menu.clone())?;
+        ensure!(menu.inventory.selected_stack(hand)? == stack, "used hand changed");
+        let overflow = menu.use_up_hand_item(hand, used.consumed, used.remainder)?;
+        if !used.drops_overflow || overflow.is_empty() {
+            return Ok(None);
+        }
+        self.certify_player_drop(
+            owners.world,
+            physical.uuid,
+            physical.position,
+            physical.pose,
+            owners.game_time,
+            owners.border,
+            events,
+        )
+        .map(Some)
+    }
     pub(super) fn tick_item_use_body(
         &mut self,
         id: i32,
         physical: &EntityPhysicalState,
         region: main_chunk_runtime::CurrentChunkQueryRegion,
         events: &broadcast::Sender<PlayerEvent>,
+        owners: UseDropOwners<'_>,
     ) -> Result<()> {
         let Some(mut runtime) = self.item_use_runtime.players.remove(&id) else {
             return Ok(());
         };
+        let entity_counter = owners.entity_counter;
         let result = (|| {
             ensure!(
                 runtime.uuid == physical.uuid,
                 "item-use physical identity changed"
             );
-            if let Some(active) = &runtime.clock.active {
+            if let Some(active) = runtime.clock.active.clone() {
                 let stack = self
                     .containers
                     .get(&id)
                     .context("active-use inventory missing")?
                     .read(|m| m.inventory.selected_stack(active.hand).cloned())??;
-                let spec = UseSpec::for_active_stack(&stack)?;
-                let mut host = self.item_use_host(
-                    id,
-                    physical.position_vec(),
-                    physical.silent,
-                    region,
-                    events,
-                )?;
+                let prepared = UseSpec::for_active_stack(&stack).and_then(|spec| {
+                    let infinite = self
+                        .item_use_host(id, physical.position_vec(), physical.silent, region, events)?
+                        .infinite_materials;
+                    let finishing = active.remaining == 1 && stack.item_id == active.item_id;
+                    let drop = match &spec {
+                        Some(spec) if finishing && !infinite => {
+                            self.certify_use_result(id, &stack, spec, active.hand, physical, owners, events)?
+                        }
+                        _ => None,
+                    };
+                    Ok((spec, drop))
+                });
+                let (spec, drop) = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(error) => return self.abandon_item_use(id, &mut runtime.clock, &error, events),
+                };
+                let mut host =
+                    self.item_use_host(id, physical.position_vec(), physical.silent, region, events)?;
+                (host.drop, host.entity_counter) = (drop, Some(entity_counter));
                 runtime.clock.tick(&stack, spec.as_ref(), &mut host)?;
             }
             Ok(())
@@ -350,8 +537,27 @@ impl LivePlayers {
         result
     }
 }
+fn log_refusal(id: i32, reason: &anyhow::Error) {
+    eprintln!("{}", json!({"event":"item_use_refused","entity_id":id,"reason":format!("{reason:#}")}));
+}
 impl Server {
+    /// Player.canEat and every missing owner refuse a use without an error;
+    /// the client then loses its predicted use animation again.
     pub(super) async fn request_food_drink_use(
+        &self,
+        id: i32,
+        hand: i32,
+    ) -> Result<MainInteractionResult> {
+        let result = self.start_food_drink_use(id, hand).await?;
+        if matches!(result, MainInteractionResult::Rejected | MainInteractionResult::Unsupported) {
+            let mut players = self.players.write().map_err(|_| anyhow!("players poisoned"))?;
+            if !players.item_use_runtime.is_using(id) {
+                players.correct_item_use(id, hand, &self.entity_events)?;
+            }
+        }
+        Ok(result)
+    }
+    async fn start_food_drink_use(
         &self,
         id: i32,
         hand: i32,
@@ -370,6 +576,9 @@ impl Server {
         let Some(player) = players.registry.get(id).cloned() else {
             return Ok(MainInteractionResult::Rejected);
         };
+        if player.gamemode == 3 {
+            return Ok(MainInteractionResult::Pass);
+        }
         let stack = players
             .containers
             .get(&id)
@@ -378,36 +587,24 @@ impl Server {
         let spec = match UseSpec::for_stack(&stack) {
             Ok(Some(spec)) => spec,
             Ok(None) => return Ok(MainInteractionResult::Pass),
-            Err(_) => return Ok(MainInteractionResult::Unsupported),
+            Err(error) => {
+                log_refusal(id, &error);
+                return Ok(MainInteractionResult::Unsupported);
+            }
         };
         if !players.native_body_ready.contains(&id)
             || !players.item_use_runtime.players.contains_key(&id)
         {
             return Ok(MainInteractionResult::Unsupported);
         }
-        players.require_current_native_source(&world)?;
         let position = Vec3::new(player.position.x, player.position.y, player.position.z);
-        let min = (
-            ((position.x - 17.).floor() as i32).div_euclid(16),
-            ((position.z - 17.).floor() as i32).div_euclid(16),
-        );
-        let max = (
-            ((position.x + 17.).floor() as i32).div_euclid(16),
-            ((position.z + 17.).floor() as i32).div_euclid(16),
-        );
-        let LivePlayers {
-            chunk_runtime,
-            chunk_transports,
-            ..
-        } = &mut *players;
-        let region = chunk_runtime.certify_current_query_region(
-            &mut world,
-            chunk_transports,
-            &self.entity_events,
-            now,
-            min,
-            max,
-        )?;
+        let region = match players.item_use_region(&mut world, position, now, &self.entity_events) {
+            Ok(region) => region,
+            Err(error) => {
+                log_refusal(id, &error);
+                return Ok(MainInteractionResult::Unsupported);
+            }
+        };
         let mut runtime = players
             .item_use_runtime
             .players
@@ -437,6 +634,10 @@ impl Server {
             runtime.clock.start(hand, &stack, &spec, &mut host)?;
             Ok(MainInteractionResult::Applied)
         })();
+        let result = result.or_else(|error: anyhow::Error| {
+            players.abandon_item_use(id, &mut runtime.clock, &error, &self.entity_events)?;
+            Ok(MainInteractionResult::Unsupported)
+        });
         players.item_use_runtime.players.insert(id, runtime);
         result
     }
@@ -457,35 +658,14 @@ impl Server {
         if !players.item_use_runtime.is_using(id) {
             return Ok(());
         }
-        players.require_current_native_source(&world)?;
         let position = Vec3::new(player.position.x, player.position.y, player.position.z);
-        let min = (
-            ((position.x - 17.).floor() as i32).div_euclid(16),
-            ((position.z - 17.).floor() as i32).div_euclid(16),
-        );
-        let max = (
-            ((position.x + 17.).floor() as i32).div_euclid(16),
-            ((position.z + 17.).floor() as i32).div_euclid(16),
-        );
-        let LivePlayers {
-            chunk_runtime,
-            chunk_transports,
-            ..
-        } = &mut *players;
-        let region = chunk_runtime.certify_current_query_region(
-            &mut world,
-            chunk_transports,
-            &self.entity_events,
-            now,
-            min,
-            max,
-        )?;
+        let region = players.item_use_region(&mut world, position, now, &self.entity_events);
         let mut runtime = players
             .item_use_runtime
             .players
             .remove(&id)
             .context("release item-use owner missing")?;
-        let result = (|| {
+        let result = region.and_then(|region| {
             let mut host = players.item_use_host(
                 id,
                 position,
@@ -497,7 +677,10 @@ impl Server {
                 &self.entity_events,
             )?;
             runtime.clock.stop(&mut host)
-        })();
+        });
+        let result = result.or_else(|error| {
+            players.abandon_item_use(id, &mut runtime.clock, &error, &self.entity_events)
+        });
         players.item_use_runtime.players.insert(id, runtime);
         result
     }

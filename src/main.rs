@@ -1714,7 +1714,7 @@ impl Server {
         for id in admission_order {
             if players.player_motion_runtime.contains(id) {
                 if players.native_body_ready.contains(&id) {
-                    match players.tick_native_player_body(id,&mut world,game_time,border,&self.entity_events) {
+                    match players.tick_native_player_body(id,&mut world,game_time,border,&self.entity_events,&self.entities) {
                         Ok(()) => players.finish_native_experience_player_tick(id, &self.entity_events)?,
                         Err(error) => eprintln!("{}",json!({"event":"native_player_body_failed","entity_id":id,"reason":format!("{error:#}")})),
                     }

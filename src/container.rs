@@ -228,6 +228,38 @@ impl PlayerContainer {
         self.inventory.set_slot_authoritative(slot, stack);
         Ok(())
     }
+    /// ItemStack.consume for a holder without infinite materials, then the item
+    /// class's result: it replaces an emptied hand, otherwise Inventory.add
+    /// takes it. Returns what neither place could hold. No sync happens here.
+    pub fn use_up_hand_item(
+        &mut self,
+        hand: i32,
+        count: i32,
+        mut result: ItemStack,
+    ) -> Result<ItemStack> {
+        let used = self.inventory.selected_stack(hand)?;
+        ensure!(count >= 0 && count <= used.count, "used hand holds too few items");
+        let left = with_count(used, used.count - count);
+        if left.is_empty() {
+            self.set_hand_stack(hand, result)?;
+            return Ok(ItemStack::empty());
+        }
+        self.set_hand_stack(hand, left)?;
+        self.add_pickup_to_inventory(&mut result, false)?;
+        Ok(if result.is_empty() { ItemStack::empty() } else { result })
+    }
+    /// Send one hand slot again although the server never changed it, because
+    /// the client predicted a use which was refused.
+    pub fn resync_hand_slot(&mut self, hand: i32) -> Result<Packet> {
+        let slot = match hand {
+            0 => 36 + self.inventory.selected_hotbar(),
+            1 => 45,
+            _ => anyhow::bail!("invalid interaction hand"),
+        };
+        self.inventory.increment_state_id();
+        self.record_external_slot_sync(slot)?;
+        Ok(Packet { id: 0x15, payload: self.inventory.set_slot_payload(slot)? })
+    }
     pub fn new() -> Self {
         Self::from_inventory(PlayerInventory::new())
     }

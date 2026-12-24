@@ -73,6 +73,7 @@ pub(super) struct BodyHooks<'a> {
     step: &'a mut motion_host::effects::PlayerStepState,
     starting_to_fall: &'a mut Option<Vec3>,
     body: Option<&'a mut PlayerBodyState>,
+    entity_counter: Option<&'a AtomicI32>,
     pub(super) chunk_source_requested: bool,
 }
 impl<'a> BodyHooks<'a> {
@@ -100,6 +101,7 @@ impl<'a> BodyHooks<'a> {
             step,
             starting_to_fall,
             body: None,
+            entity_counter: None,
             chunk_source_requested: false,
         }
     }
@@ -571,6 +573,12 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                 &m.physical,
                 self.region.context("body use requires loaded region")?,
                 self.events,
+                main_item_use::UseDropOwners {
+                    world: w,
+                    entity_counter: self.entity_counter.context("body use requires the entity ID owner")?,
+                    game_time: self.frame.game_time,
+                    border: self.border,
+                },
             ),
             PlayerBodyPhase::PeacefulFood | PlayerBodyPhase::FoodAndHealth => self.food(p, m),
             PlayerBodyPhase::InventoryTick => self
@@ -779,6 +787,7 @@ impl LivePlayers {
         game_time: i64,
         border: CollisionBorder,
         events: &broadcast::Sender<PlayerEvent>,
+        entity_counter: &AtomicI32,
     ) -> Result<()> {
         let mut entry = self
             .player_motion_runtime
@@ -881,6 +890,7 @@ impl LivePlayers {
                 step: &mut entry.step,
                 starting_to_fall: &mut entry.starting_to_fall,
                 body: Some(&mut entry.body),
+                entity_counter: Some(entity_counter),
                 chunk_source_requested: false,
             };
             let tick = entry
