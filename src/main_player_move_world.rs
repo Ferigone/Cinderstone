@@ -19,6 +19,9 @@ use anyhow::{ensure, Result};
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerMoveFacts {
     pub game_time: i64,
+    /// `Abilities.invulnerable`: `Player.setRemainingFireTicks` then keeps at
+    /// most one tick.
+    pub invulnerable: bool,
     pub flying: bool,
     pub fall_flying: bool,
     pub shift: bool,
@@ -61,6 +64,14 @@ pub trait PlayerMoveHooks {
     }
     fn fire_extinguished(&mut self, _state: &EntityPhysicalState) -> Result<()> {
         anyhow::bail!("player extinguish sound owner missing")
+    }
+    /// `Entity.isInRain`; asked only while it rains and out of water.
+    fn in_rain(&mut self, _world: &mut RuntimeWorld, _state: &EntityPhysicalState) -> Result<bool> {
+        anyhow::bail!("player rain exposure owner missing")
+    }
+    /// `Entity.waterSwimSound` followed by `GameEvent.SWIM`.
+    fn swim_emission(&mut self, _state: &EntityPhysicalState) -> Result<()> {
+        anyhow::bail!("player swim sound owner missing")
     }
     fn position_changed(&mut self, state: &EntityPhysicalState) -> Result<()>;
     /// ServerPlayer.resetFallDistance clears startingToFallPosition and, for a
@@ -456,7 +467,8 @@ impl<H: PlayerMoveHooks + ?Sized> EntityMoveWorld for PlayerMoveWorld<'_, H> {
             if emitted {
                 s.next_step = (s.move_dist as i32).wrapping_add(1) as f32;
             } else if s.was_touching_water {
-                anyhow::bail!("player swim movement sound/event unavailable");
+                s.next_step = (s.move_dist as i32).wrapping_add(1) as f32;
+                self.host.swim_emission(s)?;
             }
         }
         // Ordinary Player inherits Entity.isFlapping=false, so an air block
@@ -516,16 +528,14 @@ impl<H: PlayerMoveHooks + ?Sized> EntityMoveWorld for PlayerMoveWorld<'_, H> {
             self.host.owns_player_body() || !s.was_touching_water,
             "player water exposure context unavailable"
         );
-        ensure!(
-            self.facts.rain_known_absent,
-            "player rain exposure context unavailable"
-        );
+        if s.was_touching_water {
+            return Ok(true);
+        }
+        if !self.facts.rain_known_absent && self.host.in_rain(self.world, s)? {
+            return Ok(true);
+        }
         let p = s.block_position;
-        ensure!(
-            !entity_move::block_facts(self.world.block(p.0, p.1, p.2)?)?.bubble_column(),
-            "player bubble-column movement context unavailable"
-        );
-        Ok(s.was_touching_water)
+        Ok(entity_move::block_facts(self.world.block(p.0, p.1, p.2)?)?.bubble_column())
     }
     fn play_fire_extinguished_sound(&mut self, s: &mut EntityPhysicalState) -> Result<()> {
         self.host.fire_extinguished(s)

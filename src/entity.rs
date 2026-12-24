@@ -395,6 +395,18 @@ impl EntityRegistry {
         player.chat_session = session.clone();
         Ok(Some(EntityEvent::ChatSession { entity_id: id, uuid: player.profile.uuid, session }))
     }
+    /// `ServerPlayerGameMode.gameModeForPlayer`; the owner of the abilities and
+    /// of the packets is the caller. Returns whether the mode changed.
+    pub fn set_gamemode(&mut self, id: i32, gamemode: i32) -> Result<bool> {
+        ensure!((0..=3).contains(&gamemode), "invalid player game mode");
+        let player = self
+            .players
+            .get_mut(&id)
+            .ok_or_else(|| anyhow::anyhow!("unknown player game-mode owner"))?;
+        let changed = player.gamemode != gamemode;
+        player.gamemode = gamemode;
+        Ok(changed)
+    }
     pub fn register(&mut self, mut player: PlayerState) -> Result<EntityEvent> {
         apply_metadata(&mut player.entity_data, player.metadata)?;
         player.validate()?;

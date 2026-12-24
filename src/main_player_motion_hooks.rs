@@ -18,7 +18,7 @@ use mc121_rust::{
         PlayerMoveHooks, PlayerTeleportRequest,
     },
     player_movement::{
-        FloatingTickContext, MovePacket, MovementEnvironment, PreMove, TeleportCause,
+        FloatingTickContext, GameMode, MovePacket, MovementEnvironment, PreMove, TeleportCause,
         TeleportCommand,
     },
     player_stats::StatKey,
@@ -96,7 +96,7 @@ impl MainPlayerMotionRuntime {
             !self.contains(player.entity_id),
             "motion player already registered"
         );
-        require_creative(player, lifecycle)?;
+        require_native_profile(player, lifecycle)?;
         let mut motion = PlayerMotion::new(
             player.entity_id,
             player.profile.uuid,
@@ -105,7 +105,6 @@ impl MainPlayerMotionRuntime {
             player.metadata.pose,
         )?;
         motion.physical.fire_immune_ticks = 20;
-        motion.physical.invulnerable = lifecycle.abilities.invulnerable;
         if let Some(MetadataValue::Int(air)) = player.entity_data.get(1) {
             motion.physical.air_supply = *air;
         }
@@ -178,15 +177,23 @@ impl MainPlayerMotionRuntime {
     }
 }
 
-pub(super) fn require_creative(player: &PlayerState, lifecycle: &PlayerLifecycle) -> Result<()> {
+/// The owned native profile: a survival, creative or adventure player in the
+/// overworld with exactly the abilities of that mode and no status effect. A
+/// spectator has no movement, pose or visibility owner yet.
+pub(super) fn require_native_profile(
+    player: &PlayerState,
+    lifecycle: &PlayerLifecycle,
+) -> Result<()> {
     lifecycle.validate()?;
+    let creative = player.gamemode == 1;
+    let abilities = &lifecycle.abilities;
     ensure!(
-        player.gamemode == 1
+        matches!(player.gamemode, 0..=2)
             && lifecycle.dimension == "minecraft:overworld"
-            && lifecycle.abilities.may_fly
-            && lifecycle.abilities.invulnerable
-            && lifecycle.abilities.instant_build,
-        "native movement currently requires the owned creative overworld profile"
+            && abilities.may_fly == creative
+            && abilities.invulnerable == creative
+            && abilities.instant_build == creative,
+        "native movement requires a survival, creative or adventure overworld profile"
     );
     ensure!(
         matches!(player.entity_data.get(10),Some(MetadataValue::Particles(p)) if p.is_empty())
@@ -203,13 +210,16 @@ pub(super) fn sync_presentation(
     player: &PlayerState,
     lifecycle: &PlayerLifecycle,
 ) -> Result<()> {
-    require_creative(player, lifecycle)?;
+    require_native_profile(player, lifecycle)?;
     ensure!(
         motion.physical.uuid == player.profile.uuid,
         "motion identity changed"
     );
     motion.set_pose(player.metadata.pose)?;
     let mut controls = motion.controls;
+    controls.game_mode = GameMode::from_id(player.gamemode);
+    controls.may_fly = lifecycle.abilities.may_fly;
+    controls.invulnerable = lifecycle.abilities.invulnerable;
     controls.flying = lifecycle.abilities.flying;
     controls.shift = player.metadata.flags & 2 != 0;
     controls.sprinting = player.metadata.flags & 8 != 0;
@@ -221,6 +231,7 @@ pub(super) fn sync_presentation(
     controls.auto_spin_attack =
         matches!(player.entity_data.get(8),Some(MetadataValue::Byte(v)) if v&4!=0);
     motion.set_controls(controls);
+    motion.physical.invulnerable = lifecycle.abilities.invulnerable;
     motion.physical.shared_flags = player.metadata.flags;
     motion.physical.silent = matches!(
         player.entity_data.get(4),
@@ -232,18 +243,16 @@ pub(super) fn sync_presentation(
     );
     Ok(())
 }
+/// The equipment of a movement or body tick. Enchantments never refuse it: most
+/// have no part here, and the movement and location effects of Soul Speed,
+/// Depth Strider, Frost Walker and Swift Sneak are missing without locking out
+/// the wearer. A custom attribute modifier on movement still has no owner.
 pub(super) fn require_equipment_defaults(
     inventory: &inventory::PlayerInventory,
 ) -> Result<PlayerEquipment> {
     let equipment = PlayerEquipment::from_inventory(inventory)?;
     for slot in EquipmentSlot::ALL {
         let stack = equipment.get(slot);
-        if let Some(value) = stack.component_value(9)? {
-            ensure!(
-                value["enchantments"].as_array().is_some_and(Vec::is_empty),
-                "enchanted movement/location effects require their actual owner"
-            );
-        }
         if let Some(value) = stack.component_value(12)? {
             for attribute in value["attributes"]
                 .as_array()
@@ -272,6 +281,8 @@ pub(super) struct MainMotionHooks<'a> {
     pub(super) uuid: [u8; 16],
     pub(super) registry: &'a EntityRegistry,
     pub(super) gameplay: &'a mut MainItemGameplay,
+    pub(super) lifecycle: &'a mut PlayerLifecycle,
+    pub(super) damage: &'a mut super::main_player_damage::PlayerDamageBoundary,
     pub(super) manager: &'a mc121_rust::runtime_chunk_manager::RuntimeChunkManager,
     pub(super) region: Option<main_chunk_runtime::CurrentChunkQueryRegion>,
     pub(super) fluid_shapes: &'a mut mc121_rust::fluid_physics::FluidShapeCache,
@@ -377,9 +388,18 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
             .callback_classes()?
             .entity_inside;
         if owner == "dfl" {
-            s.remaining_fire_ticks = s.remaining_fire_ticks.wrapping_add(1).min(1);
+            // BaseFireBlock.entityInside over Player.setRemainingFireTicks.
+            let invulnerable = self.lifecycle.abilities.invulnerable;
+            let limit = if invulnerable { 1 } else { i32::MAX };
+            s.remaining_fire_ticks = s.remaining_fire_ticks.wrapping_add(1).min(limit);
             if s.remaining_fire_ticks == 0 {
-                s.remaining_fire_ticks = 1;
+                // igniteForSeconds(8). Fire Protection's burning time is one
+                // of the equipment attributes without an owner.
+                s.remaining_fire_ticks = 160.min(limit);
+            }
+            if !invulnerable {
+                let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
+                self.damage.hurt(self.id, "in_fire", if soul { 2. } else { 1. });
             }
             Ok(())
         } else {
@@ -402,6 +422,24 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
             0.7,
             pitch,
         )
+    }
+    fn swim_emission(&mut self, s: &EntityPhysicalState) -> Result<()> {
+        let v = s.velocity;
+        let speed = (v.x * v.x * f64::from(0.2f32) + v.y * v.y + v.z * v.z * f64::from(0.2f32))
+            .sqrt() as f32;
+        let volume = (speed * 0.35f32).min(1.);
+        let pitch =
+            1f32 + (self.entity_random.next_f32() - self.entity_random.next_f32()) * 0.4f32;
+        super::main_player_body::player_sound(
+            self.registry,
+            self.runtime,
+            self.events,
+            s,
+            "uu",
+            volume,
+            pitch,
+        )?;
+        self.post(s, "minecraft:swim")
     }
     fn position_changed(&mut self, state: &EntityPhysicalState) -> Result<()> {
         self.validate(state)?;
@@ -478,6 +516,31 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         self.gameplay.require_supported_floor()?;
         self.gameplay.stats_mut(self.uuid)?.increment(key, amount)?;
         self.gameplay.award_scoreboard_stat(self.uuid, key, amount)?;
+        Ok(())
+    }
+    fn food_exhaustion(&mut self, state: &EntityPhysicalState, amount: f32) -> Result<()> {
+        self.validate(state)?;
+        super::main_player_food::cause_exhaustion(self.lifecycle, amount);
+        Ok(())
+    }
+    fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
+        self.validate(state)?;
+        // Player.causeFallDamage. The two damage sounds of LivingEntity belong
+        // to the missing damage itself.
+        if self.lifecycle.abilities.may_fly {
+            return Ok(());
+        }
+        if fall_distance >= 2. {
+            let centimetres = (f64::from(fall_distance) * 100. + 0.5).floor() as i32;
+            let key = mc121_rust::player_stats::stat_key("minecraft:custom", "minecraft:fall_one_cm")
+                .context("fall statistic missing")?;
+            self.award_stat(self.id, key, centimetres)?;
+        }
+        let damage =
+            mc121_rust::survival::calculate_fall_damage(fall_distance, 1., 3., 1., false);
+        if damage > 0 {
+            self.damage.hurt(self.id, "fall", damage as f32);
+        }
         Ok(())
     }
     fn hit_ground(&mut self, state: &EntityPhysicalState, _: u32) -> Result<()> {
@@ -607,7 +670,7 @@ impl LivePlayers {
                 runs_normally: true,
                 disable_elytra_movement_check: false,
                 singleplayer_owner: false,
-                flight_allowed: false,
+                flight_allowed: self.allow_flight,
             },
             rain_known_absent: !self.world_context.weather().is_raining(),
             dead_or_dying: matches!(player.entity_data.get(9),Some(MetadataValue::Float(v)) if *v<=0.),

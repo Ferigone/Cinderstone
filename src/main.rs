@@ -96,6 +96,7 @@ mod main_player_data;
 mod main_player_food;
 mod main_item_use;
 mod main_player_body;
+mod main_player_damage;
 mod main_block_entities;
 mod main_crafting_table;
 mod main_furnaces;
@@ -565,6 +566,9 @@ struct LivePlayers {
     motion: BTreeMap<i32, PlayerMotionTracker>,
     player_motion_runtime: main_player_motion_hooks::MainPlayerMotionRuntime,
     player_food_runtime: main_player_food::MainPlayerFoodRuntime,
+    player_damage: main_player_damage::PlayerDamageBoundary,
+    /// `allow-flight` of server.properties.
+    allow_flight: bool,
     item_use_runtime: main_item_use::MainItemUseRuntime,
     math_random: Option<mc121_rust::item_use::JdkMathRandom>,
     native_body_ready: BTreeSet<i32>,
@@ -836,6 +840,8 @@ impl LivePlayers {
             motion: BTreeMap::new(),
             player_motion_runtime: main_player_motion_hooks::MainPlayerMotionRuntime::new(),
             player_food_runtime: main_player_food::MainPlayerFoodRuntime::default(),
+            player_damage: main_player_damage::PlayerDamageBoundary::default(),
+            allow_flight: false,
             item_use_runtime: main_item_use::MainItemUseRuntime::default(),
             math_random: None,
             native_body_ready: BTreeSet::new(),

@@ -75,6 +75,23 @@ impl Default for AbilitiesData {
     }
 }
 
+impl AbilitiesData {
+    /// `GameType.updatePlayerAbilities`. Creative leaves `flying` as it is,
+    /// spectator sets it, survival and adventure clear it. The two speeds are
+    /// not touched.
+    pub fn apply_game_mode(&mut self, gamemode: i32) {
+        self.may_fly = matches!(gamemode, 1 | 3);
+        self.instant_build = gamemode == 1;
+        self.invulnerable = matches!(gamemode, 1 | 3);
+        match gamemode {
+            1 => {}
+            3 => self.flying = true,
+            _ => self.flying = false,
+        }
+        self.may_build = matches!(gamemode, 0 | 1);
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExperienceData {
@@ -124,14 +141,8 @@ impl PlayerLifecycle {
     /// Explicit new-player state; do not use this to replace an existing save.
     pub fn new(dimension: impl Into<String>, gamemode: i32) -> Result<Self> {
         ensure!((0..=3).contains(&gamemode), "invalid new-player gamemode");
-        let abilities = AbilitiesData {
-            invulnerable: matches!(gamemode, 1 | 3),
-            may_fly: matches!(gamemode, 1 | 3),
-            flying: gamemode == 3,
-            instant_build: gamemode == 1,
-            may_build: matches!(gamemode, 0 | 1),
-            ..AbilitiesData::default()
-        };
+        let mut abilities = AbilitiesData::default();
+        abilities.apply_game_mode(gamemode);
         let value = Self {
             dimension: dimension.into(),
             motion_velocity: Some(Vec3::ZERO),
