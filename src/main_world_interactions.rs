@@ -599,7 +599,19 @@ impl Server {
         if powder_used {
             main_concrete_powder_placement::require_player_commit(&mut world, &plan)?;
         }
-        self.commit_world_interaction_resync(&mut world, &mut players, id, plan, Some((target,direction)))
+        let placed = match mc121_rust::native_block_entities::PlacedComponents::for_plan(&stack, &plan) {
+            Ok(placed) => placed,
+            Err(error) => {
+                eprintln!("{}", json!({"event":"block_item_components_refused","entity_id":id,"reason":format!("{error:#}")}));
+                return Ok(MainInteractionResult::Rejected);
+            }
+        };
+        let result = self.commit_world_interaction_resync(&mut world, &mut players, id, plan, Some((target,direction)));
+        // A lighting error also follows the committed block write.
+        if let (Some(placed), Ok(MainInteractionResult::Applied) | Err(_)) = (placed, &result) {
+            players.apply_placed_components(&mut world, &placed)?;
+        }
+        result
     }
 
     pub(super) async fn edit_world_block(
