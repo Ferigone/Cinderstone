@@ -672,7 +672,8 @@ impl Server {
         entities.commit_with_world_random_ordered(staged.level_random, |_, _| {});
         Ok(())
     }
-    fn dig_context(&self) -> Result<(i64, CollisionBorder)> {
+    /// The game time and the current world border.
+    pub(super) fn dig_context(&self) -> Result<(i64, CollisionBorder)> {
         let now = self.clock.read().map_err(|_| anyhow!("clock poisoned"))?.game_time;
         let bounds = self.border.read().map_err(|_| anyhow!("world border lock poisoned"))?
             .bounds(self.epoch.elapsed().as_millis() as i64);

@@ -17,6 +17,10 @@ struct BucketQuery<'a, 'b, F> {
     fluid_shapes: &'b mut FluidShapeCache,
     ultrawarm: bool,
     may_build: bool,
+    /// `Level.mayInteract` for the using player.
+    server: &'b Server,
+    uuid: [u8; 16],
+    border: CollisionBorder,
 }
 impl<F: FnMut(u32, BlockPosition) -> Result<bool>> PlacementWorld for BucketQuery<'_, '_, F> {
     fn block(&mut self, p: BlockPosition) -> Result<u32> {
@@ -47,8 +51,8 @@ impl<F: FnMut(u32, BlockPosition) -> Result<bool>> InteractionWorld for BucketQu
     }
 }
 impl<F: FnMut(u32, BlockPosition) -> Result<bool>> BucketWorld for BucketQuery<'_, '_, F> {
-    fn may_interact(&mut self, _position: BlockPosition) -> Result<bool> {
-        Ok(self.may_build)
+    fn may_interact(&mut self, position: BlockPosition) -> Result<bool> {
+        self.server.may_interact(self.uuid, position, self.border)
     }
     fn may_use_item_at(
         &mut self,
@@ -257,6 +261,9 @@ impl Server {
             ultrawarm,
             // Without mayBuild only can_place_on admits a use; no evaluator.
             may_build: player.gamemode != 2,
+            server: self,
+            uuid: player.profile.uuid,
+            border,
         };
         let bucket = match bucket_interactions::plan_bucket_use(kind, eyes, end, &mut query)? {
             BucketResult::Plan(plan) => plan,

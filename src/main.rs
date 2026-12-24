@@ -4477,6 +4477,10 @@ async fn play(
                             continue;
                         }
                         server.record_player_action(entity_id)?;
+                        if teleport_confirmed && !server.may_use_item_on(entity_id,hand,target)? {
+                            server.finish_use_item_on(entity_id,target,direction,sequence).await?;
+                            continue;
+                        }
                         if teleport_confirmed && server.use_native_furnace(entity_id,hand,target).await? {
                             server.finish_use_item_on(entity_id,target,direction,sequence).await?;
                             continue;

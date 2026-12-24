@@ -550,6 +550,17 @@ impl Server {
         Ok(result)
     }
 
+    /// The `Level.mayInteract` check of `handleUseItemOn`. A refusal repeats the
+    /// used slot, since the client predicted the use.
+    pub(super) fn may_use_item_on(&self, id: i32, hand: i32, target: (i32, i32, i32)) -> Result<bool> {
+        let (_, border) = self.dig_context()?;
+        let uuid = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?
+            .registry.get(id).context("using player missing")?.profile.uuid;
+        let allowed = self.may_interact(uuid, target, border)?;
+        if !allowed { self.resync_used_hand(id, hand, MainInteractionResult::Rejected)?; }
+        Ok(allowed)
+    }
+
     fn resync_used_hand(&self, id: i32, hand: i32, result: MainInteractionResult) -> Result<()> {
         let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
         let (Some(player), Some(container)) = (players.registry.get(id), players.containers.get(&id)) else {
