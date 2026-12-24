@@ -174,7 +174,18 @@ impl Server {
         let counter_before = self.entities.load(Ordering::Acquire);
         let mut next_id = counter_before;
         let mut level_after_drops = players.item_runtime.world_random_mut().clone();
-        let mut slots = snapshot.slots().to_vec();
+        // The first getItem of dropContents unpacks before that slot's own Level.random draws.
+        let mut sequences = players.random_sequences.clone();
+        let mut slots = {
+            let WorldBackend::Fixture(flat) = &*world else { unreachable!() };
+            let mut staged = flat.native_block_entities().clone();
+            if let Err(error) = staged.unpack_loot_table(at, None, &mut sequences, &mut level_after_drops) {
+                eprintln!("{}", json!({"event":"container_loot_refused","entity_id":id,"position":at,"reason":format!("{error:#}")}));
+                self.correct_native_container_break(id, at, old);
+                return Ok(Outcome::Unsupported);
+            }
+            staged.entry(at)?.image.slots.clone()
+        };
         let entries = container_drops::drop_contents_with_factory(
             Vec3::new(f64::from(at.0), f64::from(at.1), f64::from(at.2)),
             &mut slots,
@@ -218,6 +229,7 @@ impl Server {
             });
         }
         prepared_items.commit_with_world_random(level_after_drops);
+        players.random_sequences = sequences;
         players
             .observe_native_source_edit(world, Some(source), !changes.is_empty())
             .expect("exclusive prepared container removal source");

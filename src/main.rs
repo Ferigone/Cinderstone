@@ -101,6 +101,8 @@ mod main_crafting_table;
 mod main_furnaces;
 mod main_furnace_removal;
 mod main_container_removal;
+mod main_container_loot;
+mod main_random_sequences;
 mod main_shutdown_chunks;
 mod main_furnace_notifications;
 mod main_server_timing;
@@ -609,6 +611,8 @@ struct LivePlayers {
     pending_player_saves: BTreeMap<[u8; 16], PlayerData>,
     player_removal_progress: BTreeMap<i32, PlayerRemovalProgress>,
     entity_source: Option<NativeEntitySource>,
+    /// ServerLevel.randomSequences; None where the world seed itself is unknown.
+    random_sequences: Option<mc121_rust::loot::sequences::RandomSequences>,
     world_interactions: main_world_interactions::WorldInteractionRuntime,
     fluid_runtime: main_fluid_simulation::MainFluidRuntime,
     fire_runtime: main_fire_simulation::MainFireRuntime,
@@ -889,6 +893,7 @@ impl LivePlayers {
             pending_player_saves: BTreeMap::new(),
             player_removal_progress: BTreeMap::new(),
             entity_source: None,
+            random_sequences: None,
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
             fluid_runtime: main_fluid_simulation::MainFluidRuntime::default(),
             fire_runtime: main_fire_simulation::MainFireRuntime::new(1).expect("native Easy difficulty ID is valid"),
@@ -2663,6 +2668,9 @@ impl Server {
         {
             let mut players = self.players.write().map_err(|_| anyhow!("players poisoned"))?;
             main_scoreboard::save(&main_scoreboard::path(&self.options), &mut players.gameplay.scoreboard)?;
+            if let Some(sequences) = &mut players.random_sequences {
+                main_random_sequences::save(&main_random_sequences::folder(&self.options), sequences)?;
+            }
         }
         if let Some(level) = &self.level {
             let border = self
@@ -3189,6 +3197,13 @@ async fn main() -> Result<()> {
             &player_store,
         )?)?;
     players.gameplay.scoreboard = main_scoreboard::load(&main_scoreboard::path(&options))?;
+    players.random_sequences = world_seed
+        .map(|seed| main_random_sequences::load(&main_random_sequences::folder(&options), seed))
+        .transpose()?;
+    // Parse the loot and block facts before a first break or unpack reads them under the locks.
+    mc121_rust::loot::vanilla::vanilla();
+    mc121_rust::loot::facts::facts();
+    mc121_rust::blocks::breaking::facts::blocks();
     // Load the recipe advancements before the first tick needs them.
     mc121_rust::advancements::player::RecipeAdvancements::vanilla();
     let server = Arc::new(Server {
