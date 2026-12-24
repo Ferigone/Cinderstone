@@ -226,6 +226,8 @@ pub(super) struct MainFluidHost<'a> {
     /// Blocks which lost their support; `finish_block_phase` drops them.
     pub(super) detached: Option<&'a mut Vec<DetachedBlock>>,
     pub(super) loot: Option<FluidLoot<'a>>,
+    /// An edit was refused because the chunks around it are not loaded.
+    pub(super) deferred: bool,
 }
 pub(super) struct FluidLoot<'a> {
     pub(super) sequences: &'a mut Option<mc121_rust::loot::sequences::RandomSequences>,
@@ -254,29 +256,6 @@ pub(super) enum PrimaryCallbacks {
     FireCore,
 }
 impl MainFluidHost<'_> {
-    /// Generic block callbacks retain the primary write. FireSimulation passes
-    /// true because it already executes fire.onPlace inline; only that primary
-    /// write becomes a typed fluid-only callback. Shape writes retain full work.
-    pub(super) fn set_block_with_primary_callback(
-        &mut self,
-        world: &mut WorldBackend,
-        at: (i32, i32, i32),
-        state: u32,
-        flags: u32,
-        primary_fire_handled: bool,
-    ) -> Result<Vec<WorldUpdate>> {
-        self.commit_block(
-            world,
-            at,
-            state,
-            flags,
-            if primary_fire_handled {
-                PrimaryCallbacks::FireCore
-            } else {
-                PrimaryCallbacks::Full
-            },
-        )
-    }
     /// `commit_block` for the level tick: an edit without an owner is reported
     /// once and leaves the block as it is.
     pub(super) fn set_block_or_skip(
@@ -326,6 +305,24 @@ impl MainFluidHost<'_> {
             ensure!(detached.is_empty() || self.detached.is_some(), "tick edit has no owner for block drops");
             Ok(())
         })().context(EditNotOwned)?;
+        // The callbacks of every changed block run later in this tick and need
+        // the chunks around it. An edit across the edge has to wait for them.
+        let mut ready = BTreeSet::new();
+        for event in &plan.events {
+            let at = match event {
+                InteractionEvent::Write { position, .. } | InteractionEvent::NeighbourNotice { position, .. } => *position,
+                InteractionEvent::ScheduleBlockTick(tick) => tick.position,
+                _ => continue,
+            };
+            let chunk = (at.0.div_euclid(16), at.2.div_euclid(16));
+            if !ready.contains(&chunk) {
+                if !main_block_ticks::MainBlockRuntime::halo_ready(self.chunks, chunk) {
+                    self.deferred = true;
+                    return Err(anyhow!("the surroundings are not loaded").context(EditNotOwned));
+                }
+                ready.insert(chunk);
+            }
+        }
         let source_edit = (|| -> Result<_> {
             self.gameplay.require_supported_floor()?;
             let WorldBackend::Fixture(flat) = &*world else {
@@ -338,15 +335,9 @@ impl MainFluidHost<'_> {
                 .require_fluid_history(world, &self.interactions.fluid_shapes)?;
             crate::main_native_source::callbacks_can_complete(world, &plan)?;
             let source = self.entity_source.as_ref().context("native fluid entity source unavailable")?;
-            // Gravel above dying grass starts to fall, for example. The queue
-            // needs the chunks around it, which the edge of the range lacks.
-            let ticks_ready = self.detached.is_some() && plan.events.iter().all(|event| match event {
-                InteractionEvent::ScheduleBlockTick(tick) => main_block_ticks::MainBlockRuntime::halo_ready(
-                    self.chunks, (tick.position.0.div_euclid(16), tick.position.2.div_euclid(16))),
-                _ => true,
-            });
+            // Gravel above dying grass starts to fall, for example.
             let token = match &self.interactions.block_ticks {
-                Some(owner) if ticks_ready => source.prepare_owned_edit_with_block_ticks(world, &plan, owner)?,
+                Some(owner) if self.detached.is_some() => source.prepare_owned_edit_with_block_ticks(world, &plan, owner)?,
                 _ => source.prepare_owned_edit(world, &plan)?,
             };
             token.require_fluid_history(&self.interactions.fluid_shapes)?;
@@ -359,7 +350,6 @@ impl MainFluidHost<'_> {
             Err(error) if self.active_items != 0
                 || self.entity_source.as_ref().is_some_and(|source| source.require_owned_callback_world(world).is_ok()) =>
             {
-                eprintln!("{}", json!({"event":"tick_edit_refused","position":at,"state":state,"reason":format!("{error:#}")}));
                 return Err(error.context(EditNotOwned));
             }
             Err(_) => None,
@@ -394,6 +384,19 @@ impl MainFluidHost<'_> {
         }
         changes.extend(self.chunks.settle_lighting(world)?);
         let mut primary_seen = false;
+        // The fluid core has no part in what a washed away lever, button, plate
+        // or repeater still tells its neighbours.
+        let removed = plan.events.iter().find_map(|event| match event {
+            InteractionEvent::Write { position, old_state, .. } if *position == at => Some(*old_state),
+            _ => None,
+        });
+        let signals = match removed {
+            Some(old) if matches!(primary, PrimaryCallbacks::FluidCore) => {
+                let block = mc121_rust::redstone::block(old)?;
+                block.min != mc121_rust::redstone::block(state)?.min && !matches!(block.on_remove.as_str(), "dtb" | "dfy")
+            }
+            _ => false,
+        };
         self.interactions.append(
             -1,
             plan.events.into_iter().filter_map(|event| match event {
@@ -405,8 +408,8 @@ impl MainFluidHost<'_> {
                 } if position == at && !primary_seen => {
                     primary_seen = true;
                     match primary {
-                        PrimaryCallbacks::FluidCore => None,
-                        PrimaryCallbacks::Full => Some(InteractionEvent::Write {
+                        PrimaryCallbacks::FluidCore if !signals => None,
+                        PrimaryCallbacks::FluidCore | PrimaryCallbacks::Full => Some(InteractionEvent::Write {
                             position,
                             old_state,
                             state,
@@ -425,6 +428,9 @@ impl MainFluidHost<'_> {
                 event => Some(event),
             }),
         );
+        if let (true, Some(old)) = (signals, removed) {
+            self.interactions.mark_fluid_primary(at, old, state);
+        }
         Ok(changes)
     }
 }
@@ -483,12 +489,28 @@ impl FluidSimulationHost for MainFluidHost<'_> {
     }
     fn place_custom_liquid(
         &mut self,
-        _: &mut WorldBackend,
+        world: &mut WorldBackend,
         at: (i32, i32, i32),
         state: u32,
-        _: FluidState,
+        fluid: FluidState,
     ) -> Result<Vec<WorldUpdate>> {
-        bail!("custom LiquidBlockContainer callback at {at:?}, state {state}, is not yet connected")
+        // CandleBlock.placeLiquid. Nothing here can light a candle yet, so the
+        // sound of putting one out is not needed.
+        let property = |name: &str| mc121_rust::inventory::block_state_property(state, name);
+        if property("waterlogged").as_deref() != Some("false")
+            || fluid.kind != mc121_rust::fluid_physics::FluidKind::Water || !fluid.source
+        {
+            return Ok(Vec::new());
+        }
+        let mut wet = BTreeMap::from([("waterlogged".to_owned(), "true".to_owned())]);
+        if property("lit").is_some() {
+            wet.insert("lit".into(), "false".into());
+        }
+        let state = mc121_rust::inventory::block_state_with_properties(state, &wet)?;
+        self.set_block_or_skip(world, at, state, 3, PrimaryCallbacks::FluidCore)
+    }
+    fn take_deferred(&mut self) -> bool {
+        std::mem::take(&mut self.deferred)
     }
     fn block_changes(&mut self, changes: &[WorldUpdate]) -> Result<()> {
         let mut packets = Vec::with_capacity(changes.len());
@@ -597,6 +619,7 @@ impl LivePlayers {
             random_ticks: Some(random_block_ticks),
             detached: Some(fluid_drops),
             loot: Some(FluidLoot { sequences: random_sequences, do_tile_drops }),
+            deferred: false,
         };
         let mut context = FluidTickContext {
             world,

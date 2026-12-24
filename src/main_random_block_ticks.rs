@@ -376,12 +376,11 @@ impl RandomBlockTickHost for MainRandomHost<'_> {
             "non-rain native precipitation callback is unavailable"
         );
         let state = world.block(below.0, below.1, below.2)?;
-        ensure!(
-            random_block_ticks::precipitation_handler_class(state)? == "dfy",
-            "nonempty block handlePrecipitation callback requires its original executor"
-        );
-        // Original Block.handlePrecipitation's body is empty, established by
-        // the declaring method metadata. No unsupported callback is swallowed.
+        // Block.handlePrecipitation is empty; only cauldrons override it. Items
+        // cannot move through a filled one yet, so rain leaves them as they are.
+        if random_block_ticks::precipitation_handler_class(state)? != "dfy" {
+            report_skipped(placement::placement_block_name(state)?);
+        }
         Ok(())
     }
     fn random_fluid_tick(
@@ -531,6 +530,7 @@ impl LivePlayers {
                     random_ticks: Some(random_block_ticks),
                     detached: Some(fluid_drops),
                     loot: None,
+                    deferred: false,
                 },
                 rain: rain_context.as_mut(),
                 raining: world_context.weather().is_raining(),

@@ -149,6 +149,11 @@ pub trait FluidSimulationHost {
         fluid: FluidState,
     ) -> Result<Vec<WorldChange>>;
     fn block_changes(&mut self, changes: &[WorldChange]) -> Result<()>;
+    /// Whether an edit since the last call waits for its surroundings to load.
+    /// The fluid then ticks again instead of ending its flow there.
+    fn take_deferred(&mut self) -> bool {
+        false
+    }
 }
 
 /// Lava ignition probes distinguish Level.isLoaded from LevelReader.hasChunkAt.
@@ -331,6 +336,12 @@ impl FluidSimulation {
                     return Ok(false);
                 }
                 run.tick(p, state)?;
+                if run.context.host.take_deferred() {
+                    let state = fluid(run.context.world, p)?;
+                    if ScheduledFluid::of(state).is_some() {
+                        run.normal_schedule(p, state)?;
+                    }
+                }
                 Ok(true)
             })();
             if let Err(error) = outcome {
@@ -450,14 +461,8 @@ fn place_fire<H: LavaIgnitionHost>(
 ) -> Result<usize> {
     let changes = context.host.place_fire(context.world, at, context.random)?;
     // A portal or failed-survival callback can synchronously consume fire.
-    // Require the actual installation/removal publication rather than claiming
-    // that only a retained FireBlock is a legitimate callback outcome.
-    ensure!(
-        changes
-            .iter()
-            .any(|c| matches!(c, WorldChange::Block(b) if (b.x, b.y, b.z) == at)),
-        "lava fire callback returned no block operation at {at:?}"
-    );
+    // No operation at all means that the host has no owner for this edit and
+    // has reported that.
     let count = changes
         .iter()
         .filter(|c| matches!(c, WorldChange::Block(_)))

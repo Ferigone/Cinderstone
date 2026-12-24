@@ -38,7 +38,7 @@ could then replace a block the player had just placed, on the client only.
   (`tools/block_break_generate.py`, `tools/block_break_oracle.java`), including
   stone with and without a pickaxe, ores with Fortune, leaves with shears and the
   flint chance of gravel. `src/blocks/breaking/tests.rs` replays them.
-- Three local flows with a stock protocol client, each on its own scratch world
+- Four local flows with a stock protocol client, each on its own scratch world
   ([recorded report](../validation/survival-breaking-flows.json)):
   - `tools/survival_mining_flow.mjs`: break times, crack stages, drops, tool
     wear, statistics, spawn protection, and the same items, experience and saved
@@ -46,7 +46,10 @@ could then replace a block the player had just placed, on the client only.
   - `tools/survival_items_flow.mjs`: used-up items, buckets, seeded and unseeded
     container loot, adventure mode, an iron door, a washed-away torch;
   - `tools/survival_robustness_flow.mjs`: edits that used to stop building, the
-    level tick or the server.
+    level tick or the server;
+  - `tools/survival_edges_flow.mjs`: the same for lava beside wood, a flow that
+    leaves the loaded area, a candle between two water sources, a lever under
+    water, rain on cauldrons, and an item dropped below the surface.
 
   Run them with `node tools/<flow>.mjs BINARY REPORT` (`npm ci` first).
 
@@ -70,7 +73,10 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 - Mining attributes are sent to the player itself, not to observers.
 - Drops of blocks that lost their support during a tick are rolled at the end of
   that phase. The random order of door sounds differs from Java.
-- Unported random ticks and lightning are skipped.
+- Unported random ticks and lightning are skipped. Rain does not fill cauldrons.
+- Two-block plants cannot be broken either (they cannot be placed yet).
+- A fluid or scheduled redstone edit that needs chunks beyond the loaded area waits and is
+  tried again; other tick edits there are dropped with a log line.
 - Spreading water recomputes light for every edited block and still delays ticks;
   the server logs `server_tick_overload`.
 - Loot: `set_components` supports armor trims only (the only use in vanilla data),

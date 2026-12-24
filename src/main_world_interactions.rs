@@ -40,6 +40,16 @@ impl WorldInteractionRuntime {
         }
     }
     pub(super) fn mark_redstone_primary(&mut self,p:(i32,i32,i32),old:u32,new:u32){for effect in self.pending.iter_mut().rev(){if matches!(effect.event,InteractionEvent::FluidBlockChanged{position,old_state,state,..}|InteractionEvent::FluidOnlyBlockChanged{position,old_state,state,..} if position==p&&old_state==old&&state==new){effect.redstone_callback_done=true;break;}}}
+    /// The fluid and fire callbacks of this write need no further run.
+    pub(super) fn mark_fluid_primary(&mut self, at: (i32, i32, i32), old: u32, new: u32) {
+        if let Some(effect) = self.pending.iter_mut().rev().find(|effect| matches!(effect.event,
+            InteractionEvent::FluidBlockChanged { position, old_state, state, .. }
+                if position == at && old_state == old && state == new))
+        {
+            effect.fluid_callback_done = true;
+            effect.fire_callback_done = true;
+        }
+    }
     pub fn pending_count(&self) -> usize {
         self.pending.len()
     }
@@ -245,8 +255,8 @@ impl LivePlayers {
                         let radius = world_interactions::game_event_radius(name)?;
                         let min = ((position.0 - radius).div_euclid(16), (position.2 - radius).div_euclid(16));
                         let max = ((position.0 + radius).div_euclid(16), (position.2 + radius).div_euclid(16));
-                        self.chunk_runtime.certify_query_region(world, &mut self.chunk_transports, events, now, min, max)?;
-                        let mut frame = self.gameplay.frame(&self.registry, &self.chunk_runtime.manager, in_overworld);
+                        let region = self.chunk_runtime.certify_current_query_region(world, &mut self.chunk_transports, events, now, min, max)?;
+                        let mut frame = self.gameplay.frame_current(&self.registry, &self.chunk_runtime.manager, in_overworld, region);
                         mc121_rust::game_event_context::post_to_empty_registries(&mut frame,
                             mc121_rust::game_event_context::GameEventPost {
                                 position: Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5, f64::from(position.2) + 0.5),

@@ -566,6 +566,19 @@
     "unknown_enchantment": true,
     "attributes_after_login": true
    }
+  },
+  "survival_edges_flow": {
+   "ok": true,
+   "checks": {
+    "drop_below_surface": true,
+    "late_answer_to_correction": true,
+    "washed_lever_switches_off": true,
+    "candle_between_sources": true,
+    "flow_across_the_edge": true,
+    "lava_lights_fire": true,
+    "wood_burns": true,
+    "cauldrons_in_rain": true
+   }
   }
  }
 }

@@ -79,7 +79,7 @@ export async function scratchServer({binary, port, operator, properties}) {
       else if (m.name === 'acknowledge_player_digging') p.acked = Math.max(p.acked, d.sequenceId);
       else if (m.name === 'game_state_change') p.events.push(['game', d.reason, d.gameMode]);
       else if (m.name === 'statistics') d.entries.forEach(e => p.stats[`${e.categoryId}:${e.statisticId}`] = e.value);
-      else if (m.name === 'position') { p.pos = d; client.write('teleport_confirm', {teleportId: d.teleportId}); p.look(d.x, d.y, d.z); }
+      else if (m.name === 'position') { p.pos = d; const answer = () => { client.write('teleport_confirm', {teleportId: d.teleportId}); p.look(d.x, d.y, d.z); }; p.lag ? setTimeout(answer, p.lag) : answer(); }
     });
     p.look = (x, y, z, pitch = 90) => { p.at = {x, y, z}; client.write('position_look', {x, y, z, yaw: 0, pitch, onGround: true}); };
     client.on('packet', (d, m) => { if (m.name === 'kick_disconnect') p.ended = JSON.stringify(d); }); client.on('end', r => p.ended ??= String(r)); client.on('error', e => p.ended ??= String(e));

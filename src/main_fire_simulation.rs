@@ -401,6 +401,7 @@ impl LivePlayers {
             random_ticks: Some(random_block_ticks),
             detached: Some(fluid_drops),
             loot: None,
+            deferred: false,
         };
         let mut host = MainFireHost {
             fluid,

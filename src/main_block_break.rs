@@ -309,12 +309,12 @@ impl MainDigHost<'_> {
 
         // BLOCK_DESTROY. The native world has no listener, which this certifies.
         let radius = world_interactions::game_event_radius("minecraft:block_destroy")?;
-        self.players.chunk_runtime.certify_query_region(
+        let region = self.players.chunk_runtime.certify_current_query_region(
             self.world, &mut self.players.chunk_transports, &self.server.entity_events, self.now,
             ((at.0 - radius).div_euclid(16), (at.2 - radius).div_euclid(16)),
             ((at.0 + radius).div_euclid(16), (at.2 + radius).div_euclid(16)),
         )?;
-        let mut frame = self.players.gameplay.frame(&self.players.registry, &self.players.chunk_runtime.manager, true);
+        let mut frame = self.players.gameplay.frame_current(&self.players.registry, &self.players.chunk_runtime.manager, true, region);
         mc121_rust::game_event_context::post_to_empty_registries(&mut frame,
             mc121_rust::game_event_context::GameEventPost { position: centre(at), notification_radius: radius })?;
         drop(frame);

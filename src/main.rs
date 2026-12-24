@@ -1605,17 +1605,17 @@ impl Server {
                 let readiness = (|| {
                     ensure!(rain_available, "item rain exposure provider unavailable");
                     ensure!(
-                        (64.0..=319.0).contains(&position.y),
-                        "drop is outside the supported ordinary-floor height slice"
+                        (f64::from(mc121_rust::world::MIN_Y)..=f64::from(mc121_rust::world::MAX_Y)).contains(&position.y),
+                        "drop is outside the build height"
                     );
-                    chunk_runtime.certify_query_region(
+                    chunk_runtime.certify_current_query_region(
                         &mut world,
                         chunk_transports,
                         &self.entity_events,
                         game_time,
                         min,
                         max,
-                    )
+                    ).map(|_| ())
                 })();
                 readiness.map_err(|error| {
                     anyhow::Error::new(ItemRuntimeNotReady).context(error.to_string())
@@ -4189,7 +4189,9 @@ async fn play(
     }
     protocol.complete_play_admission(server.epoch.elapsed().as_millis() as i64)?;
     let mut teleport_confirmed = false;
-    let teleport_deadline = Instant::now() + Duration::from_secs(15);
+    // Only the first teleport has a deadline. Later ones correct a movement and
+    // are repeated until the client answers.
+    let mut teleport_deadline = Some(Instant::now() + Duration::from_secs(15));
     let mut center = login_center;
     println!(
         "{}",
@@ -4233,7 +4235,8 @@ async fn play(
             }
             tick = tick_events.changed() => {
                 tick?;
-                if !teleport_confirmed && Instant::now() >= teleport_deadline { bail!("initial teleport was not acknowledged"); }
+                if teleport_confirmed { teleport_deadline = None; }
+                if teleport_deadline.is_some_and(|deadline| Instant::now() >= deadline) { bail!("initial teleport was not acknowledged"); }
                 let now=*tick_events.borrow_and_update();
                 if let Some(action)=protocol.keep_alive_mut().tick(now) {
                     match action {

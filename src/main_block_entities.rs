@@ -942,7 +942,7 @@ impl Server {
                 }
                 ContainerEffect::GameEvent { position, name } => {
                     let radius = mc121_rust::world_interactions::game_event_radius(name)?;
-                    players.chunk_runtime.certify_query_region(
+                    let region = players.chunk_runtime.certify_current_query_region(
                         world,
                         &mut players.chunk_transports,
                         &self.entity_events,
@@ -956,10 +956,11 @@ impl Server {
                             (position.2 + radius).div_euclid(16),
                         ),
                     )?;
-                    let mut frame = players.gameplay.frame(
+                    let mut frame = players.gameplay.frame_current(
                         &players.registry,
                         &players.chunk_runtime.manager,
                         true,
+                        region,
                     );
                     mc121_rust::game_event_context::post_to_empty_registries(
                         &mut frame,

@@ -143,8 +143,8 @@ impl LivePlayers {
             "item rain exposure provider unavailable"
         );
         ensure!(
-            (64.0..=319.0).contains(&position.y),
-            "drop is outside the supported ordinary-floor height slice"
+            (f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y),
+            "drop is outside the build height"
         );
         let chunk = |value: f64| mc121_rust::entity_state::java_floor(value).div_euclid(16);
         self.chunk_runtime.certify_current_query_region(
