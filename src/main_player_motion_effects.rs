@@ -66,6 +66,49 @@ fn step_sound(block: u32) -> Result<StepSound> {
         pitch: f32::from_bits(pitch),
     })
 }
+/// The `SoundType` fall sound that belongs to a step sound.
+fn block_fall_sound(step: i32) -> Option<i32> {
+    Some(step + match step {
+        940 => return None,
+        42 | 131 | 227 | 321 | 340 | 347 | 354 | 429 | 434 | 537 | 542 | 566 | 674 | 795 | 919 | 947 | 952 | 957 | 962 | 967
+        | 972 | 977 | 982 | 1234 | 1287 | 1292 | 1401 => 3,
+        285 | 551 | 653 | 663 | 668 => 2,
+        35 | 52 | 313 | 390 | 703 | 1220 => -4,
+        822 | 1369 => -5,
+        1449 => -6,
+        1342 => -8,
+        _ => -3,
+    })
+}
+/// `LivingEntity.causeFallDamage`: the player's own sound, then
+/// `playBlockFallSound`.
+pub(super) fn fall_sounds(
+    state: &EntityPhysicalState,
+    voice: i32,
+    block: u32,
+    next_sound_seed: &mut impl FnMut() -> Result<i64>,
+    emit: &mut impl FnMut(PlayerMotionBroadcast) -> Result<()>,
+) -> Result<()> {
+    sound(state, voice, 1., 1., next_sound_seed, emit)?;
+    let step = step_sound(block)?;
+    match block_fall_sound(step.id) {
+        Some(id) => sound(state, id, step.volume * 0.5, step.pitch * 0.75, next_sound_seed, emit),
+        None => Ok(()),
+    }
+}
+#[cfg(test)]
+#[test]
+fn fall_sounds_match_the_captured_registry() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/datapack-vanilla-registries-1.21.json")).unwrap();
+    let names = fixture["known"]["sound_event"].as_array().unwrap();
+    for (_, step, _, _) in STEP_SOUND_RANGES {
+        if let Some(fall) = block_fall_sound(i32::from(*step)) {
+            let name = names[usize::from(*step)].as_str().unwrap();
+            assert_eq!(names[fall as usize], name.replace(".step", ".fall"));
+        }
+    }
+}
 pub(super) fn sound(
     state: &EntityPhysicalState,
     id: i32,

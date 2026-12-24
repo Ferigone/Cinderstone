@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Result, Context};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::{Packet, Writer};
@@ -212,6 +212,10 @@ pub struct PlayerState {
     /// Client tracking ranges of every indirect passenger, including nested riders.
     #[serde(default)]
     pub indirect_passenger_tracking_ranges_chunks: Vec<i32>,
+    /// `Entity.isRemoved` of a player that stays connected: dead for 20 ticks
+    /// and not respawned yet. Nobody else sees the entity.
+    #[serde(default)]
+    pub removed: bool,
     pub listed: bool,
     pub latency: i32,
     /// A complete anonymous network NBT text component, including its tag ID.
@@ -237,6 +241,7 @@ impl PlayerState {
             gamemode: 1,
             camera_is_self: true,
             indirect_passenger_tracking_ranges_chunks: Vec::new(),
+            removed: false,
             listed: true,
             latency: 0,
             display_name: None,
@@ -446,6 +451,15 @@ impl EntityRegistry {
             previous,
             current: position,
         }))
+    }
+    /// Replace one online player as a whole. Observers get the difference.
+    pub fn replace(&mut self, mut player: PlayerState) -> Result<EntityEvent> {
+        apply_metadata(&mut player.entity_data, player.metadata)?;
+        player.validate()?;
+        let known = self.players.get_mut(&player.entity_id).context("replaced player is not registered")?;
+        ensure!(known.profile.uuid == player.profile.uuid, "replaced player has another identity");
+        *known = player;
+        Ok(EntityEvent::Spawn(Box::new(known.clone())))
     }
     /// Store the smoothed RTT; vanilla PlayerList publishes it on its separate
     /// 601-tick cadence rather than sending a PlayerInfo packet per response.

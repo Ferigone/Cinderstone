@@ -6,18 +6,17 @@ use mc121_rust::{
     components::text::{Component, Contents, Style, TextColor},
 };
 
-/// `gamemode`, `force-gamemode` and `allow-flight`.
+/// `gamemode`, `force-gamemode`, `allow-flight` and `pvp`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct GameModeSettings {
     pub default_mode: i32,
     pub force: bool,
     pub allow_flight: bool,
+    pub pvp: bool,
 }
 impl Default for GameModeSettings {
-    /// Vanilla's default is survival. Until survival players have damage and
-    /// death (issue #54), a server without the property stays creative.
     fn default() -> Self {
-        Self { default_mode: 1, force: false, allow_flight: false }
+        Self { default_mode: 0, force: false, allow_flight: false, pvp: true }
     }
 }
 impl GameModeSettings {
@@ -36,7 +35,8 @@ impl GameModeSettings {
             None => Self::default().default_mode,
         };
         ensure!(default_mode != 3, "gamemode=spectator is not supported: spectators have no movement owner yet");
-        Ok(Self { default_mode, force: flag("force-gamemode")?, allow_flight: flag("allow-flight")? })
+        let pvp = value("pvp")?.map_or(true, |text| text.eq_ignore_ascii_case("true"));
+        Ok(Self { default_mode, force: flag("force-gamemode")?, allow_flight: flag("allow-flight")?, pvp })
     }
     /// `ServerPlayer.calculateGameModeForNewPlayer`.
     pub(super) fn admission_mode(&self, saved: Option<i32>) -> i32 {
@@ -108,7 +108,7 @@ impl Server {
         let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
         Ok(players.registry.get(id).context("absent player game mode")?.gamemode)
     }
-    fn gamemode_failure(&self, source: Option<i32>, cause: Component) -> Result<()> {
+    pub(super) fn gamemode_failure(&self, source: Option<i32>, cause: Component) -> Result<()> {
         self.command_component_feedback(
             source,
             Component {
@@ -187,7 +187,8 @@ mod tests {
             GameModeSettings::load(|key| main_administration::property_value_from_bytes(text.as_bytes(), key))
         };
         assert_eq!(load("")?, GameModeSettings::default());
-        assert_eq!(load("")?.admission_mode(None), 1);
+        assert_eq!(load("")?.admission_mode(None), 0);
+        assert!(load("")?.pvp && !load("pvp=false")?.pvp);
         for (text, mode) in [("gamemode=survival", 0), ("gamemode=2", 2), ("gamemode=7", 0), ("gamemode=Creative", 0), ("gamemode=creative", 1)] {
             assert_eq!(load(text)?.default_mode, mode, "{text}");
         }

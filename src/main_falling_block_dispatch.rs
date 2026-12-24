@@ -59,13 +59,13 @@ impl Server {
                 falling_blocks, item_runtime, gameplay, registry,
                 player_motion_runtime, chunk_runtime, world_interactions,
                 entity_source, block_runtime, fluid_runtime, redstone_runtime, random_block_ticks,
-                world_revision, world_context, rain_context, ..
+                world_revision, world_context, rain_context, player_combat, ..
             } = &mut *players;
             let entry = falling_blocks.get_mut(handle)
                 .context("registered falling level entry has no actual retained object")?;
             let services = ActualFallingBlockEditServices {
                 world, items: item_runtime, gameplay, registry,
-                player_motion: player_motion_runtime, chunks: chunk_runtime,
+                player_motion: player_motion_runtime, hits: &mut player_combat.hits, chunks: chunk_runtime,
                 interactions: world_interactions, source: entity_source,
                 block_runtime, fluid_runtime, redstone_runtime,
                 random_ticks: random_block_ticks, world_revision,
@@ -91,6 +91,8 @@ impl Server {
         // Source discard already removed real index/tick/tracker ownership.
         // Destroy its Box only after all callbacks using that object returned.
         players.falling_blocks.reap_removed();
+        players.apply_deferred_hits(&self.entity_events);
+        self.process_deaths_locked(world, players, game_time, border);
         result
     }
 }

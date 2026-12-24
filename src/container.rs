@@ -228,6 +228,13 @@ impl PlayerContainer {
         self.inventory.set_slot_authoritative(slot, stack);
         Ok(())
     }
+    /// Mutate one authoritative slot of the inventory menu (armor 5-8, offhand
+    /// 45); the actual menu phase owns sync.
+    pub fn set_inventory_slot(&mut self, slot: usize, stack: ItemStack) -> Result<()> {
+        ensure!((5..INVENTORY_SLOTS).contains(&slot), "not a persistent inventory slot");
+        self.inventory.set_slot_authoritative(slot, stack);
+        Ok(())
+    }
     /// ItemStack.consume for a holder without infinite materials, then the item
     /// class's result: it replaces an emptied hand, otherwise Inventory.add
     /// takes it. Returns what neither place could hold. No sync happens here.

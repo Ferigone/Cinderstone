@@ -6,7 +6,7 @@ use crate::{
     geometry::{horizontal_look_direction, ordered_look_directions, Axis, Direction, Vec3},
     inventory::{block_state_property, block_state_with_properties},
 };
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, ensure, Result, Context};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -2382,6 +2382,12 @@ pub fn can_replace_with_block(
 }
 
 pub fn placement_block_min_state(state: u32) -> Result<u32> { Ok(block(state)?.min) }
+/// The block's own collision shape covers this whole face of its cube. A shulker
+/// box counts as closed and a moving piston as it was captured.
+pub fn state_collision_face_full(state: u32, direction: Direction) -> Result<bool> {
+    let faces = catalog().collision_full_faces.get(state as usize).context("unknown block state")?;
+    Ok(faces & (1 << direction as u8) != 0)
+}
 pub fn placement_block_name(state: u32) -> Result<&'static str> {
     Ok(&block(state)?.name)
 }

@@ -92,6 +92,8 @@ pub fn decode_suggestion_request(payload: &[u8]) -> Result<SuggestionRequest> {
 
 #[derive(Clone, Copy)]
 enum Parser {
+    Bool,
+    Integer(i32, i32),
     NonnegativeInteger,
     SignedInteger,
     Time(i32),
@@ -106,6 +108,7 @@ enum Parser {
     Word,
     Players,
     SinglePlayer,
+    Entities,
     Component,
     GameMode,
     Profiles,
@@ -215,6 +218,8 @@ impl Tree {
                     match parser {
                         Parser::NonnegativeInteger => { output.varint(3).u8(1).i32(0); },
                         Parser::SignedInteger => {output.varint(3).u8(0);},
+                        Parser::Bool => {output.varint(0);},
+                        Parser::Integer(minimum,maximum) => {output.varint(3).u8(3).i32(*minimum).i32(*maximum);},
                         Parser::Time(minimum) => { output.varint(42).i32(*minimum); },
                         Parser::BorderDouble => {output.varint(2).u8(3).f64(-crate::border::MAX_SIZE).f64(crate::border::MAX_SIZE);},
                         Parser::NonnegativeFloat => {output.varint(1).u8(1).f32(0.);},
@@ -228,6 +233,7 @@ impl Tree {
                             output.varint(5).varint(0);
                         }
                         // EntityArgument.players(): not single, players only.
+                        Parser::Entities => {output.varint(6).u8(0);},
                         Parser::SinglePlayer => {output.varint(6).u8(3);},
                         Parser::Players => {
                             output.varint(6).u8(2);
@@ -328,6 +334,17 @@ pub fn native_command_tree(permission_level: u8) -> Result<Packet> {
     for name in ["add","set"] {let branch=tree.literal(objective,name,false);tree.argument(branch,"value",Parser::SignedInteger,false);}
     if permission_level>=2 {
         let gamemode=tree.literal(0,"gamemode",false);let mode=tree.argument(gamemode,"gamemode",Parser::GameMode,false);tree.argument(mode,"target",Parser::Players,false);
+        let kill=tree.literal(0,"kill",true);tree.argument(kill,"targets",Parser::Entities,false);
+        let gamerule=tree.literal(0,"gamerule",false);
+        for (name,value) in crate::world_rules::WorldRules::default().iter() {
+            let rule=tree.literal(gamerule,name,true);
+            let parser=match (value,crate::commands::gamerule_command::integer_range(name)) {
+                (crate::world_rules::RuleValue::Boolean(_),_)=>Parser::Bool,
+                (_,(i32::MIN,i32::MAX))=>Parser::SignedInteger,
+                (_,(minimum,maximum))=>Parser::Integer(minimum,maximum),
+            };
+            tree.argument(rule,"value",parser,false);
+        }
         let title=tree.literal(0,"title",false);let targets=tree.argument(title,"targets",Parser::Players,false);tree.nodes[targets].executable=false;
         for name in ["clear","reset"]{tree.literal(targets,name,true);}
         for name in ["title","subtitle","actionbar"]{let branch=tree.literal(targets,name,false);tree.argument(branch,"title",Parser::Component,false);}
@@ -421,6 +438,12 @@ pub fn native_command_suggestions(
 ) -> Result<Packet> {
     let leading = usize::from(request.command.starts_with('/'));
     let input = &request.command[leading..];
+    if input == "kill" || input.starts_with("kill ") {
+        return kill_suggestions(request,permission_level,context.online_player_names);
+    }
+    if input == "gamerule" || input.starts_with("gamerule ") {
+        return gamerule_suggestions(request,permission_level);
+    }
     if input == "setworldspawn" || input.starts_with("setworldspawn ") {
         let suggestions=crate::commands::setworldspawn_command::suggestions(input,permission_level)
             .map_err(|error|anyhow::anyhow!("setworldspawn suggestions: {error:?}"))?;
@@ -672,7 +695,7 @@ fn administration_suggestions_with_time(
         && "worldborder".starts_with(&lowered) && remaining!="worldborder" {matches.push("worldborder".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none()
         && "setworldspawn".starts_with(&lowered) && remaining!="setworldspawn" {matches.push("setworldspawn".to_owned());}
-    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["experience","gamemode","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
+    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["experience","gamemode","gamerule","kill","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
     if include_time && permission_level>=2 && last_separator.is_none() && "recipe".starts_with(&lowered) && remaining!="recipe" {matches.push("recipe".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none() && "say".starts_with(&lowered) && remaining!="say" {matches.push("say".to_owned());}
     if include_time && last_separator.is_none() {for name in ["msg","tell","w"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
@@ -736,6 +759,54 @@ mod native_weather_tests {
         }
     }
 
+    fn completion(command: &str, permission: u8, names: &[String]) -> (i32, i32, Vec<String>) {
+        let packet = native_command_suggestions(&SuggestionRequest { id: 7, command: command.into() }, permission,
+            &SuggestionContext { online_player_names: names, ..Default::default() }).unwrap();
+        let mut reader = Reader::new(&packet.payload);
+        assert_eq!(reader.varint().unwrap(), 7);
+        let (start, length) = (reader.varint().unwrap(), reader.varint().unwrap());
+        let texts = (0..reader.varint().unwrap()).map(|_| {
+            let text = reader.string(32767).unwrap();
+            assert!(!reader.bool().unwrap());
+            text
+        }).collect();
+        reader.finish().unwrap();
+        (start, length, texts)
+    }
+
+    #[test]
+    fn kill_and_gamerule_complete_roots_and_arguments() {
+        let names = ["Ann".to_owned(), "Bob".to_owned()];
+        let expect = |command, permission, start, length, texts: &[&str]| {
+            assert_eq!(completion(command, permission, &names),
+                (start, length, texts.iter().map(|text| text.to_string()).collect()), "{command}");
+        };
+        expect("/k", 1, 0, 0, &[]);
+        expect("/k", 2, 1, 1, &["kill"]);
+        expect("/k", 3, 1, 1, &["kick", "kill"]);
+        expect("/game", 2, 1, 4, &["gamemode", "gamerule"]);
+        expect("/kill b", 2, 6, 1, &["Bob"]);
+        expect("/kill b", 1, 0, 0, &[]);
+        expect("/gamerule spawn", 2, 10, 5, &["spawnChunkRadius", "spawnRadius"]);
+        expect("/gamerule doFireTick ", 2, 21, 0, &["false", "true"]);
+        expect("/gamerule doFireTick ", 1, 0, 0, &[]);
+    }
+
+    #[test]
+    fn command_tree_has_kill_and_every_game_rule() {
+        let find = |permission, needle: &[u8]| {
+            native_command_tree(permission).unwrap().payload.windows(needle.len()).filter(|part| *part == needle).count()
+        };
+        // An executable argument, its name, minecraft:entity and neither single nor players only.
+        assert_eq!(find(2, b"\x06\x00\x07targets\x06\x00"), 1);
+        assert_eq!(find(2, b"\x04kill"), 1);
+        assert_eq!(find(1, b"\x04kill"), 0);
+        // 40 brigadier:bool rules, 10 unbounded integers beside the two of trigger, and spawnChunkRadius.
+        assert_eq!(find(2, b"\x06\x00\x05value\x00"), 40);
+        assert_eq!(find(2, b"\x05value\x03\x00"), 10 + 2);
+        assert_eq!(find(2, b"\x05value\x03\x03\x00\x00\x00\x00\x00\x00\x00\x20"), 1);
+    }
+
     #[test]
     fn weather_root_completion_keeps_existing_whitelist_and_permissions() {
         for (permission, expected) in [
@@ -771,6 +842,20 @@ pub fn tellraw_suggestions(request:&SuggestionRequest,permission:u8,names:&[Stri
 pub fn gamemode_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
     let leading=usize::from(request.command.starts_with('/'));
     let s=crate::commands::gamemode_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn kill_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::kill_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn gamerule_suggestions(request:&SuggestionRequest,permission:u8)->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::gamerule_command::suggestions(&request.command[leading..],permission).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
     let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
     let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
 }

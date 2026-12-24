@@ -24,6 +24,7 @@ pub mod container_furnace;
 pub mod connection_cookies;
 pub mod reconfiguration;
 pub mod resource_packs;
+pub mod respawn_position;
 pub mod native_block_entities;
 pub mod crafting;
 pub mod crafting_table;

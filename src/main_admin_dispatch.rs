@@ -175,15 +175,27 @@ impl Server {
         let admission = self.player_admission.lock().await;
         if self.try_stop_command(line, source_id)? {return Ok(());}
         if self.try_save_all_command(line, source_id, &_sequence).await? {return Ok(());}
-        self.execute_administration_locked(line, source_id, &admission)
+        self.execute_administration_locked(line, source_id, &admission).await
     }
 
-    pub(super) fn execute_administration_locked(&self, line: &str, source_id: Option<i32>,
+    pub(super) async fn execute_administration_locked(&self, line: &str, source_id: Option<i32>,
         _admission: &tokio::sync::MutexGuard<'_, ()>) -> Result<()> {
         if command_protocol::command_contains_illegal_characters(line) {
             bail!("illegal command characters");
         }
         let online = self.online_administration_profiles()?;
+        // This one waits for the world, which the administration lock cannot.
+        let kill = if source_id.is_none() { line.strip_prefix('/').unwrap_or(line) } else { line };
+        if kill.split_whitespace().next() == Some("kill") {
+            let level = match source_id {
+                Some(id) => {
+                    let source = online.iter().find(|p| p.entity_id == id).context("command source no longer admitted")?;
+                    permission(self.administration.read().map_err(|_| anyhow!("administration lock poisoned"))?.permission_level(source.profile.uuid))
+                }
+                None => 4,
+            };
+            return self.execute_kill_command(kill, source_id, level).await;
+        }
         let mut owner = self.administration.write().map_err(|_| anyhow!("administration lock poisoned"))?;
         let source = match source_id {
             Some(id) => {
@@ -195,6 +207,9 @@ impl Server {
         let say_line=if source_id.is_none(){line.strip_prefix('/').unwrap_or(line)}else{line};
         if say_line.split_whitespace().next()==Some("gamemode"){
             drop(owner);return self.execute_gamemode_command(say_line,source_id,source.permission_level);
+        }
+        if say_line.split_whitespace().next()==Some("gamerule"){
+            drop(owner);return self.execute_gamerule_command(say_line,source_id,source.permission_level);
         }
         if say_line.split_whitespace().next()==Some("title"){
             drop(owner);return self.execute_title_command(say_line,source_id,source.permission_level);

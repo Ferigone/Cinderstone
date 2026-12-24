@@ -47,6 +47,7 @@ pub(super) struct ActualFallingBlockEditServices<'a> {
     pub(super) gameplay: &'a mut MainItemGameplay,
     pub(super) registry: &'a EntityRegistry,
     pub(super) player_motion: &'a main_player_motion_hooks::MainPlayerMotionRuntime,
+    pub(super) hits: &'a mut Vec<main_player_damage::DeferredHit>,
     pub(super) chunks: &'a mut MainChunkRuntime,
     pub(super) interactions: &'a mut main_world_interactions::WorldInteractionRuntime,
     pub(super) source: &'a mut Option<NativeEntitySource>,
@@ -309,9 +310,9 @@ impl NativeAnvilScheduledHost<'_> {
     fn services(&mut self) -> ActualFallingBlockEditServices<'_> {
         let LivePlayers { item_runtime,gameplay,registry,player_motion_runtime,chunk_runtime,
             world_interactions,entity_source,block_runtime,fluid_runtime,redstone_runtime,random_block_ticks,
-            world_revision,world_context,rain_context,.. } = &mut *self.players;
+            world_revision,world_context,rain_context,player_combat,.. } = &mut *self.players;
         ActualFallingBlockEditServices {
-            world:self.world,items:item_runtime,gameplay,registry,player_motion:player_motion_runtime,
+            world:self.world,items:item_runtime,gameplay,registry,player_motion:player_motion_runtime,hits:&mut player_combat.hits,
             chunks:chunk_runtime,interactions:world_interactions,source:entity_source,
             block_runtime,fluid_runtime,redstone_runtime,
             random_ticks:random_block_ticks,world_revision,context:world_context,

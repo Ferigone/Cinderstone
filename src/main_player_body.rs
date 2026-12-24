@@ -118,6 +118,7 @@ impl<'a> BodyHooks<'a> {
             player_random,
             player_lifecycle,
             world_interactions,
+            player_combat,
             ..
         } = &mut *self.players;
         f(&mut motion_host::MainMotionHooks {
@@ -139,7 +140,15 @@ impl<'a> BodyHooks<'a> {
             step: self.step,
             starting_to_fall: self.starting_to_fall,
             chunk_source_requested: false,
+            hits: &mut player_combat.hits,
         })
+    }
+    /// Apply what `MainMotionHooks` or the food phase has queued. None of these
+    /// sources knocks its victim back.
+    fn apply_hits(&mut self, state: &EntityPhysicalState) {
+        for hit in std::mem::take(&mut self.players.player_combat.hits) {
+            self.players.hurt_player(hit.victim, hit.source, hit.amount, state, self.events);
+        }
     }
     fn food(&mut self, phase: PlayerBodyPhase, m: &PlayerMotion) -> Result<()> {
         let facts = main_player_food::MainFoodFacts {
@@ -158,6 +167,7 @@ impl<'a> BodyHooks<'a> {
             gameplay,
             player_lifecycle,
             player_food_runtime,
+            player_combat,
             ..
         } = &mut *self.players;
         let lifecycle = player_lifecycle
@@ -171,7 +181,8 @@ impl<'a> BodyHooks<'a> {
                 main_player_food::MainFoodServices {
                     registry,
                     gameplay,
-                            events: self.events,
+                    events: self.events,
+                    hits: &mut player_combat.hits,
                 },
             ),
             _ => {
@@ -182,18 +193,18 @@ impl<'a> BodyHooks<'a> {
                     main_player_food::MainFoodServices {
                         registry,
                         gameplay,
-                                    events: self.events,
+                        events: self.events,
+                        hits: &mut player_combat.hits,
                     },
                 )?;
+                // Starvation comes before the health packet of this tick.
+                self.apply_hits(&m.physical);
+                let LivePlayers { registry, gameplay, player_lifecycle, player_food_runtime, player_combat, .. } = &mut *self.players;
                 player_food_runtime.send_health_changes(
                     self.id,
-                    lifecycle,
+                    player_lifecycle.get_mut(&self.uuid).context("native body lifecycle missing")?,
                     facts,
-                    main_player_food::MainFoodServices {
-                        registry,
-                        gameplay,
-                                    events: self.events,
-                    },
+                    main_player_food::MainFoodServices { registry, gameplay, events: self.events, hits: &mut player_combat.hits },
                 )?;
                 Ok(())
             }
@@ -208,7 +219,8 @@ impl<'a> BodyHooks<'a> {
                     let Some(p) = registry.get(h.id) else {
                         return Ok(None);
                     };
-                    if p.gamemode == 3 {
+                    let alive = matches!(p.entity_data.get(9), Some(MetadataValue::Float(health)) if *health > 0.);
+                    if p.gamemode == 3 || !alive {
                         return Ok(None);
                     }
                     let d = player_physics::player_dimensions(p.metadata.pose, 1.)?;
@@ -300,7 +312,9 @@ impl PlayerMoveHooks for BodyHooks<'_> {
         )? {
             return Ok(());
         }
-        self.motion(|h| h.block_entity_inside(w, s, p, b))
+        self.motion(|h| h.block_entity_inside(w, s, p, b))?;
+        self.apply_hits(s);
+        Ok(())
     }
     fn fire_extinguished(&mut self, s: &EntityPhysicalState) -> Result<()> {
         self.motion(|h| h.fire_extinguished(s))
@@ -373,7 +387,9 @@ impl PlayerMotionHooks for BodyHooks<'_> {
         self.motion(|h| h.fall_on(s, fall_distance))
     }
     fn hit_ground(&mut self, s: &EntityPhysicalState, b: u32) -> Result<()> {
-        self.motion(|h| h.hit_ground(s, b))
+        self.motion(|h| h.hit_ground(s, b))?;
+        self.apply_hits(s);
+        Ok(())
     }
     fn on_changed_block(
         &mut self,
@@ -485,7 +501,10 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
                 });
                 Ok(())
             }
-            _ => bail!("unported Player base effect {e:?}"),
+            // Player.playSound leaves the sound to the client of the player.
+            BaseEffect::LavaBurnSound { volume, pitch } =>
+                self.players.play_player_sound_at(Some(self.id), s.position_vec(), "generic.burn", (volume, pitch), self.events),
+            BaseEffect::StopRiding { .. } | BaseEffect::DiscardBelowWorld => bail!("unported Player base effect {e:?}"),
         }
     }
     fn body_movement_speed(&self) -> Result<f32> {
@@ -508,20 +527,12 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
     }
     fn body_hurt(
         &mut self,
-        _: &EntityPhysicalState,
+        state: &EntityPhysicalState,
         source: &'static str,
         amount: f32,
     ) -> Result<bool> {
-        let life = self
-            .players
-            .player_lifecycle
-            .get(&self.uuid)
-            .context("body abilities absent")?;
-        // Only the void bypasses Player.isInvulnerableTo here.
-        if life.abilities.invulnerable && source != "out_of_world" {
-            return Ok(false);
-        }
-        Ok(super::main_player_damage::hurt(self.id, source, amount))
+        let source = main_player_damage::DamageSource::new(source)?;
+        Ok(self.players.hurt_player(self.id, source, amount, state, self.events).hurt)
     }
     fn body_oxygen_bonus(&self) -> Result<f64> {
         let head = self
@@ -562,6 +573,14 @@ impl PlayerBodyHooks for BodyHooks<'_> {
         body: &mut PlayerBodyState,
     ) -> Result<()> {
         match p {
+            PlayerBodyPhase::WallAndBorder => {
+                if main_player_environment::in_wall(w, &m.physical)? {
+                    self.body_hurt(&m.physical, "in_wall", 1.)?;
+                } else if let Some(amount) = main_player_environment::border_damage(self.border, self.players.border_damage, m.physical.position_vec()) {
+                    self.body_hurt(&m.physical, "outside_border", amount)?;
+                }
+                Ok(())
+            }
             PlayerBodyPhase::ItemUse => self.players.tick_item_use_body(
                 self.id,
                 &m.physical,
@@ -596,7 +615,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                 self.players.gameplay.connection_item_phase(self.id)?;
                 let pickup = PickupPlayer {
                     entity_id: self.id, uuid: self.uuid, bounds: m.physical.bounds,
-                    alive: true, spectator: false, vehicle_bounds: None,
+                    alive: !self.players.is_dead(self.id), spectator: false, vehicle_bounds: None,
                 };
                 let candidates = {
                     let LivePlayers { item_runtime, experience_runtime, .. } = &mut *self.players;

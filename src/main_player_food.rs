@@ -33,6 +33,8 @@ pub(super) struct MainFoodServices<'a> {
     pub registry: &'a mut EntityRegistry,
     pub gameplay: &'a mut MainItemGameplay,
     pub events: &'a broadcast::Sender<PlayerEvent>,
+    /// Starvation waits here until the food phase has given its owners back.
+    pub hits: &'a mut Vec<super::main_player_damage::DeferredHit>,
 }
 
 #[derive(Clone, Debug)]
@@ -142,7 +144,6 @@ impl MainPlayerFoodRuntime {
             id,
             uuid: runtime.uuid,
             max_health: facts.max_health,
-            invulnerable: lifecycle.abilities.invulnerable,
             services,
         };
         let result = match phase {
@@ -212,7 +213,6 @@ struct NativeFoodHost<'a> {
     id: i32,
     uuid: [u8; 16],
     max_health: f32,
-    invulnerable: bool,
     services: MainFoodServices<'a>,
 }
 impl NativeFoodHost<'_> {
@@ -261,8 +261,9 @@ impl PlayerFoodHost for NativeFoodHost<'_> {
         Ok(())
     }
     fn hurt_starvation(&mut self, amount: f32) -> Result<bool> {
-        // Starvation does not bypass creative Player invulnerability.
-        Ok(!self.invulnerable && super::main_player_damage::hurt(self.id, "starve", amount))
+        let source = super::main_player_damage::DamageSource::new("starve")?;
+        self.services.hits.push(super::main_player_damage::DeferredHit { victim: self.id, source, amount });
+        Ok(true)
     }
     fn is_alive(&mut self) -> Result<bool> {
         // Registry membership establishes !removed for this live callback.
@@ -322,6 +323,7 @@ impl super::LivePlayers {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
                 events,
+                hits: &mut self.player_combat.hits,
             },
         )
     }
@@ -349,6 +351,7 @@ impl super::LivePlayers {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
                 events,
+                hits: &mut self.player_combat.hits,
             },
         )?;
         runtime.send_health_changes(
@@ -359,8 +362,21 @@ impl super::LivePlayers {
                 registry: &mut self.registry,
                 gameplay: &mut self.gameplay,
                 events,
+                hits: &mut self.player_combat.hits,
             },
         )?;
+        Ok(())
+    }
+    /// The health part of `ServerPlayer.doTick`, for a player without a body tick.
+    pub(super) fn send_player_health(&mut self, id: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
+        let Some((uuid, facts)) = self.native_food_context(id)? else { return Ok(()) };
+        let lifecycle = self.player_lifecycle.get_mut(&uuid).context("food player lifecycle missing")?;
+        self.player_food_runtime.send_health_changes(id, lifecycle, facts, MainFoodServices {
+            registry: &mut self.registry,
+            gameplay: &mut self.gameplay,
+            events,
+            hits: &mut self.player_combat.hits,
+        })?;
         Ok(())
     }
     fn native_food_context(&self, id: i32) -> Result<Option<([u8; 16], MainFoodFacts)>> {

@@ -5,7 +5,7 @@ use crate::{
     entity::Position, entity_state::java_floor, geometry::Vec3,
     inventory::{ItemStack, PlayerInventory}, item_nbt,
     metadata::{MetadataValue, PlayerEntityData}, nbt::{NbtRoot, Tag},
-    player_data::{AbilitiesData, ExperienceData, FoodData, PlayerData, PlayerLifecycle},
+    player_data::{AbilitiesData, ExperienceData, FoodData, PlayerData, PlayerLifecycle, LastDeathLocation},
     player_enchantment_seed::{read_xp_seed_value, PlayerEnchantmentSeed},
     player_stats::{stat_key, PlayerStats},
 };
@@ -104,6 +104,11 @@ impl JavaPlayerSource{
         lifecycle.fall_distance=float_field(tag,"FallDistance",0.)?;
         lifecycle.death_time=int_field(tag,"DeathTime",0)? as i16 as i32;
         lifecycle.sleep_timer=int_field(tag,"SleepTimer",0)? as i16 as i32;
+        // GlobalPos.CODEC. Java logs an unreadable value and drops it.
+        lifecycle.last_death_location=tag.get("LastDeathLocation").and_then(|location|{
+            let Some(Tag::IntArray(position))=location.get("pos") else{return None;};
+            Some(LastDeathLocation{dimension:resource(text(location.get("dimension")?).ok()?).ok()?,position:position.as_slice().try_into().ok()?})
+        });
         if let Some(abilities)=tag.get("abilities"){
             compound(abilities)?;
             lifecycle.abilities=AbilitiesData{
@@ -197,6 +202,10 @@ fn write_player(tag:&mut Tag,data:&PlayerData)->Result<()>{
     tag.insert("FallDistance",Tag::Float(l.fall_distance))?;
     tag.insert("DeathTime",Tag::Short(l.death_time as i16))?;
     tag.insert("SleepTimer",Tag::Short(l.sleep_timer as i16))?;
+    if let Some(location)=&l.last_death_location{
+        let mut value=empty();value.insert("dimension",Tag::String(resource(&location.dimension)?.into()))?;
+        value.insert("pos",Tag::IntArray(location.position.to_vec()))?;tag.insert("LastDeathLocation",value)?;
+    }
     for (key,value) in [("foodLevel",l.food.level),("foodTickTimer",l.food.tick_timer),("XpLevel",l.experience.level),("XpTotal",l.experience.total)]{tag.insert(key,Tag::Int(value))?;}
     // A known native field, including zero, supersedes preserved source NBT.
     // Unknown legacy state does not manufacture or overwrite a Java seed.

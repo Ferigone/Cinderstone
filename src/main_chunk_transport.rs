@@ -36,6 +36,20 @@ impl SessionChunkTransport {
     pub fn entity_chunk_sent(&self, chunk: (i32, i32)) -> bool {
         self.scheduled.contains(&chunk) && !self.sender.is_pending(chunk)
     }
+    /// `ServerPlayer` was replaced: nothing is sent or tracked any more. As for
+    /// every dead player, the client is not told to forget its chunks.
+    pub fn reset_view(&mut self) -> Result<()> {
+        if let Some(view) = self.view.take() {
+            let mut packets = Vec::new();
+            for change in entity_tracking::chunk_view_difference(Some(view), None)? {
+                if let entity_tracking::ChunkViewChange::Remove(position) = change {
+                    self.sender.drop_chunk(position, &mut PacketDropHost { alive: false, packets: &mut packets })?;
+                }
+            }
+        }
+        self.scheduled.clear();
+        Ok(())
+    }
     pub fn queue_view(
         &mut self,
         next: entity_tracking::ChunkView,

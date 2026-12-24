@@ -95,7 +95,7 @@ impl Server {
             } else if self.try_save_all_command(&command.command, Some(entity_id), &_sequence).await? {
                 Ok(())
             } else {
-                self.execute_administration_locked(&command.command, Some(entity_id), &admission)
+                self.execute_administration_locked(&command.command, Some(entity_id), &admission).await
             }
         } else { Ok(()) };
         if charge {

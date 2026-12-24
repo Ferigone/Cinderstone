@@ -8,3 +8,7 @@ pub mod totem;
 pub mod tracker;
 pub mod living_health;
 pub mod damage_source;
+pub mod attributes;
+pub mod damage_types;
+pub mod death_message;
+pub mod enchantment_effects;

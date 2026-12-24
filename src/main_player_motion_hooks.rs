@@ -64,11 +64,10 @@ impl MainPlayerMotionRuntime {
         self.players.contains_key(&id)
     }
     pub fn swing(&mut self, id: i32, hand: u8) -> Result<bool> {
-        self.players
-            .get_mut(&id)
-            .ok_or(NativeMotionUnavailable)?
-            .body
-            .swing(hand)
+        let body = &mut self.players.get_mut(&id).ok_or(NativeMotionUnavailable)?.body;
+        // ServerPlayer.swing, also for a swing that no one sees.
+        body.attack_strength_ticker = 0;
+        body.swing(hand)
     }
     pub fn velocity(&self, id: i32) -> Option<Vec3> {
         self.players
@@ -291,6 +290,8 @@ pub(super) struct MainMotionHooks<'a> {
     pub(super) step: &'a mut effects::PlayerStepState,
     pub(super) starting_to_fall: &'a mut Option<Vec3>,
     pub(super) chunk_source_requested: bool,
+    /// Hits wait here until this projection has given its owners back.
+    pub(super) hits: &'a mut Vec<main_player_damage::DeferredHit>,
 }
 impl MainMotionHooks<'_> {
     fn validate(&self, state: &EntityPhysicalState) -> Result<()> {
@@ -396,11 +397,8 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
                 // of the equipment attributes without an owner.
                 s.remaining_fire_ticks = 160.min(limit);
             }
-            if !invulnerable {
-                let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
-                super::main_player_damage::hurt(self.id, "in_fire", if soul { 2. } else { 1. });
-            }
-            Ok(())
+            let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
+            self.queue_hit("in_fire", if soul { 2. } else { 1. })
         } else {
             ensure!(
                 owner == "dtb",
@@ -478,6 +476,11 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
     }
 }
 impl MainMotionHooks<'_> {
+    fn queue_hit(&mut self, source: &str, amount: f32) -> Result<()> {
+        let source = main_player_damage::DamageSource::new(source)?;
+        self.hits.push(main_player_damage::DeferredHit { victim: self.id, source, amount });
+        Ok(())
+    }
     /// `Entity.waterSwimSound`.
     fn swim_sound(&mut self, s: &EntityPhysicalState) -> Result<()> {
         let v = s.velocity;
@@ -533,8 +536,7 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
     }
     fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
         self.validate(state)?;
-        // Player.causeFallDamage. The two damage sounds of LivingEntity belong
-        // to the missing damage itself.
+        // Player.causeFallDamage
         if self.lifecycle.abilities.may_fly {
             return Ok(());
         }
@@ -547,11 +549,21 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         let damage =
             mc121_rust::survival::calculate_fall_damage(fall_distance, 1., 3., 1., false);
         if damage > 0 {
-            super::main_player_damage::hurt(self.id, "fall", damage as f32);
+            self.queue_hit("fall", damage as f32)?;
         }
         Ok(())
     }
-    fn hit_ground(&mut self, state: &EntityPhysicalState, _: u32) -> Result<()> {
+    /// The rest of `Block.fallOn`: the sounds of a hit that `fall_on` queued,
+    /// then the game event. The block sound uses the block landed on, which is
+    /// the one under the player's centre except at some edges.
+    fn hit_ground(&mut self, state: &EntityPhysicalState, block: u32) -> Result<()> {
+        if let Some(damage) = self.hits.iter().find(|hit| hit.source.facts.name == "minecraft:fall").map(|hit| hit.amount) {
+            let (registry, events) = (self.registry, self.events);
+            let runtime = &mut *self.runtime;
+            let voice = main_player_damage::sound(if damage > 4. { "player.big_fall" } else { "player.small_fall" })?;
+            effects::fall_sounds(state, voice, block, &mut || runtime.next_sound_seed(),
+                &mut |effect| emit_motion_broadcast(registry, events, state, effect))?;
+        }
         self.post(state, "minecraft:hit_ground")
     }
     fn on_changed_block(
@@ -931,7 +943,16 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        players.dispatch_native_motion(
+        // Nothing can move before the chunks of a respawn are there.
+        if players.combat(id)?.respawning {
+            let position = players.registry.get(id).context("respawning player missing")?.position;
+            let listener = &mut players.player_motion_runtime.players.get_mut(&id).ok_or(NativeMotionUnavailable)?.motion.listener;
+            if matches!(operation, MotionOperation::Ack(ack) if ack == listener.teleport_id) {
+                listener.pending_teleport = None;
+            }
+            return Ok(NativeMotionDispatch { position, teleport_confirmed: listener.pending_teleport.is_none() });
+        }
+        let result = players.dispatch_native_motion(
             id,
             operation,
             &mut world,
@@ -942,7 +963,10 @@ impl Server {
                 server_view: self.options.view_distance,
             },
             &self.entity_events,
-        )
+        );
+        // A lethal fall is found by the packet that lands.
+        self.process_deaths_locked(&mut world, &mut players, game_time, border);
+        result
     }
     pub(super) async fn handle_player_motion(
         &self,

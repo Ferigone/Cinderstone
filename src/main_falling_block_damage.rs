@@ -105,6 +105,8 @@ pub(super) struct MainFallingDamageHost<'a> {
     pub(super) player_motion: &'a main_player_motion_hooks::MainPlayerMotionRuntime,
     pub(super) actor: EntityHandle,
     pub(super) damage_types: &'a NativeFallingDamageTypes,
+    /// Hits wait here until the block's movement has given its owners back.
+    pub(super) hits: &'a mut Vec<main_player_damage::DeferredHit>,
 }
 
 impl<A: FallingBlockDamageActor> FallingBlockDamageHost<A> for MainFallingDamageHost<'_> {
@@ -156,7 +158,7 @@ impl<A: FallingBlockDamageActor> FallingBlockDamageHost<A> for MainFallingDamage
         }
         Ok(targets)
     }
-    fn hurt_target(&mut self, _actor: &mut A, target: &Self::Target,
+    fn hurt_target(&mut self, actor: &mut A, target: &Self::Target,
         source: &Self::DamageSource, amount: f32) -> Result<()> {
         ensure!(Arc::ptr_eq(&source.registry, &self.damage_types.0)
             && source.registry.values.get(source.type_index).is_some()
@@ -164,7 +166,9 @@ impl<A: FallingBlockDamageActor> FallingBlockDamageHost<A> for MainFallingDamage
             "foreign actual falling damage source holder");
         ensure!(self.items.entity_kind(*target) == Some(EntityKind::Player), "stale falling victim");
         let name = if source.type_index == source.registry.falling_anvil { "falling_anvil" } else { "falling_block" };
-        main_player_damage::hurt(target.id, name, amount);
+        let entity = main_player_damage::SourceEntity { id: self.actor.id, player: false, position: actor.physical().position_vec() };
+        let source = main_player_damage::DamageSource::from_entity(name, entity)?;
+        self.hits.push(main_player_damage::DeferredHit { victim: target.id, source, amount });
         Ok(())
     }
     fn state_in_anvil_tag(&mut self, state: u32) -> Result<bool> {

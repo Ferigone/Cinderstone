@@ -97,7 +97,12 @@ mod main_player_data;
 mod main_player_food;
 mod main_item_use;
 mod main_player_body;
+mod main_kill_command;
+mod main_player_attack;
 mod main_player_damage;
+mod main_player_death;
+mod main_player_environment;
+mod main_player_respawn;
 mod main_block_entities;
 mod main_crafting_table;
 mod main_furnaces;
@@ -618,6 +623,9 @@ struct LivePlayers {
     /// ServerLevel.randomSequences; None where the world seed itself is unknown.
     random_sequences: Option<mc121_rust::loot::sequences::RandomSequences>,
     dig_sessions: BTreeMap<i32, mc121_rust::blocks::breaking::session::DigSession>,
+    player_combat: main_player_damage::PlayerCombatRuntime,
+    /// The border's damage per block and safe zone, read in each player phase.
+    border_damage: (f64, f64),
     /// The Efficiency and Aqua Affinity levels that each client knows.
     mining_attributes: BTreeMap<i32, (i32, i32)>,
     /// Loot of blocks that a spreading fluid replaced in this tick.
@@ -723,6 +731,11 @@ impl ClientTrackers {
         self.set_observer(reconcile.observer)?;
         self.sync_snapshot(&reconcile.snapshot, loaded)
     }
+    fn unpair_all(&mut self) -> Result<Vec<Packet>> {
+        let mut packets = self.players.unpair_all()?;
+        packets.extend(self.items.unpair_all()?);
+        Ok(packets)
+    }
     fn world_event(&mut self, revision: u64, packets: &[Packet]) -> Vec<Packet> {
         if self.world_revision.is_some_and(|seen| revision <= seen) {
             return vec![];
@@ -786,6 +799,12 @@ enum PlayerEvent {
     ObserverReconcile {
         recipient: i32,
         reconcile: Arc<ObserverReconcile>,
+    },
+    /// The recipient's player left the level (`removePlayerImmediately`): it
+    /// sees no entities or chunks until the next view. The packets follow.
+    LeftLevel {
+        recipient: i32,
+        packets: Arc<Vec<Packet>>,
     },
     World {
         revision: u64,
@@ -916,6 +935,8 @@ impl LivePlayers {
             entity_source: None,
             random_sequences: None,
             dig_sessions: BTreeMap::new(),
+            player_combat: main_player_damage::PlayerCombatRuntime::default(),
+            border_damage: (0.2, 5.),
             mining_attributes: BTreeMap::new(),
             fluid_drops: Vec::new(),
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
@@ -961,6 +982,7 @@ impl LivePlayers {
         self.player_random.insert(id, random);
         self.experience_runtime.initialize_player_cache(id);
         self.creative_drop.insert(id, CreativeDropGate::default());
+        self.player_combat.players.insert(id, main_player_damage::PlayerCombatState::new());
         self.chunk_transports
             .insert(id, SessionChunkTransport::new());
         Ok(())
@@ -983,6 +1005,7 @@ impl LivePlayers {
         self.player_random.remove(&id);
         self.creative_drop.remove(&id);
         self.dig_sessions.remove(&id);
+        self.player_combat.players.remove(&id);
         self.mining_attributes.remove(&id);
         Ok(())
     }
@@ -1725,13 +1748,17 @@ impl Server {
     async fn tick_connection_phase(&self) -> Result<()> {
         let _operation = self.chat_dispatch.lock().await;
         let game_time=self.clock.read().map_err(|_|anyhow!("clock poisoned"))?.game_time;
-        let bounds=self.border.read().map_err(|_|anyhow!("border poisoned"))?.bounds(self.epoch.elapsed().as_millis()as i64);
+        let (bounds, border_damage) = {
+            let border = self.border.read().map_err(|_|anyhow!("border poisoned"))?;
+            (border.bounds(self.epoch.elapsed().as_millis()as i64), border.damage_settings())
+        };
         let border=CollisionBorder{min_x:bounds.min_x,min_z:bounds.min_z,max_x:bounds.max_x,max_z:bounds.max_z};
         let mut world=self.world.write().await;
         let mut players = self
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        players.border_damage = border_damage;
         let admission_order = players
             .connection_admissions
             .values()
@@ -1739,14 +1766,24 @@ impl Server {
             .collect::<Vec<_>>();
         for id in admission_order {
             if players.player_motion_runtime.contains(id) {
-                if players.native_body_ready.contains(&id) {
+                if let Err(error) = players.tick_player_combat(id, &self.entity_events) {
+                    eprintln!("{}",json!({"event":"player_combat_tick_failed","entity_id":id,"reason":format!("{error:#}")}));
+                }
+                if players.is_dead(id) {
+                    players.advance_native_player_listener_clock(id,&self.entity_events)?;
+                    if let Err(error) = players.tick_dead_player(id, &self.entity_events) {
+                        eprintln!("{}",json!({"event":"dead_player_tick_failed","entity_id":id,"reason":format!("{error:#}")}));
+                    }
+                } else if players.native_body_ready.contains(&id) {
                     match players.tick_native_player_body(id,&mut world,game_time,border,&self.entity_events,&self.entities) {
                         Ok(()) => players.finish_native_experience_player_tick(id, &self.entity_events)?,
                         Err(error) => eprintln!("{}",json!({"event":"native_player_body_failed","entity_id":id,"reason":format!("{error:#}")})),
                     }
                 } else {
                     players.advance_native_player_listener_clock(id,&self.entity_events)?;
+                    players.admit_respawned_body(id, &world)?;
                 }
+                self.process_deaths_locked(&mut world, &mut players, game_time, border);
                 if let Some(gate)=players.creative_drop.get_mut(&id){gate.tick();}
                 continue;
             }
@@ -2464,7 +2501,7 @@ impl Server {
             },
         )?;
         ensure!(frames.is_empty(), "player missing from shared sender map");
-        Ok(())
+        players.publish_hurt_velocities(&self.entity_events)
     }
 
     fn move_player(&self, id: i32, position: Position) -> Result<()> {
@@ -2758,6 +2795,40 @@ impl Server {
         let admission = self.player_admission.lock().await;
         self.cleanup_player_admitted(id, reason, &admission).await
     }
+    /// Remove whatever block menu a dead or leaving player has open. Its carried
+    /// and input stacks fall to the ground (`Player.drop(stack, false)`).
+    fn close_external_menus_locked(&self, world: &mut WorldBackend, players: &mut LivePlayers, id: i32, now: i64, border: CollisionBorder) -> Result<()> {
+        if let Some(window)=players.anvils.window_id(id) {
+            ensure!(self.close_anvil_with_context_locked(world,players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?,
+                "actual anvil owner changed during player cleanup");
+        }
+        if let Some(window)=players.grindstones.window_id(id) {
+            ensure!(self.close_grindstone_with_context_locked(world,players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?,
+                "actual grindstone owner changed during player cleanup");
+        }
+        if let Some(window)=players.looms.window_id(id) {
+            self.close_loom_with_context_locked(world,players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
+        }
+        if let Some(window)=players.smithing_tables.window_id(id) {
+            self.close_smithing_with_context_locked(world,players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
+        }
+        if let Some(window)=players.stonecutters.window_id(id) {
+            self.close_stonecutter_with_context_locked(world,players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
+        }
+        if let Some(window)=players.furnaces.window_id(id) {
+            // This actor is leaving after EOF, disconnect, or duplicate-login
+            // replacement. Its carried stack follows Player.drop(stack,false),
+            // after the source save and before actor removal, instead of return.
+            self.furnace_menu_action_with_close_context_locked(world,players,id,None,Some(window),false,now,border,mc121_rust::container_furnace::FurnaceMenuCloseContext::DeadOrDisconnected)?;
+        }
+        if let Some(window)=players.crafting_tables.window_id(id) {
+            self.crafting_table_action_with_close_context_locked(world,players,id,None,Some(window),false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
+        }
+        if let Some(window)=players.native_containers.window_id(id) {
+            self.native_menu_action_with_close_context_locked(world,players,id,None,Some(window),false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
+        }
+        Ok(())
+    }
     async fn cleanup_player_admitted(&self, id: i32, reason: Option<&'static str>, _admission: &tokio::sync::MutexGuard<'_, ()>) -> Result<()> {
         let now = self.clock.read().map_err(|_|anyhow!("clock poisoned"))?.game_time;
         let b = self.border.read().map_err(|_|anyhow!("border poisoned"))?.bounds(self.epoch.elapsed().as_millis() as i64);
@@ -2804,35 +2875,7 @@ impl Server {
             players.player_removal_progress.get_mut(&id).expect("actual removal marker").inventory_removed = true;
         }
         if !players.player_removal_progress.get(&id).expect("actual removal marker").external_removed {
-            if let Some(window)=players.anvils.window_id(id) {
-                ensure!(self.close_anvil_with_context_locked(&mut world,&mut players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?,
-                    "actual anvil owner changed during player cleanup");
-            }
-            if let Some(window)=players.grindstones.window_id(id) {
-                ensure!(self.close_grindstone_with_context_locked(&mut world,&mut players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?,
-                    "actual grindstone owner changed during player cleanup");
-            }
-            if let Some(window)=players.looms.window_id(id) {
-                self.close_loom_with_context_locked(&mut world,&mut players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
-            }
-            if let Some(window)=players.smithing_tables.window_id(id) {
-                self.close_smithing_with_context_locked(&mut world,&mut players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
-            }
-            if let Some(window)=players.stonecutters.window_id(id) {
-                self.close_stonecutter_with_context_locked(&mut world,&mut players,id,window,false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
-            }
-            if let Some(window)=players.furnaces.window_id(id) {
-                // This actor is leaving after EOF, disconnect, or duplicate-login
-                // replacement. Its carried stack follows Player.drop(stack,false),
-                // after the source save and before actor removal, instead of return.
-                self.furnace_menu_action_with_close_context_locked(&mut world,&mut players,id,None,Some(window),false,now,border,mc121_rust::container_furnace::FurnaceMenuCloseContext::DeadOrDisconnected)?;
-            }
-            if let Some(window)=players.crafting_tables.window_id(id) {
-                self.crafting_table_action_with_close_context_locked(&mut world,&mut players,id,None,Some(window),false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
-            }
-            if let Some(window)=players.native_containers.window_id(id) {
-                self.native_menu_action_with_close_context_locked(&mut world,&mut players,id,None,Some(window),false,now,border,mc121_rust::container::MenuCloseContext::DeadOrDisconnected)?;
-            }
+            self.close_external_menus_locked(&mut world,&mut players,id,now,border)?;
             players.player_removal_progress.get_mut(&id).expect("actual removal marker").external_removed = true;
         }
         players.player_removal_progress.get_mut(&id).context("actual removal marker is absent")?
@@ -4042,11 +4085,12 @@ async fn play(
     let view = server.options.view_distance;
     let maximum_players = server.maximum_players()?;
     let enforce_secure_chat = server.current_secure_chat_enforcement();
-    let (reduced_debug_info, show_death_screen) = {
+    let (reduced_debug_info, show_death_screen, limited_crafting) = {
         let players = server.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
         let rules = &players.world_context.rules;
         (rules.boolean("reducedDebugInfo").context("missing reducedDebugInfo rule")?,
-         !rules.boolean("doImmediateRespawn").context("missing doImmediateRespawn rule")?)
+         !rules.boolean("doImmediateRespawn").context("missing doImmediateRespawn rule")?,
+         rules.boolean("doLimitedCrafting").context("missing doLimitedCrafting rule")?)
     };
     send(
         &codec,
@@ -4062,17 +4106,16 @@ async fn play(
                 .varint(view)
                 .bool(reduced_debug_info)
                 .bool(show_death_screen)
-                .bool(false)
+                .bool(limited_crafting)
                 .varint(server.fixtures.dimension)
                 .string("minecraft:overworld")
                 .i64(server.seed_hash)
                 .i8(gamemode as i8)
                 .u8(255)
                 .bool(is_debug_world)
-                .bool(is_flat_world)
-                .bool(false)
-                .varint(0)
-                .bool(enforce_secure_chat);
+                .bool(is_flat_world);
+            main_player_respawn::write_last_death(w, login_lifecycle.last_death_location.as_ref());
+            w.bool(enforce_secure_chat);
         }),
     )
     .await?;
@@ -4263,6 +4306,10 @@ async fn play(
                     play_disconnect(&codec, &mut writer, UNEXPECTED_COOKIE_RESPONSE_REASON).await?;
                     return Ok(PlayExit::Disconnected);
                 }
+                // A dead player only chats, looks around and respawns.
+                if matches!(packet.id, 0x0d..=0x0e | 0x16 | 0x24 | 0x2f | 0x32 | 0x36 | 0x38 | 0x39) && server.is_player_dead(entity_id)? {
+                    continue;
+                }
                 let mut fields = Reader::new(&packet.payload);
                 match packet.id {
                     0x03..=0x07 => {
@@ -4298,7 +4345,16 @@ async fn play(
                         }
                     },
                     0x08 => { let desired=fields.f32()?; fields.finish()?; server.acknowledge_chunk_batch(entity_id,desired)?; },
-                    0x09 => { let action=fields.varint()?; fields.finish()?; ensure!((0..=1).contains(&action),"unknown client command"); server.record_player_action(entity_id)?; if action==1 {if let Some(packet)=server.stats_packet(entity_id)? {send_packets(&codec,&mut writer,vec![packet]).await?;}} },
+                    0x09 => { let action=fields.varint()?; fields.finish()?; ensure!((0..=1).contains(&action),"unknown client command"); server.record_player_action(entity_id)?; 
+                        if action==1 {
+                            if let Some(packet)=server.stats_packet(entity_id)? {send_packets(&codec,&mut writer,vec![packet]).await?;}
+                        } else if let Some(spawned)=server.respawn_player(entity_id,requested_view_distance).await? {
+                            position=spawned;
+                            center=((position.x.floor() as i32).div_euclid(16),(position.z.floor() as i32).div_euclid(16));
+                            metadata=PlayerMetadata{skin_parts:metadata.skin_parts,main_hand:metadata.main_hand,..PlayerMetadata::default()};
+                            teleport_confirmed=false;
+                        }
+                    },
                     0x28 => server.recipe_settings(entity_id, &packet.payload)?,
                     0x29 => server.recipe_seen(entity_id, &packet.payload)?,
                     0x2a => {
@@ -4390,6 +4446,20 @@ async fn play(
                         match action { 0 => metadata.flags |= 0x02, 1 => metadata.flags &= !0x02,
                             3 => metadata.flags |= 0x08, 4 => metadata.flags &= !0x08, _=>{} }
                         server.metadata(entity_id, metadata)?;
+                    },
+                    0x16 => {
+                        let interaction=main_player_attack::Interaction::decode(&packet.payload)?;
+                        server.record_player_action(entity_id)?;
+                        let mut flags=if interaction.secondary {metadata.flags|0x02} else {metadata.flags&!0x02};
+                        if teleport_confirmed {
+                            let outcome=server.interact_entity(entity_id,interaction).await?;
+                            if outcome.invalid {
+                                play_disconnect(&codec,&mut writer,"multiplayer.disconnect.invalid_entity_attacked").await?;
+                                return Ok(PlayExit::Disconnected);
+                            }
+                            if outcome.stops_sprinting { flags&=!0x08; }
+                        }
+                        if flags!=metadata.flags { metadata.flags=flags; server.metadata(entity_id,metadata)?; }
                     },
                     0x23 => {
                         let flags=fields.u8()?;fields.finish()?;
@@ -4591,6 +4661,12 @@ async fn play(
                         _ => {},
                     },
                     OrderedEntityInput::Event(PlayerEvent::ChunksReady{..})=>{},
+                    OrderedEntityInput::Event(PlayerEvent::LeftLevel{recipient,packets}) => if recipient == entity_id {
+                        let mut all = tracker.unpair_all()?;
+                        all.extend(packets.iter().cloned());
+                        loaded.clear();
+                        send_packets(&codec, &mut writer, all).await?;
+                    },
                     OrderedEntityInput::Event(PlayerEvent::World {revision,packets})=>send_packets(&codec,&mut writer,tracker.world_event(revision,&packets)).await?,
                     OrderedEntityInput::Event(PlayerEvent::Scoreboard {revision,recipients,packets})=> {
                         if revision > scoreboard_revision && recipients.contains(&entity_id) {
