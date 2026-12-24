@@ -91,6 +91,9 @@ public class loot_oracle {
     Class<?> define(String name, byte[] b) { return defineClass(name, b, 0, b.length); }
   }
 
+  /** The class whose static hook(name, self, args) the generated methods call. */
+  static String hookOwner = "loot_oracle";
+
   static void hookMethod(ClassWriter cw, String name, String desc) {
     MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, name, desc, null, null);
     mv.visitCode();
@@ -108,6 +111,7 @@ public class loot_oracle {
       switch (args[i].getSort()) {
         case Type.BOOLEAN -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", false);
         case Type.INT -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        case Type.BYTE -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;", false);
         case Type.LONG -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", false);
         case Type.FLOAT -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Float", "valueOf", "(F)Ljava/lang/Float;", false);
         case Type.DOUBLE -> mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;", false);
@@ -115,7 +119,7 @@ public class loot_oracle {
       }
       mv.visitInsn(Opcodes.AASTORE);
     }
-    mv.visitMethodInsn(Opcodes.INVOKESTATIC, "loot_oracle", "hook", "(Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", false);
+    mv.visitMethodInsn(Opcodes.INVOKESTATIC, hookOwner, "hook", "(Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", false);
     Type ret = Type.getReturnType(desc);
     switch (ret.getSort()) {
       case Type.VOID -> { mv.visitInsn(Opcodes.POP); mv.visitInsn(Opcodes.RETURN); }

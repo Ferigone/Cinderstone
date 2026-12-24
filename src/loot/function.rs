@@ -1472,7 +1472,7 @@ fn host(error: anyhow::Error) -> LootError {
     LootError::Host(error.to_string())
 }
 
-fn max_damage(stack: &ItemStack) -> Result<i32> {
+pub(crate) fn max_damage(stack: &ItemStack) -> Result<i32> {
     stack
         .effective_component_bytes(2)
         .map_or(Ok(0), |bytes| Reader::new(bytes).varint())
@@ -1484,7 +1484,7 @@ fn damage_value(stack: &ItemStack) -> Result<i32> {
 }
 
 /// `ItemStack.setDamageValue`: clamp to `0..=max_damage` and store.
-fn set_damage_value(stack: &mut ItemStack, value: i32) -> Result<()> {
+pub(crate) fn set_damage_value(stack: &mut ItemStack, value: i32) -> Result<()> {
     let clamped = mth::clamp_i32(value, 0, max_damage(stack)?);
     set_component(stack, DAMAGE, varint_bytes(clamped));
     Ok(())
