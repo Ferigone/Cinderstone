@@ -281,6 +281,7 @@ pub(super) struct MainMotionHooks<'a> {
     pub(super) registry: &'a EntityRegistry,
     pub(super) gameplay: &'a mut MainItemGameplay,
     pub(super) lifecycle: &'a mut PlayerLifecycle,
+    pub(super) inventory: &'a SharedContainer,
     pub(super) manager: &'a mc121_rust::runtime_chunk_manager::RuntimeChunkManager,
     pub(super) region: Option<main_chunk_runtime::CurrentChunkQueryRegion>,
     pub(super) fluid_shapes: &'a mut mc121_rust::fluid_physics::FluidShapeCache,
@@ -393,9 +394,10 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
             let limit = if invulnerable { 1 } else { i32::MAX };
             s.remaining_fire_ticks = s.remaining_fire_ticks.wrapping_add(1).min(limit);
             if s.remaining_fire_ticks == 0 {
-                // igniteForSeconds(8). Fire Protection's burning time is one
-                // of the equipment attributes without an owner.
-                s.remaining_fire_ticks = 160.min(limit);
+                // igniteForSeconds(8), shortened by Fire Protection.
+                let equipment = self.inventory.read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
+                let burning: f64 = mc121_rust::combat::attributes::player_attribute(&equipment, mc121_rust::combat::attributes::PlayerAttribute::BurningTime)?;
+                s.remaining_fire_ticks = s.remaining_fire_ticks.max(((160. * burning).ceil() as i32).min(limit));
             }
             let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
             self.queue_hit("in_fire", if soul { 2. } else { 1. })

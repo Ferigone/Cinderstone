@@ -50,6 +50,8 @@ impl Interaction {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct AttackOutcome {
+    /// The inventory slot of the weapon and how much the hit wears it.
+    wear: Option<(usize, i32)>,
     pub stops_sprinting: bool,
     /// The client attacked something that no vanilla client can.
     pub invalid: bool,
@@ -162,9 +164,9 @@ impl LivePlayers {
                 let gone = self.combat(other)?.removed || self.registry.get(other).map_or(true, |player| player.gamemode == 3);
                 if gone || self.allied(id, other) { continue; }
                 self.knock_player_back(other, f64::from(0.4_f32), f64::from(sin), f64::from(-cos))?;
-                if self.hurt_registered_player(other, source, enchanted(swept)? * scale, events) {
-                    self.ignite_player(other, &weapon)?;
-                }
+                // Fire Aspect follows even a hit that did nothing.
+                self.hurt_registered_player(other, source, enchanted(swept)? * scale, events);
+                self.ignite_player(other, &weapon)?;
             }
             self.play_player_sound(None, at, "player.attack.sweep", 1., events)?;
             let front = Vec3::new(at.x - f64::from(sin), body.bounds.min_y + f64::from(body.height) * 0.5, at.z + f64::from(cos));
@@ -191,11 +193,7 @@ impl LivePlayers {
         self.ignite_player(target, &weapon)?;
         if let Some(wear) = weapon_wear(&weapon) {
             let slot = self.containers.get(&id).context("attacker inventory missing")?.read(|menu| 36 + menu.inventory.selected_hotbar() as usize)?;
-            if let Some(name) = inventory::item_name(weapon.item_id) {
-                let name = mc121_rust::loot::facts::canonical(name);
-                self.award_custom_stat(id, attacker.profile.uuid, "minecraft:used", &name, 1);
-            }
-            self.wear_item(id, slot, wear, 47, events)?;
+            outcome.wear = Some((slot, wear));
         }
         let dealt = health - self.player_health(target).unwrap_or(0.);
         self.award_custom_stat(id, attacker.profile.uuid, "minecraft:custom", "minecraft:damage_dealt", (dealt * 10. + 0.5).floor() as i32);
@@ -207,6 +205,18 @@ impl LivePlayers {
         let lifecycle = self.player_lifecycle.get_mut(&attacker.profile.uuid).context("attacker lifecycle missing")?;
         main_player_food::cause_exhaustion(lifecycle, 0.1);
         Ok(outcome)
+    }
+    /// `ItemStack.hurtEnemy` and `postHurtEnemy` of the attacker's weapon.
+    fn wear_weapon(&mut self, id: i32, slot: usize, wear: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
+        let uuid = self.registry.get(id).context("attacker missing")?.profile.uuid;
+        let item = self.containers.get(&id).context("attacker inventory missing")?
+            .read(|menu| menu.inventory.slot(slot).map(|stack| stack.item_id))?.context("weapon slot missing")?;
+        if let Some(name) = inventory::item_name(item) {
+            let name = mc121_rust::loot::facts::canonical(name);
+            self.award_custom_stat(id, uuid, "minecraft:used", &name, 1);
+        }
+        self.wear_item(id, slot, wear, 47, events)?;
+        Ok(())
     }
     /// Fire Aspect of `EnchantmentHelper.doPostAttackEffects`.
     fn ignite_player(&mut self, id: i32, weapon: &ItemStack) -> Result<()> {
@@ -252,6 +262,11 @@ impl Server {
         }
         let result = players.attack_player(id, interaction.target, &self.entity_events);
         self.process_deaths_locked(&mut world, players, now, border);
+        // The death message still names a weapon that breaks on this hit.
+        let result = result.and_then(|outcome| {
+            if let Some((slot, wear)) = outcome.wear { players.wear_weapon(id, slot, wear, &self.entity_events)?; }
+            Ok(outcome)
+        });
         // An owner that refuses one part of a hit does not end the connection.
         Ok(result.unwrap_or_else(|error| {
             eprintln!("{}", json!({"event":"player_attack_incomplete","entity_id":id,"target":interaction.target,"reason":format!("{error:#}")}));

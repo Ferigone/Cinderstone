@@ -119,9 +119,11 @@ impl<'a> BodyHooks<'a> {
             player_lifecycle,
             world_interactions,
             player_combat,
+            containers,
             ..
         } = &mut *self.players;
         f(&mut motion_host::MainMotionHooks {
+            inventory: containers.get(&self.id).context("body inventory absent")?,
             id: self.id,
             uuid: self.uuid,
             registry,
@@ -238,12 +240,17 @@ impl<'a> BodyHooks<'a> {
             .rules
             .integer("maxEntityCramming")
             .context("maxEntityCramming rule missing")?;
-        if limit > 0 && handles.len() > (limit - 1) as usize {
-            self.players
+        if limit > 0
+            && handles.len() > (limit - 1) as usize
+            && self
+                .players
                 .player_random
                 .get_mut(&self.id)
                 .context("body RNG missing")?
-                .next_bounded_i32(4)?;
+                .next_bounded_i32(4)?
+                == 0
+        {
+            self.body_hurt(&m.physical, "cramming", 6.)?;
         }
         for h in handles {
             let Some(other) = self.players.player_motion_runtime.players.get_mut(&h.id) else {
@@ -533,6 +540,9 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
     ) -> Result<bool> {
         let source = main_player_damage::DamageSource::new(source)?;
         Ok(self.players.hurt_player(self.id, source, amount, state, self.events).hurt)
+    }
+    fn body_burning_time(&self) -> Result<f64> {
+        mc121_rust::combat::attributes::player_attribute(&self.players.player_equipment(self.id)?, mc121_rust::combat::attributes::PlayerAttribute::BurningTime)
     }
     fn body_oxygen_bonus(&self) -> Result<f64> {
         let head = self

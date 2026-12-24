@@ -26,7 +26,15 @@ impl Server {
                 None => source.and_then(|id| players.registry.get(id)),
             };
             // A body that has already vanished is no entity any more.
-            match player.filter(|player| !player.removed).cloned() {
+            let player = player.filter(|player| !player.removed).cloned();
+            // Without a body there is nothing to hurt: the player is still
+            // joining, or this world profile has no native bodies.
+            if player.as_ref().is_some_and(|player| !players.native_body_ready.contains(&player.entity_id)) {
+                drop(players);
+                drop(world);
+                return self.gamemode_failure(source, Component::literal("This player is still joining or cannot be killed in this world"));
+            }
+            match player {
                 Some(player) => {
                     let name = Component::from_json(&main_scoreboard::decorated_name(&players.gameplay.scoreboard, &player.profile))?;
                     let source = main_player_damage::DamageSource::new("generic_kill")?;
@@ -70,6 +78,10 @@ impl Server {
             let _ = self.entity_events.send(PlayerEvent::WorldAudience { recipients: Arc::new(vec![id]), packets: Arc::new(vec![packet]) });
         }
         drop(players);
+        if let ("doDaylightCycle", RuleValue::Boolean(on)) = (action.rule, value) {
+            self.clock.write().map_err(|_| anyhow!("world clock lock poisoned"))?.daylight_cycle = on;
+            self.publish_time()?;
+        }
         println!("{}", json!({"event":"gamerule_command","source":source,"rule":action.rule,"result":value.command_result()}));
         self.command_component_feedback(source, gamerule_command::set(action.rule, value), true, false, Some(value.command_result()))
     }

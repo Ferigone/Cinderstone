@@ -3,6 +3,9 @@
 Team issue: [#4](https://github.com/Ferigone/Cinderstone/issues/4).
 Instance: `es-20261101-1425-a7c3`.
 
+The native implementation in Main is described in
+[player-death.md](player-death.md) (#54). The text below predates it.
+
 This is a **source-analysis and integration-contract note**. It adds no native
 death/respawn executor, actor state, Main callsite or gameplay result. The
 [damage dispatch ledger](entities-survival-damage.md) records the separate

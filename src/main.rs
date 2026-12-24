@@ -510,6 +510,8 @@ struct SavedWorld {
     changes: Vec<BlockChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     border: Option<mc121_rust::border::BorderSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game_rules: Option<BTreeMap<String, String>>,
     #[serde(default)]
     clock: Option<TickClock>,
     #[serde(default)]
@@ -2588,7 +2590,7 @@ impl Server {
             .clock
             .read()
             .map_err(|_| anyhow!("world clock lock poisoned"))?;
-        let (weather, mut entity_checkpoint, fluid_checkpoint, fluid_shapes, fire_checkpoint, block_checkpoint, random_position_value) = {
+        let (weather, rules, mut entity_checkpoint, fluid_checkpoint, fluid_shapes, fire_checkpoint, block_checkpoint, random_position_value) = {
             let mut players = self
                 .players
                 .write()
@@ -2629,6 +2631,7 @@ impl Server {
                 players.pending_player_saves.remove(&uuid);
             }
             let weather = players.world_context.weather();
+            let rules = players.world_context.rules.clone();
             ensure!(
                 players.world_interactions.pending_count() == 0,
                 "cannot checkpoint unexecuted ordered world interactions; fluid scheduling and other callbacks would be lost"
@@ -2697,7 +2700,7 @@ impl Server {
                     }
                 })
                 .transpose()?;
-            (weather, checkpoint, fluid_checkpoint, fluid_shapes, fire_checkpoint, block_checkpoint, random_position_value)
+            (weather, rules, checkpoint, fluid_checkpoint, fluid_shapes, fire_checkpoint, block_checkpoint, random_position_value)
         };
         match &mut *world {
             WorldBackend::Anvil(world) => {
@@ -2710,6 +2713,7 @@ impl Server {
                     minecraft: "1.21".into(),
                     changes: world.changes(),
                     border: Some(self.border.read().map_err(|_|anyhow!("border poisoned"))?.settings(self.epoch.elapsed().as_millis() as i64)),
+                    game_rules: Some(rules.iter().map(|(name, value)| (name.into(), value.serialize())).collect()),
                     clock: Some(clock),
                     weather: Some(weather),
                     fluid_ticks: Some(fluid_checkpoint),
@@ -2765,6 +2769,7 @@ impl Server {
             level.set_spawn(spawn.x,spawn.y,spawn.z,spawn.angle)?;
             level.set_difficulty(difficulty)?;
             level.set_border_settings(&border)?;
+            level.set_rules(&rules)?;
             let wall_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
             level.update(clock, Some(weather), wall_ms)?;
             level.save_atomic()?;
@@ -2950,6 +2955,7 @@ async fn main() -> Result<()> {
     let mut fluid_checkpoint_clock = None;
     let mut initial_fluid_shapes = None;
     let mut initial_border = None;
+    let mut initial_rules = WorldRules::default();
     let mut initial_spawn = mc121_rust::commands::setworldspawn_command::WorldSpawn::default();
     let mut initial_fire_runtime = None;
     let mut had_fire_checkpoint = false;
@@ -2975,6 +2981,13 @@ async fn main() -> Result<()> {
         }
         fixture_world.apply_changes(&saved.changes)?;
         initial_clock = saved.clock.unwrap_or_default();
+        // An older file has no rules, only the clock's own copy of one.
+        initial_rules.set("doDaylightCycle", mc121_rust::world_rules::RuleValue::Boolean(initial_clock.daylight_cycle))?;
+        if let Some(rules) = saved.game_rules {
+            initial_rules.load_from_tag(&mc121_rust::nbt::Tag::Compound(
+                rules.into_iter().map(|(name, value)| (name.into(), mc121_rust::nbt::Tag::String(value.into()))).collect(),
+            ));
+        }
         initial_border = saved.border;
         initial_spawn = saved.world_spawn.unwrap_or_default();
         initial_experience_orbs = saved.experience_orbs;
@@ -3154,7 +3167,7 @@ async fn main() -> Result<()> {
         Some(level) => WorldContext::from_level(fixtures.dimension_facts, level)?,
         None => WorldContext::new(
             fixtures.dimension_facts,
-            WorldRules::default(),
+            initial_rules,
             initial_weather,
         ),
     };

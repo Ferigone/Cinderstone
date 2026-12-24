@@ -75,7 +75,7 @@ export async function scratchServer({binary, port, operator, properties}) {
       else if (m.name === 'block_break_animation') p.cracks.push([key(d.location), d.destroyStage]);
       else if (m.name === 'entity_status') p.events.push(['status', d.entityId, d.entityStatus]);
       else if (m.name === 'world_event') p.events.push(['world', d.effectId, key(d.location), d.data]);
-      else if (m.name === 'update_time') p.age = Number(d.age?.[1] ?? d.age);
+      else if (m.name === 'update_time') { p.age = Number(d.age?.[1] ?? d.age); p.day = d.time; }
       else if (m.name === 'experience') { p.xp = d.totalExperience; p.order.push(['experience', p.xp]); }
       else if (m.name === 'update_health') { p.health = d.health; p.food = d.food; p.order.push(['health', d.health]); }
       else if (m.name === 'death_combat_event') p.order.push(['death_screen', d.playerId, d.message]);

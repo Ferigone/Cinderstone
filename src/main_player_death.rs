@@ -112,19 +112,23 @@ impl DeathHost<'_> {
         let id = self.id();
         let lifecycle = self.players.player_lifecycle.get(&self.player.profile.uuid).context("dead lifecycle missing")?;
         let experience = lifecycle.experience.level.saturating_mul(7).min(100);
-        let stacks = self.players.containers.get(&id).context("dead inventory missing")?.transact(|menu| {
+        let inventory = self.players.containers.get(&id).context("dead inventory missing")?.clone();
+        let stacks = inventory.read(|menu| {
             let mut stacks = Vec::new();
             for slot in JAVA_INVENTORY_TO_MENU_SLOT {
-                let stack = menu.inventory.slot(slot).context("inventory slot missing")?.clone();
-                if stack.is_empty() { continue; }
-                menu.set_inventory_slot(slot, ItemStack::empty())?;
-                if !has_vanishing_curse(&stack)? { stacks.push(stack); }
+                let stack = menu.inventory.slot(slot).context("inventory slot missing")?;
+                if !stack.is_empty() && !has_vanishing_curse(stack)? { stacks.push(stack.clone()); }
             }
-            Ok((stacks, vec![]))
-        })?;
+            anyhow::Ok(stacks)
+        })??;
+        // The items leave the inventory only once their entities exist.
+        let clear = || inventory.transact(|menu| {
+            for slot in JAVA_INVENTORY_TO_MENU_SLOT { menu.set_inventory_slot(slot, ItemStack::empty())?; }
+            Ok(((), vec![]))
+        });
         let position = self.player.position;
         if (stacks.is_empty() && experience == 0) || !(f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y) {
-            return Ok(());
+            return clear();
         }
         let mut drop = self.players.certify_player_drop(self.world, self.player.profile.uuid, position,
             self.player.metadata.pose, self.now, self.border, &self.server.entity_events)?;
@@ -142,7 +146,7 @@ impl DeathHost<'_> {
         staged.award(self.players, Vec3::new(position.x, position.y, position.z), experience)?;
         staged.commit(self.server, self.players, first_id)?;
         self.players.player_random.insert(id, random);
-        Ok(())
+        clear()
     }
 }
 impl ServerPlayerDeathHost for DeathHost<'_> {
@@ -214,7 +218,9 @@ impl ServerPlayerDeathHost for DeathHost<'_> {
     fn server_level(&mut self) -> Result<()> { Ok(()) }
     fn drop_all_death_loot(&mut self, _: &(), _: &DamageSource) -> Result<()> {
         if let Err(error) = self.drop_everything() {
-            eprintln!("{}", json!({"event":"player_death_drops_lost","entity_id":self.id(),"reason":format!("{error:#}")}));
+            // Nothing left the inventory, so the respawned player keeps it.
+            self.players.combat(self.id())?.drops_kept = true;
+            eprintln!("{}", json!({"event":"player_death_drops_kept","entity_id":self.id(),"reason":format!("{error:#}")}));
         }
         Ok(())
     }
@@ -320,6 +326,8 @@ impl DeathTickHost for BodyDecay<'_> {
     /// The player stays connected, but nobody else sees the entity any more.
     fn remove_killed(&mut self) -> Result<()> {
         self.players.combat(self.id)?.removed = true;
+        // Its box stops blocking placement and pressing plates.
+        self.players.player_motion_runtime.players.get_mut(&self.id).context("dead body missing")?.motion.physical.removed = true;
         let mut player = self.players.registry.get(self.id).context("dead player missing")?.clone();
         player.removed = true;
         let event = self.players.registry.replace(player)?;

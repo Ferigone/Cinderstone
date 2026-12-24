@@ -82,6 +82,10 @@ pub trait EntityBaseWorld {
     fn set_remaining_fire_ticks(&mut self, state: &mut EntityPhysicalState, ticks: i32) {
         state.remaining_fire_ticks = ticks;
     }
+    /// The factor that `LivingEntity.igniteForTicks` applies.
+    fn burning_time(&self) -> Result<f64> {
+        Ok(1.)
+    }
     fn on_below_world(&mut self, state: &mut EntityPhysicalState) -> Result<()> {
         state.removed = true;
         self.effect(state, BaseEffect::DiscardBelowWorld)
@@ -283,8 +287,9 @@ pub fn base_tick<W: EntityBaseWorld>(
     if state.is_in_lava() {
         if !state.fire_immune {
             // igniteForSeconds(15) raises the timer only when it is lower.
-            if state.remaining_fire_ticks < 300 {
-                world.set_remaining_fire_ticks(state, 300);
+            let ticks = (300. * world.burning_time()?).ceil() as i32;
+            if state.remaining_fire_ticks < ticks {
+                world.set_remaining_fire_ticks(state, ticks);
             }
             if hurt(state, world, BaseDamage::Lava, 4.0)? {
                 let pitch = 2.0 + world.next_entity_float(state)? * 0.4;

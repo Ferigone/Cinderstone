@@ -433,6 +433,12 @@ impl PlayerMotion {
             if let Some(height) = update.height_written {
                 self.physical.fluid_heights[0] = height;
             }
+            // updateInWaterStateAndDoWaterCurrentPushing: water breaks the
+            // fall. The next base tick notices the contact and splashes.
+            if update.touching {
+                provider.reset_fall_distance(&mut self.physical)?;
+                self.physical.remaining_fire_ticks = 0;
+            }
         }
         if on_ground {
             let fall = self.physical.fall_distance;

@@ -13,8 +13,8 @@
     "Tests deferred per user; no test-count-derived percentages"
   ],
   "baseline_commit": "643106e8eb60d970a8df67eb9acf0ab5f107c788",
-  "code_ported_points": 60,
-  "main_integrated_points": 55,
+  "code_ported_points": 61,
+  "main_integrated_points": 57,
   "note": "Public planning snapshot; the original named delivery definitions are preserved verbatim. Only the integration coordinator updates completion after actual source and Main evidence. Counts do not measure functional Minecraft compatibility.",
   "rows": [
     {
@@ -743,17 +743,17 @@
       "delivery": "Formuły zdrowia i obrażeń",
       "points": 1,
       "code_ported": true,
-      "main_integrated": false,
-      "verification": "final validation deferred"
+      "main_integrated": true,
+      "verification": "hurt, armor, enchantment, absorption and knockback formulas run in Main; live fall, melee and lava damage (#54)"
     },
     {
       "id": "survival_combat.3",
       "area": "survival_combat",
       "delivery": "Kompletny damage/death/respawn",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false,
-      "verification": "final validation deferred"
+      "code_ported": true,
+      "main_integrated": true,
+      "verification": "packet order of death and respawn equal to the original server for player and bystander; live flow with keepInventory and restart (#54); sources without an owner are listed in docs/reference/player-death.md"
     },
     {
       "id": "survival_combat.4",

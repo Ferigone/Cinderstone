@@ -79,12 +79,15 @@ async function record(label, port, launch) {
       const p = {trace: [], inventory: 0}, client = p.client = mc.createClient({host: '127.0.0.1', port, username: name, auth: 'offline', version: '1.21', hideErrors: true});
       client.on('packet', (d, m) => {
         if (m.name === 'login') { p.id = d.entityId; ids[p.id] = name; }
-        if (m.name === 'position') { client.write('teleport_confirm', {teleportId: d.teleportId}); client.write('position_look', {x: d.x, y: d.y, z: d.z, yaw: 0, pitch: 0, onGround: true}); p.placed = true; }
+        if (m.name === 'position') { client.write('teleport_confirm', {teleportId: d.teleportId}); client.write('position_look', {x: d.x, y: d.y, z: d.z, yaw: 0, pitch: 0, onGround: true}); p.at = d; p.placed = true; }
         if (m.name === 'chunk_batch_finished') client.write('chunk_batch_received', {chunksPerTick: 16});
         if (m.state !== 'play' || NOISE.has(m.name)) return;
         const line = summary(m.name, d, ids); if (line) p.trace.push(line);
       });
       client.on('error', e => p.error = String(e)); client.on('end', r => p.ended = String(r));
+      // A real client keeps reporting its position. Without it the original
+      // server does not look again for entities in chunks that arrived later.
+      p.timer = setInterval(() => { if (p.placed && !p.ended) client.write('position', {x: p.at.x, y: p.at.y, z: p.at.z, onGround: true}); }, 200);
       await until(() => p.placed, 'join ' + name);
       return p;
     };
@@ -105,9 +108,12 @@ async function record(label, port, launch) {
     const respawn = () => { keeper.placed = false; keeper.client.write('client_command', {actionId: 0}); };
     const dead = () => until(() => keeper.trace.some(l => l.startsWith('death_combat_event')), 'death');
     const back = () => until(() => keeper.placed, 'respawn');
-    await stage('death', kill, dead); await stage('respawn', respawn, back);
-    await say('gamerule keepInventory true'); await say('experience add Keeper 100 points');
+    // The death that drops something comes last, and without experience: who
+    // collects drops and orbs afterwards depends on the random respawn position.
+    await say('gamerule keepInventory true');
     await stage('death_keep_inventory', kill, dead); await stage('respawn_keep_inventory', respawn, back);
+    await say('gamerule keepInventory false'); await say('experience set Keeper 0 points'); await say('experience set Keeper 0 levels');
+    await stage('death', kill, dead); await stage('respawn', respawn, back);
     assert.equal(keeper.ended ?? watcher.ended, undefined);
     return report;
   } finally {

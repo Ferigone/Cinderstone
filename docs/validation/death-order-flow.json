@@ -1,0 +1,198 @@
+{
+ "kind": "packet order of death and respawn",
+ "original": {
+  "death_keep_inventory": {
+   "player": [
+    "damage_event Keeper type 18",
+    "death_combat_event Keeper",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "system_chat commands.kill.success.single",
+    "entity_metadata Keeper [[9,0]]",
+    "update_health 0 20 5",
+    "entity_status Keeper 60",
+    "entity_destroy Watcher"
+   ],
+   "bystander": [
+    "damage_event Keeper type 18",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "entity_metadata Keeper [[9,0]]",
+    "entity_status Keeper 60",
+    "entity_destroy Keeper"
+   ]
+  },
+  "respawn_keep_inventory": {
+   "player": [
+    "abilities 0",
+    "respawn keep 0 death true mode survival previous 255",
+    "position",
+    "spawn_position",
+    "difficulty easy",
+    "experience 7 100",
+    "initialize_world_border",
+    "spawn_position",
+    "game_state_change level_chunks_load_start 0",
+    "entity_status Keeper 28",
+    "update_view_position",
+    "window_items 0 with 2",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]",
+    "update_health 20 20 5",
+    "experience 7 100"
+   ],
+   "bystander": [
+    "spawn_entity Keeper",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]"
+   ]
+  },
+  "death": {
+   "player": [
+    "damage_event Keeper type 18",
+    "death_combat_event Keeper",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "system_chat commands.kill.success.single",
+    "entity_metadata Keeper [[9,0]]",
+    "update_health 0 20 5",
+    "entity_status Keeper 60",
+    "entity_destroy Watcher"
+   ],
+   "bystander": [
+    "damage_event Keeper type 18",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "entity_metadata Keeper [[9,0]]",
+    "entity_status Keeper 60",
+    "entity_destroy Keeper"
+   ]
+  },
+  "respawn": {
+   "player": [
+    "abilities 0",
+    "respawn keep 0 death true mode survival previous 255",
+    "position",
+    "spawn_position",
+    "difficulty easy",
+    "experience 0 0",
+    "initialize_world_border",
+    "spawn_position",
+    "game_state_change level_chunks_load_start 0",
+    "entity_status Keeper 28",
+    "update_view_position",
+    "window_items 0 with 0",
+    "entity_metadata Keeper [[9,20],[17,127]]",
+    "update_health 20 20 5",
+    "experience 0 0"
+   ],
+   "bystander": [
+    "spawn_entity Keeper",
+    "entity_metadata Keeper [[9,20],[17,127]]",
+    "entity_metadata Keeper [[9,20],[17,127]]"
+   ]
+  }
+ },
+ "date": "2026-12-24",
+ "equal": {
+  "death_keep_inventory.player": true,
+  "death_keep_inventory.bystander": true,
+  "respawn_keep_inventory.player": true,
+  "respawn_keep_inventory.bystander": true,
+  "death.player": true,
+  "death.bystander": true,
+  "respawn.player": true,
+  "respawn.bystander": true
+ },
+ "native": {
+  "death_keep_inventory": {
+   "player": [
+    "damage_event Keeper type 18",
+    "death_combat_event Keeper",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "system_chat commands.kill.success.single",
+    "entity_metadata Keeper [[9,0]]",
+    "update_health 0 20 5",
+    "entity_status Keeper 60",
+    "entity_destroy Watcher"
+   ],
+   "bystander": [
+    "damage_event Keeper type 18",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "entity_metadata Keeper [[9,0]]",
+    "entity_status Keeper 60",
+    "entity_destroy Keeper"
+   ]
+  },
+  "respawn_keep_inventory": {
+   "player": [
+    "abilities 0",
+    "respawn keep 0 death true mode survival previous 255",
+    "position",
+    "spawn_position",
+    "difficulty easy",
+    "experience 7 100",
+    "initialize_world_border",
+    "spawn_position",
+    "game_state_change level_chunks_load_start 0",
+    "entity_status Keeper 28",
+    "update_view_position",
+    "window_items 0 with 2",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]",
+    "update_health 20 20 5",
+    "experience 7 100"
+   ],
+   "bystander": [
+    "spawn_entity Keeper",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]",
+    "entity_metadata Keeper [[9,20],[16,100],[17,127]]"
+   ]
+  },
+  "death": {
+   "player": [
+    "damage_event Keeper type 18",
+    "death_combat_event Keeper",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "system_chat commands.kill.success.single",
+    "entity_metadata Keeper [[9,0]]",
+    "update_health 0 20 5",
+    "entity_status Keeper 60",
+    "entity_destroy Watcher"
+   ],
+   "bystander": [
+    "damage_event Keeper type 18",
+    "system_chat death.attack.genericKill",
+    "entity_status Keeper 3",
+    "entity_metadata Keeper [[9,0]]",
+    "entity_status Keeper 60",
+    "entity_destroy Keeper"
+   ]
+  },
+  "respawn": {
+   "player": [
+    "abilities 0",
+    "respawn keep 0 death true mode survival previous 255",
+    "position",
+    "spawn_position",
+    "difficulty easy",
+    "experience 0 0",
+    "initialize_world_border",
+    "spawn_position",
+    "game_state_change level_chunks_load_start 0",
+    "entity_status Keeper 28",
+    "update_view_position",
+    "window_items 0 with 0",
+    "entity_metadata Keeper [[9,20],[17,127]]",
+    "update_health 20 20 5",
+    "experience 0 0"
+   ],
+   "bystander": [
+    "spawn_entity Keeper",
+    "entity_metadata Keeper [[9,20],[17,127]]",
+    "entity_metadata Keeper [[9,20],[17,127]]"
+   ]
+  }
+ }
+}

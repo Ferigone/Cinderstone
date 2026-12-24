@@ -59,7 +59,8 @@ impl Server {
         let old = players.registry.get(id).context("respawning player missing")?.clone();
         let uuid = old.profile.uuid;
         let rules = &players.world_context.rules;
-        let keep = rules.boolean("keepInventory").context("keepInventory missing")? || old.gamemode == 3;
+        let keep = rules.boolean("keepInventory").context("keepInventory missing")? || old.gamemode == 3
+            || players.player_combat.players.get(&id).is_some_and(|state| state.drops_kept);
         let (x, z) = (f64::from(spawn.x), f64::from(spawn.z));
         let facts = RespawnFacts {
             spawn: [spawn.x, spawn.y, spawn.z],

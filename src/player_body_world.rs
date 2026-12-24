@@ -37,6 +37,8 @@ pub trait PlayerBodyWorldHooks: PlayerMotionHooks {
         source: &'static str,
         amount: f32,
     ) -> Result<bool>;
+    /// `Attributes.BURNING_TIME` of the worn equipment.
+    fn body_burning_time(&self) -> Result<f64>;
     /// `Attributes.OXYGEN_BONUS` of the worn equipment.
     fn body_oxygen_bonus(&self) -> Result<f64>;
 }
@@ -100,6 +102,9 @@ impl<H: PlayerBodyWorldHooks> EntityBaseWorld for PlayerMoveWorld<'_, H> {
     fn set_remaining_fire_ticks(&mut self, s: &mut EntityPhysicalState, t: i32) {
         // Player.setRemainingFireTicks.
         s.remaining_fire_ticks = if self.facts.invulnerable { t.min(1) } else { t };
+    }
+    fn burning_time(&self) -> Result<f64> {
+        self.host.body_burning_time()
     }
     fn on_below_world(&mut self, s: &mut EntityPhysicalState) -> Result<()> {
         self.host.body_hurt(s, "out_of_world", 4.0)?;

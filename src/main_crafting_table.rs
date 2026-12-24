@@ -172,10 +172,9 @@ impl Server {
         }
         players.require_current_native_source(&world)?;
         players.gameplay.require_supported_floor()?;
-        ensure!(
-            players.world_context.rules.boolean("doLimitedCrafting") == Some(false),
-            "limited crafting requires actual known-recipe unlock owner"
-        );
+        if players.world_context.rules.boolean("doLimitedCrafting") == Some(true) {
+            main_world_interactions::report_once("limited_crafting_unavailable", "crafting results ignore unlocked recipes");
+        }
         if let Some(window) = players.grindstones.window_id(id) {
             self.close_grindstone_with_context_locked(
                 &mut world, &mut players, id, window, true, now, border,

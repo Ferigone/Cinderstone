@@ -8,8 +8,8 @@ bounded delivery has code connected to the current runtime; it is not a declarat
 of complete vanilla parity or comprehensive validation. **Partial** groups remain
 open even when individual subfeatures work.
 
-The separate fixed 100-item planning checklist currently records **60/100 code**
-and **55/100 main-server integration**, at `scope_version: 1`. These indicators do
+The separate fixed 100-item planning checklist currently records **61/100 code**
+and **57/100 main-server integration**, at `scope_version: 1`. These indicators do
 not measure behavioral coverage, engineering effort or remaining time. This more
 detailed roadmap does not add points to, rename or replace that checklist.
 
@@ -96,15 +96,15 @@ is a future integration contract, not implemented admission.
 - [x] Bounded current-version Java `player.dat` import/export.
 - [x] Survival, creative and adventure players with `/gamemode`; survival mining, drops, tool wear and item use ([scope and limits](reference/block-breaking.md)).
 - [ ] Full survival movement and attribute/equipment effects.
-- [ ] Complete damage, health, death and respawn pipeline.
+- [x] Damage, health, death and respawn for the sources that exist ([scope and limits](reference/player-death.md)).
 - [ ] Potions, status effects and all special item-use actions.
 - [ ] Elytra, climbing, complete powder-snow behavior and fall interactions.
 - [ ] Sleep, portals, dimension travel, vehicles and passengers.
 
-The current runtime profile is an alive, unmounted survival, creative or adventure
-player without active status effects. Survival players take no damage yet (#54).
+The current runtime profile is an unmounted survival, creative or adventure player
+without active status effects.
 Narrow water-movement statistic updates and FoodData healing now reuse native
-core logic; `player_motion.3` and `survival_combat.2` remain incomplete.
+core logic; `player_motion.3` remains incomplete.
 
 ## 4. Inventories and crafting — Partial
 

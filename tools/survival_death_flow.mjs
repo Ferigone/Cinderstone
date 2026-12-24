@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Damage, death and respawn of real clients: a lethal fall, the drops, a second
-// death with keepInventory, a sword fight, lava, and a restart while dead.
+// death with keepInventory, a sword fight, lava, a restart while dead, a fall into
+// shallow water, Fire Protection, cramming, and rules that outlive a restart.
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -81,6 +82,8 @@ try {
   await keeper.wait(() => keeper.health === 20, 'full health');
   await pause(300);
   await rival.wait(() => rival.entities.has(keeper.id), 'the others see the new body');
+  const seen = rival.entities.get(keeper.id);
+  assert.ok(near(seen, keeper.pos) < .5, `the new body is seen at ${text(seen)}, not ${text(keeper.pos)}`);
   // Drops of a death fly up to several blocks in every direction.
   const carried = () => Object.values(keeper.inv).filter(Boolean).length;
   await keeper.wait(() => items(keeper).length + carried() >= 3, 'the drops are visible again');
@@ -137,6 +140,56 @@ try {
   assert.match(text(since(rival, mark).find(e => e[0] === 'death_screen')), /death\.attack\.(lava|inFire|onFire)/);
   assert.ok(since(rival, mark).filter(e => e[0] === 'damage').length > 2);
   checks.lava = true;
+
+  // The rule survived the restart, so the bucket did too.
+  const said = async (p, command, pattern) => { const from = p.order.length; p.command(command); await p.wait(() => since(p, from).some(e => e[0] === 'chat' && pattern.test(text(e))), command); };
+  await said(keeper, 'gamerule keepInventory', /keepInventory.*true/);
+  await respawn(rival); await land(rival); await pause(3500);
+
+  // Limited crafting is not enforced, but a table still opens.
+  const day = value => String(Array.isArray(value) ? BigInt.asIntN(64, (BigInt(value[0]) << 32n) | BigInt(value[1] >>> 0)) : value);
+  keeper.command('gamerule doLimitedCrafting true'); keeper.command('gamerule doDaylightCycle false');
+  await keeper.wait(() => day(keeper.day).startsWith('-'), 'the sun stands still');
+  const table = {x: Math.floor(keeper.at.x) + 1, y: 63, z: Math.floor(keeper.at.z)};
+  await keeper.place('crafting_table', table); keeper.give(44, null); await pause(150);
+  await keeper.useOn({...table, y: 64}, 1); await keeper.wait(() => keeper.windows.length > 0, 'crafting table');
+  keeper.client.write('close_window', {windowId: keeper.windows.at(-1).id}); keeper.command('gamerule doLimitedCrafting false');
+  checks.rules = {day: day(keeper.day)};
+
+  // Flowing water less than a block deep breaks a fall.
+  await mode(rival, 'creative', 1); await walk(rival, 8.5, 42.5);  // away from the lava
+  const pool = {x: Math.floor(rival.at.x), y: 63, z: Math.floor(rival.at.z)};
+  rival.give(36, 'water_bucket'); await rival.select(0);
+  await walk(rival, pool.x + .5, pool.z + .5); rival.use(90); await rival.acknowledged(); await pause(6000);
+  await walk(rival, pool.x + .5, pool.z + 3.5);
+  for (let h = 1; h <= 25; h++) { rival.move(rival.at.x, 64 + h, rival.at.z, false); await pause(15); }
+  await mode(rival, 'survival', 0); mark = rival.order.length;
+  for (let h = 24; h > 0; h -= 1.5) { rival.move(rival.at.x, 64 + h, rival.at.z, false); await pause(25); }
+  rival.move(rival.at.x, 64.4, rival.at.z, false); await pause(50); rival.move(rival.at.x, 64, rival.at.z, true); await pause(400);
+  checks.shallow_water = {block: rival.block({x: pool.x, y: 64, z: pool.z + 3}) ?? null, landed: rival.at, corrected: since(rival, mark).filter(e => e[0] === 'position').length, damage: since(rival, mark).filter(e => e[0] === 'damage').length};
+  assert.ok(checks.shallow_water.block, 'water at the landing'); assert.equal(checks.shallow_water.corrected, 0); assert.equal(checks.shallow_water.damage, 0);
+
+  // Cramming: one other body is enough with a limit of one.
+  await mode(keeper, 'survival', 0); keeper.command('gamerule maxEntityCramming 1'); await pause(200);
+  await walk(rival, rival.at.x + 12, rival.at.z); await walk(keeper, rival.at.x, rival.at.z);
+  mark = rival.order.length; await rival.wait(() => since(rival, mark).some(e => e[0] === 'damage' && e[1] === rival.id) && rival.health <= 14, 'cramming');
+  keeper.command('gamerule maxEntityCramming 24'); await walk(keeper, keeper.at.x, keeper.at.z - 4);
+  checks.cramming = rival.health;
+
+  // Fire Protection IV on one piece burns for 40% of the 15 seconds.
+  const burn = async armor => {
+    await mode(rival, 'creative', 1); rival.give(7, armor ? 'iron_leggings' : null, 1, armor ? {fire_protection: 4} : {}); rival.give(36, 'lava_bucket');
+    await rival.select(0); const x = rival.at.x, z = rival.at.z; rival.use(90); await rival.acknowledged(); await pause(100);
+    rival.give(36, null); mark = rival.order.length; await mode(rival, 'survival', 0);
+    await rival.wait(() => since(rival, mark).some(e => e[0] === 'damage'), 'lava');
+    for (let n = 1; n <= 12; n++) { rival.move(x, 64, z + n * .4, true); await pause(50); }
+    for (let n = 13; n <= 40; n++) { rival.move(x, 64, z + n * .4, true); await pause(50); }
+    const left = rival.order.length; await pause(9000);
+    return since(rival, left).filter(e => e[0] === 'damage').length;
+  };
+  await walk(rival, rival.at.x + 12, rival.at.z);
+  checks.fire_protection_hits = await burn(true);
+  assert.ok(checks.fire_protection_hits >= 1 && checks.fire_protection_hits <= 5, 'hits after leaving the lava: ' + checks.fire_protection_hits);
   assert.equal(keeper.ended, null); assert.equal(rival.ended, null);
   await stop(); report.ok = true;
 } catch (error) {

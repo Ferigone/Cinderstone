@@ -415,6 +415,10 @@ impl PlayerTracker {
             self.remove_known(id, packets)?;
         }
         if let Some(known) = self.known.get_mut(&id) {
+            // A respawned player appears where it is now, not where it died.
+            if known.player.removed && !player.removed && self.scheduled_motion {
+                self.spawn_positions.insert(id, (revision, player.position));
+            }
             let actions = info_changes(&known.player, &player);
             if actions != 0 {
                 packets.push(entity::player_info_update(

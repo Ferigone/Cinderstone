@@ -97,7 +97,8 @@ pub(super) struct PlayerCombatState {
     pub died: Option<DamageSource>,
     /// `Entity.isRemoved` of a player that has been dead for 20 ticks.
     pub removed: bool,
-    /// A respawned player whose chunks are not loaded yet.
+    /// The drops of this death failed, so the respawn keeps the inventory.
+    pub drops_kept: bool,
     /// Respawned, but the chunks around the new position are not loaded yet.
     pub respawning: bool,
 }
