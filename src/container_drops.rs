@@ -136,7 +136,8 @@ fn triangle(random: &mut impl RandomSource, mean: f64) -> f64 {
     mean + DROP_DEVIATION * (random.next_f64() - random.next_f64())
 }
 
-fn random_uuid(random: &mut impl RandomSource) -> [u8; 16] {
+/// `Mth.createInsecureUUID`.
+pub(crate) fn random_uuid(random: &mut impl RandomSource) -> [u8; 16] {
     let hi = (random.next_i64() as u64 & 0xffff_ffff_ffff_0fff) | 0x4000;
     let lo = (random.next_i64() as u64 & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
     let mut uuid = [0; 16];

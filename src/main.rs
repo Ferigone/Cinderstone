@@ -2,6 +2,7 @@
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use mc121_rust::blocks::breaking::session::DigAction;
 use mc121_rust::{
     auth::{valid_login_name, Authenticator, CryptoRead, CryptoWrite, SessionVerifier},
     border::WorldBorder,
@@ -100,8 +101,7 @@ mod main_player_damage;
 mod main_block_entities;
 mod main_crafting_table;
 mod main_furnaces;
-mod main_furnace_removal;
-mod main_container_removal;
+mod main_block_break;
 mod main_container_loot;
 mod main_random_sequences;
 mod main_shutdown_chunks;
@@ -535,6 +535,7 @@ struct Server {
     save_lock: Mutex<()>,
     player_admission: Mutex<()>,
     administration: StdRwLock<main_administration::Administration>,
+    spawn_protection: i32,
     connection_ticks: watch::Sender<u64>,
     chat_keys: watch::Sender<Arc<mc121_rust::chat_crypto::ServiceKeySet>>,
     chat_keys_attempted: watch::Sender<bool>,
@@ -616,6 +617,7 @@ struct LivePlayers {
     entity_source: Option<NativeEntitySource>,
     /// ServerLevel.randomSequences; None where the world seed itself is unknown.
     random_sequences: Option<mc121_rust::loot::sequences::RandomSequences>,
+    dig_sessions: BTreeMap<i32, mc121_rust::blocks::breaking::session::DigSession>,
     world_interactions: main_world_interactions::WorldInteractionRuntime,
     fluid_runtime: main_fluid_simulation::MainFluidRuntime,
     fire_runtime: main_fire_simulation::MainFireRuntime,
@@ -898,6 +900,7 @@ impl LivePlayers {
             player_removal_progress: BTreeMap::new(),
             entity_source: None,
             random_sequences: None,
+            dig_sessions: BTreeMap::new(),
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
             fluid_runtime: main_fluid_simulation::MainFluidRuntime::default(),
             fire_runtime: main_fire_simulation::MainFireRuntime::new(1).expect("native Easy difficulty ID is valid"),
@@ -962,6 +965,7 @@ impl LivePlayers {
         self.observers.remove(&id);
         self.player_random.remove(&id);
         self.creative_drop.remove(&id);
+        self.dig_sessions.remove(&id);
         Ok(())
     }
     fn apply_confirmed_chunk_status(
@@ -3102,6 +3106,8 @@ async fn main() -> Result<()> {
     let mut connection_settings = mc121_rust::connection_settings::DedicatedConnectionSettings::try_from_lookup(
         |key| main_administration::property_value_from_bytes(&property_bytes, key),
     )?;
+    let spawn_protection = main_administration::property_value_from_bytes(&property_bytes, "spawn-protection")?
+        .and_then(|value| value.trim().parse().ok()).unwrap_or(main_block_break::DEFAULT_SPAWN_PROTECTION);
     let game_modes = main_gamemode::GameModeSettings::load(
         |key| main_administration::property_value_from_bytes(&property_bytes, key),
     )?;
@@ -3225,6 +3231,7 @@ async fn main() -> Result<()> {
         save_lock: Mutex::new(()),
         player_admission: Mutex::new(()),
         administration: StdRwLock::new(administration),
+        spawn_protection,
         connection_ticks: watch::channel(0).0,
         chat_keys: watch::channel(Arc::new(mc121_rust::chat_crypto::ServiceKeySet::empty())).0,
         chat_keys_attempted: watch::channel(false).0,
@@ -3318,6 +3325,8 @@ async fn main() -> Result<()> {
                     server.tick_random_block_world().await?;
                 }
                 server.drain_world_interaction_phase().await?;
+                // ServerPlayer.tick starts with its game mode, before the open menu is sent.
+                if server.tick_block_breaking().await? {server.drain_world_interaction_phase().await?;}
                 server.tick_item_world().await?;
                 // XP and Item bodies share the actual level tick order above.
                 server.tick_native_furnaces().await?;
@@ -4434,10 +4443,9 @@ async fn play(
                         // Release-use returns before destroy-block acknowledgment.
                         if action==5 {server.release_item_use(entity_id).await?;continue;}
                         let (x, y, z) = unpack_position(packed);
-                        let in_reach=can_reach_block(position,server.current_metadata(entity_id)?,server.current_game_mode(entity_id)?,(x,y,z));
-                        if teleport_confirmed && matches!(action, 0 | 2) && in_reach {
-                            let result = server.edit_world_block(entity_id,(x,y,z),0).await?;
-                            if result == main_world_interactions::MainInteractionResult::Applied {server.drain_world_interaction_phase().await?;}
+                        let dig=[DigAction::Start,DigAction::Abort,DigAction::Stop][action as usize];
+                        if teleport_confirmed && server.handle_block_break(entity_id,(x,y,z),dig).await? {
+                            server.drain_world_interaction_phase().await?;
                         }
                         server.acknowledge_block_changes_up_to(entity_id,sequence)?;
                     },

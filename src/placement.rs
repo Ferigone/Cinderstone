@@ -67,7 +67,8 @@ fn item_placement(id: i32) -> Option<&'static ItemPlacement> {
 pub fn item_placing_state(item_id: i32) -> Option<u32> {
     item_placement(item_id).map(|item| item.primary_state)
 }
-fn block_named(name: &str) -> Result<u32> {
+/// Default state of a block by its namespaced name.
+pub fn block_named(name: &str) -> Result<u32> {
     catalog()
         .blocks
         .iter()

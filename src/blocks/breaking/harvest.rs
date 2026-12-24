@@ -4,8 +4,10 @@ use super::facts::{block_facts, AfterBreak};
 use super::mining::has_correct_tool;
 use super::tool::Tool;
 use super::BlockPos;
+use crate::entity::Position;
 use crate::geometry::Vec3;
 use crate::inventory::ItemStack;
+use crate::item_entity::ItemState;
 use crate::loot::enchant::item_enchantment_level;
 use crate::loot::facts::{facts, Kind};
 use crate::loot::function::{max_damage, set_damage_value};
@@ -13,7 +15,7 @@ use crate::loot::predicate::stack_item_id;
 use crate::loot::sequences::{RandomSequences, RollRandom};
 use crate::loot::vanilla::vanilla;
 use crate::loot::{LootBlockEntity, LootContext, LootEntity, LootLevel, LootParams};
-use crate::random::RandomSource;
+use crate::random::{LegacyRandomSource, RandomSource};
 use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 
@@ -68,6 +70,20 @@ pub struct ItemDrop {
     pub stack: ItemStack,
     pub position: Vec3,
     pub velocity: Vec3,
+}
+
+impl ItemDrop {
+    /// Finish the `ItemEntity` with its own random source, which the caller creates now.
+    pub fn into_entity(self, entity_id: i32, mut random: LegacyRandomSource) -> Result<(ItemState, LegacyRandomSource)> {
+        let uuid = crate::container_drops::random_uuid(&mut random);
+        let bob_offset = random.next_f32() * std::f32::consts::PI * 2.0_f32;
+        let yaw = random.next_f32() * 360.0_f32;
+        let position = Position { x: self.position.x, y: self.position.y, z: self.position.z, yaw, pitch: 0.0, on_ground: false };
+        let mut state = ItemState::new(entity_id, uuid, position, self.velocity, self.stack)?;
+        state.bob_offset = bob_offset;
+        state.default_pickup_delay();
+        Ok((state, random))
+    }
 }
 
 /// `Block.popResource`. The position is drawn even when nothing will appear.

@@ -423,7 +423,7 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
                 source_state: old,
             });
         }
-        self.shape_updates(p, state, flags, depth)
+        self.shape_updates(p, state, flags & !33, depth)
     }
     fn shape_updates(&mut self, p: BlockPosition, state: u32, flags: u8, depth: u16) -> Result<()> {
         // Flag16 suppresses shape updates; client-only flag2 still runs them.
@@ -582,7 +582,7 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
             return Ok(state);
         }
         let support_changed = match b.survival_class.as_str() {
-            "dfo" | "dgn" | "dfm" | "dfn" | "dia" | "dfd" | "dgo" | "dnu" | "dgk" | "dgh"
+            "dfo" | "dfm" | "dfn" | "dia" | "dfd" | "dgo" | "dnu" | "dgk" | "dgh"
             | "dmw" => direction == Direction::Down,
             "dpb" | "dme" | "dfj" | "dke" | "dex" | "doq" => direction == facing(state)?.opposite(),
             "djp" | "dgx" | "dnp" => direction == Direction::Up,
@@ -708,6 +708,23 @@ pub fn plan_edit(
     let mut p = Planner::new(world);
     p.write(position, state, flags, 512)?;
     Ok(p.plan)
+}
+
+/// The writes of one broken block, planned as one transaction: each edit sees the
+/// earlier ones with all their consequences. For every edit the result tells
+/// whether it changed the block and how many events the plan had after it.
+pub fn plan_edits(
+    edits: &[(BlockPosition, u32, u8)],
+    world: &mut impl InteractionWorld,
+) -> Result<(InteractionPlan, Vec<(bool, usize)>)> {
+    let mut p = Planner::new(world);
+    let mut ends = Vec::with_capacity(edits.len());
+    for &(position, state, flags) in edits {
+        let before = p.plan.events.len();
+        p.write(position, state, flags, 512)?;
+        ends.push((p.plan.events.len() != before, p.plan.events.len()));
+    }
+    Ok((p.plan, ends))
 }
 
 /// Ordinary hand toggles. Iron BlockSetTypes return Pass; gates turn toward
