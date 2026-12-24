@@ -69,7 +69,8 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 - Haste and Mining Fatigue wait for status effects.
 - Vines, glow lichen, dripstone, mushrooms, sugar cane, cactus, snow layers and
   bells do not yet leave with their support.
-- Redstone torches, and plants without static collision, cannot be placed.
+- Redstone torches, plants without static collision, and blocks that act on an
+  entity on or in them (redstone ore, magma, a filled cauldron) cannot be placed.
 - Mining attributes are sent to the player itself, not to observers.
 - Drops of blocks that lost their support during a tick are rolled at the end of
   that phase. The random order of door sounds differs from Java.

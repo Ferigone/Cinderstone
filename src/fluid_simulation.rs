@@ -140,6 +140,9 @@ pub trait FluidSimulationHost {
         old_state: u32,
         random: &mut LegacyRandomSource,
     ) -> Result<()>;
+    /// The edit after `before_destroying_block` was refused, so the block still
+    /// stands. The caller restores the level random.
+    fn destruction_refused(&mut self, _position: Position) {}
     fn level_event(&mut self, event: i32, position: Position, data: i32) -> Result<()>;
     fn place_custom_liquid(
         &mut self,
@@ -968,8 +971,10 @@ impl<H: FluidSimulationHost> Run<'_, '_, H> {
                 self.normal_schedule(p, actual)?;
             }
         } else {
+            let mut destroyed = None;
             if !crate::lighting::state_properties(old)?.is_air() {
                 if family == FluidKind::Water {
+                    destroyed = Some(self.context.random.clone());
                     self.context.host.before_destroying_block(
                         self.context.world,
                         p,
@@ -981,6 +986,12 @@ impl<H: FluidSimulationHost> Run<'_, '_, H> {
                 }
             }
             self.write(p, legacy(new)?, 3)?;
+            if let Some(random) = destroyed {
+                if block(self.context.world, p)? == old {
+                    *self.context.random = random;
+                    self.context.host.destruction_refused(p);
+                }
+            }
         }
         Ok(())
     }
@@ -1257,4 +1268,68 @@ fn uncached_can_pass_wall(
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::bail;
+
+    /// Rolls loot for a destroyed block, but refuses to edit `refuses`.
+    struct Host {
+        refuses: Position,
+        rolled: usize,
+        undone: Vec<Position>,
+    }
+    impl FluidSimulationHost for Host {
+        fn set_block(&mut self, world: &mut RuntimeWorld, p: Position, state: u32, _: u32) -> Result<Vec<WorldChange>> {
+            if p == self.refuses { return Ok(Vec::new()); }
+            world.edit_block(p.0, p.1, p.2, state)
+        }
+        fn before_destroying_block(&mut self, _: &mut RuntimeWorld, _: Position, _: u32, random: &mut LegacyRandomSource) -> Result<()> {
+            random.next_f32();
+            self.rolled += 1;
+            Ok(())
+        }
+        fn destruction_refused(&mut self, p: Position) { self.undone.push(p); }
+        fn level_event(&mut self, _: i32, _: Position, _: i32) -> Result<()> { Ok(()) }
+        fn place_custom_liquid(&mut self, _: &mut RuntimeWorld, _: Position, _: u32, _: FluidState) -> Result<Vec<WorldChange>> {
+            bail!("no container here")
+        }
+        fn block_changes(&mut self, _: &[WorldChange]) -> Result<()> { Ok(()) }
+    }
+
+    #[test]
+    fn a_refused_destruction_takes_its_random_draws_back() -> Result<()> {
+        for refused in [false, true] {
+            let mut world = RuntimeWorld::Fixture(crate::world::FlatWorld::new(0, 1, 10, 9, 39));
+            let water = named("minecraft:water")?;
+            let torch = named("minecraft:torch")?;
+            world.edit_block(9, 64, 8, torch)?;
+            world.edit_block(8, 64, 8, water)?;
+            let mut simulation = FluidSimulation::new();
+            for x in -1..=1 {
+                for z in -1..=1 { simulation.load_chunk((x, z), Vec::new(), 0)?; }
+            }
+            let mut host = Host { refuses: if refused { (9, 64, 8) } else { (0, 0, 0) }, rolled: 0, undone: Vec::new() };
+            let mut random = LegacyRandomSource::new(7);
+            let mut untouched = random.clone();
+            let mut context = FluidTickContext {
+                world: &mut world,
+                random: &mut random,
+                sub_tick_order: &mut 0,
+                host: &mut host,
+                facts: FluidWorldFacts { ultrawarm: false, water_source_conversion: true, lava_source_conversion: false },
+                game_time: 0,
+            };
+            simulation.on_block_changed(&mut context, (8, 64, 8), 0, water)?;
+            context.game_time = 5;
+            simulation.tick_due(&mut context, 64, |_| true)?;
+            let left = context.world.block(9, 64, 8)?;
+            assert_eq!((left == torch, host.rolled), (refused, 1));
+            assert_eq!(host.undone, if refused { vec![(9, 64, 8)] } else { Vec::new() });
+            assert_eq!(random.next_f32() == untouched.next_f32(), refused);
+        }
+        Ok(())
+    }
 }

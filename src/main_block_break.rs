@@ -547,7 +547,8 @@ impl DigHost for MainDigHost<'_> {
     }
     fn attack(&mut self, at: BlockPos, state: u32) -> Result<()> {
         // EnchantmentHelper.onHitBlock: Channeling, its only vanilla effect,
-        // needs a trident entity. Redstone ore cannot exist in this world.
+        // needs a trident entity. Redstone ore cannot be placed yet:
+        // `supports_block_callbacks` refuses its stepOn.
         if let Some(class) = block_facts(state)?.overrides("attack") {
             eprintln!("{}", json!({"event":"block_attack_unsupported","position":at,"class":class}));
         }

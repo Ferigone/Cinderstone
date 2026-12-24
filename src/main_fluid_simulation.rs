@@ -232,6 +232,8 @@ pub(super) struct MainFluidHost<'a> {
 pub(super) struct FluidLoot<'a> {
     pub(super) sequences: &'a mut Option<mc121_rust::loot::sequences::RandomSequences>,
     pub(super) do_tile_drops: bool,
+    /// The sequences before the last destruction, in case its edit is refused.
+    pub(super) before: Option<mc121_rust::loot::sequences::RandomSequences>,
 }
 /// A block that left the world during a tick phase and still owes its drops.
 pub(super) struct DetachedBlock {
@@ -442,14 +444,17 @@ impl FluidSimulationHost for MainFluidHost<'_> {
         state: u32,
         flags: u32,
     ) -> Result<Vec<WorldUpdate>> {
-        let changes = self.set_block_or_skip(world, at, state, flags, PrimaryCallbacks::FluidCore)?;
-        if world.block(at.0, at.1, at.2)? != state {
-            // `before_destroying_block` was too early.
-            if let Some(detached) = &mut self.detached {
-                detached.pop_if(|block| block.at == at && block.drops.is_some());
+        self.set_block_or_skip(world, at, state, flags, PrimaryCallbacks::FluidCore)
+    }
+    fn destruction_refused(&mut self, at: (i32, i32, i32)) {
+        if let Some(detached) = &mut self.detached {
+            detached.pop_if(|block| block.at == at && block.drops.is_some());
+        }
+        if let Some(loot) = &mut self.loot {
+            if let Some(before) = loot.before.take() {
+                *loot.sequences = Some(before);
             }
         }
-        Ok(changes)
     }
     fn before_destroying_block(
         &mut self,
@@ -460,6 +465,7 @@ impl FluidSimulationHost for MainFluidHost<'_> {
     ) -> Result<()> {
         let loot = self.loot.as_mut().with_context(|| format!("water destruction at {at:?} has no loot owner"))?;
         let sequences = loot.sequences.as_mut().context("loot sequences unavailable")?;
+        loot.before = Some(sequences.clone());
         let drops = main_block_break::detached_drops(world, at, old, loot.do_tile_drops, random, sequences);
         self.detached.as_mut().context("washed away blocks have no owner")?
             .push(DetachedBlock { at, state: old, drops: Some(drops) });
@@ -618,7 +624,7 @@ impl LivePlayers {
             border,
             random_ticks: Some(random_block_ticks),
             detached: Some(fluid_drops),
-            loot: Some(FluidLoot { sequences: random_sequences, do_tile_drops }),
+            loot: Some(FluidLoot { sequences: random_sequences, do_tile_drops, before: None }),
             deferred: false,
         };
         let mut context = FluidTickContext {
