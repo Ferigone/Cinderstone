@@ -31,11 +31,11 @@ Until then a work package can be claimed by any instance with a compact claim
 
 ## Phases
 
-- **0 hygiene:** P1 CI gate, P2 all-targets build, P3 public endpoint verification.
+- **0 hygiene:** P1 CI gate, P2 all-targets build.
 - **1 foundations:** E1, E2, E3, E4, E8, F1, F4, G1, G2, W1, S2, S3, S4, M2, M3, H1.
 - **2 survival loop:** E5, E6, F2, F3, F6, F7, G3, G4, H2, H3, H4, I1, I2, I4, M1, S1, S5.
 - **3 world breadth:** E7, F5, F8, F9, F10, G5, I3, M4, M5, W2.
-- **4 hardening:** G6, Q1, Q2, parity gap closure, soak, hosted verification.
+- **4 hardening:** G6, Q1, Q2, parity gap closure, soak.
 
 Cross-cutting blockers: **G1** multi-level runtime, **E1** dynamic registries and
 datapacks, **S4** attributes and effects, **S2** generic entity types, **E2** loot.
@@ -46,7 +46,7 @@ datapacks, **S4** attributes and effects, **S2** generic entity types, **E2** lo
 | --- | --- | --- | --- | --- | --- | --- |
 | WP-P1 | [#17](https://github.com/Ferigone/Cinderstone/issues/17) | CI gate for PRs and master | (Roadmap §9) | 0 | H | - |
 | WP-P2 | [#18](https://github.com/Ferigone/Cinderstone/issues/18) | Repair cargo check --all-targets | (hygiene) | 0 | H | - |
-| WP-P3 | [#19](https://github.com/Ferigone/Cinderstone/issues/19) | Public endpoint, real-client login, redeploy persistence | (Roadmap §1/§9) | 0 | H | needs human |
+| WP-P3 | [#19](https://github.com/Ferigone/Cinderstone/issues/19) | Public endpoint, real-client login, redeploy persistence | (Roadmap §1/§9) | 0 | H | retired: no hosted deployment |
 | WP-Q1 | [#20](https://github.com/Ferigone/Cinderstone/issues/20) | Differential parity harness vs unchanged Java server | (Roadmap §10) | 4 | H | - |
 | WP-Q2 | [#21](https://github.com/Ferigone/Cinderstone/issues/21) | Equal-workload benchmarking and optimization | (Roadmap §10) | 4 | H | Q1 |
 | WP-E1 | [#22](https://github.com/Ferigone/Cinderstone/issues/22) | Dynamic registries, tags, datapack loading/reload | registries.5 | 1 | E | - |
@@ -169,7 +169,7 @@ WP-F10 (explosions) has no dedicated row; the coordinator decides its mapping.
   `cargo test --locked --bin mc121-rust`. These are build and regression gates,
   not a measure of behavioral compatibility or progress.
 
-Railway redeploys every push to `master`. The repository owner should require both CI
+The repository owner should require both CI
 jobs in branch protection; the planner has no tool for repository settings.
 
 ## Claiming and supervision

@@ -20,7 +20,7 @@ detailed roadmap does not add points to, rename or replace that checklist.
 - [x] Keepalive and latency publication.
 - [x] Online-mode RSA/AES and official session verification implementation.
 - [x] Player tracking, metadata, equipment and chunk visibility.
-- [ ] Verify a complete login with a real account against the public deployment.
+- [ ] Verify a complete online-mode login with a real account against a locally run server.
 - [x] Bounded native player chat, actual visibility, session/key ownership,
       signature/chain/acknowledgment/cache primitives and signed administration
       routing; Main build and [local chat flow](validation/chat-flow.json) passed.
@@ -304,14 +304,14 @@ exists. Missing chunks must not silently turn into flat terrain.
 - [x] Persistent native checkpoint owners for the supported profile.
 - [x] Publish normal source files in the public repository.
 - [ ] Establish reproducible CI builds.
-- [x] Deploy the server with explicit login-mode configuration, persistent storage
-      and a public TCP endpoint.
-- [x] Connect repository updates to automatic deployment.
-- [ ] Verify restart/redeploy behavior against persistent data.
+- [x] Container image with explicit login-mode configuration and a persistent
+      data directory.
+- [ ] Verify container restart behavior against persistent data.
 - [ ] Complete administration, graceful shutdown and observability.
 
-The deployment address and verified operational status belong in the README after
-they exist. Railway service health alone does not prove successful Minecraft login.
+The project runs locally. The Railway preview used in November 2026 is no longer
+used, so no hosted release or public endpoint has to be verified. Notes about
+hosted releases elsewhere in this roadmap are historical observations.
 
 ## 10. Full parity and performance — Planned final stage
 

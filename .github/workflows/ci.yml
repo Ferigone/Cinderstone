@@ -1,6 +1,6 @@
 # Required gate for pull requests and master (WP-P1, issue #17).
-# Railway redeploys every push to master, so nothing here may depend on the
-# proprietary Java server JAR, credentials or a deployed world volume.
+# Nothing here may depend on the proprietary Java server JAR, credentials or a
+# saved world.
 name: CI
 
 on:

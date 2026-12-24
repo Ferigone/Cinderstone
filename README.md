@@ -338,11 +338,10 @@ For a public server that accepts offline accounts:
   --bind 0.0.0.0 --world runtime/world.json
 ```
 
-Public preview: **`hopper.proxy.rlwy.net:24418`**, using an unchanged Minecraft
-Java **1.21** client. The preview accepts offline accounts: a Mojang session or
-valid Java account is not required. Railway keeps the world on persistent storage
-and deploys updates from `master`. See
-[operational status](docs/CURRENT_WORK.md) for deployment verification.
+There is no public server. Run Cinderstone locally with the commands above or in
+[Docker](docs/DEPLOYMENT.md) and connect an unchanged Minecraft Java **1.21**
+client. Hosted releases mentioned elsewhere in this document are historical: the
+earlier Railway preview is no longer used.
 
 Offline mode does not authenticate nicknames. Player UUIDs are derived from the
 name and differ from online-account UUIDs, so existing online player data is not

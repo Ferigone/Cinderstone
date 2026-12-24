@@ -4,7 +4,8 @@ This workflow coordinates independent Codex sessions through GitHub. Sessions
 do not automatically share chat messages, local files, agent state or tool
 sessions. Each coordinator must read and update its assigned issue and PRs.
 The integration coordinator remains the owner of `master`, final integration,
-checklist accounting, Railway deployment and the persistent progress journal.
+checklist accounting and the persistent progress journal. There is no hosted
+deployment to maintain or verify.
 
 Integration queue: [issue #1](https://github.com/Ferigone/Cinderstone/issues/1).
 
@@ -169,8 +170,7 @@ access blocker and retain local commits; do not claim a remote handoff occurred.
   record what stopped and what remains; do not imply ongoing background coding.
 
 Each team may self-review and merge its owned source PRs under the user's explicit authorization. The integration coordinator integrates Main, resolves central-file
-conflicts, updates public status/checklist evidence and the persistent journal,
-and verifies the resulting Railway deployment. Teams communicate by actually
+conflicts and updates public status/checklist evidence and the persistent journal. Teams communicate by actually
 reading GitHub updates; this document creates no automatic cross-chat channel.
 
 ## Required CI checks
@@ -181,7 +181,7 @@ archives, JARs, class files, saves, secrets, JVM disassembly or licence
 removals; checklist scope and denominator intact) and `cargo check and tests`
 (`cargo check --locked --all-targets`, `cargo test --locked --lib`,
 `cargo test --locked --bin mc121-rust`). Merge only when both are green on the
-exact head commit. Because Railway deploys whatever lands on `master`, the
+exact head commit. The
 repository owner should mark both jobs as required status checks in the branch
 protection rule for `master` (Settings → Branches); that setting cannot be
 changed from a session.
