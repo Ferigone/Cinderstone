@@ -136,7 +136,7 @@ pub(super) fn execute_water_event(services:&mut ActualFallingBlockEditServices<'
         chunks:&mut *services.chunks,gameplay:&mut *services.gameplay,
         interactions:&mut *services.interactions,entity_source:&mut *services.source,
         revision:&mut *services.world_revision,events:services.events,players:snapshots,
-        active_items,border:services.border,random_ticks:Some(&mut *services.random_ticks),loot:None,
+        active_items,border:services.border,random_ticks:Some(&mut *services.random_ticks),detached:None,loot:None,
     };
     services.fluid_runtime.observe_change_with_parts(services.world,
         services.items.world_random_mut(),&mut host,world_facts,services.now,

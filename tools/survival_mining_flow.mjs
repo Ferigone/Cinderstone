@@ -66,6 +66,8 @@ try {
   const before = [...miner.entities].filter(([, e]) => e.type === 'item').map(([id, e]) => ({id, ...e}));
   const target = before.find(e => e.item?.name === 'cobblestone');
   for (let step = 1; step <= 6; step++) { miner.look(miner.pos.x + step * .4, b.y, miner.pos.z); await pause(60); }
+  // Its random hop may have left it beside that path.
+  for (let step = 1; step <= 6; step++) { const from = miner.pos.x + 2.4; miner.look(from + (target.x - from) * step / 6, b.y, miner.pos.z + (target.z - miner.pos.z) * step / 6); await pause(60); }
   await miner.wait(() => miner.events.some(e => e[0] === 'collect' && e[1] === target.id), 'cobblestone pickup');
   await miner.wait(() => Object.values(miner.inv).some(i => i?.name === 'cobblestone'), 'cobblestone slot');
   miner.client.write('client_command', {actionId: 1}); await pause(600);

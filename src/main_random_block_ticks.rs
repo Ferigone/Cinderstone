@@ -129,10 +129,7 @@ pub(super) struct MainRandomTickReport {
 }
 /// Say once per run which random effect has no implementation.
 fn report_skipped(name: &str) {
-    static REPORTED: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
-    if REPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(name.to_owned()) {
-        eprintln!("{}", json!({"event":"random_tick_unavailable","name":name}));
-    }
+    main_world_interactions::report_once("random_tick_unavailable", name);
 }
 struct MainRandomHost<'a> {
     fire: MainFireHost<'a>,
@@ -164,7 +161,7 @@ impl GrassRandomTickHost for MainRandomHost<'_> {
         let changes = self
             .fire
             .fluid
-            .set_block_with_primary_callback(world, p, state, flags, false)?;
+            .set_block_or_skip(world, p, state, flags, main_fluid_simulation::PrimaryCallbacks::Full)?;
         self.fire.fluid.block_changes(&changes)
     }
 }
@@ -511,6 +508,7 @@ impl LivePlayers {
             world_context,
             random_block_ticks,
             level_random_position_value,
+            fluid_drops,
             ..
         } = self;
         let random = item_runtime.world_random_mut();
@@ -531,6 +529,7 @@ impl LivePlayers {
                     active_items,
                     border,
                     random_ticks: Some(random_block_ticks),
+                    detached: Some(fluid_drops),
                     loot: None,
                 },
                 rain: rain_context.as_mut(),
@@ -613,12 +612,14 @@ impl Server {
         } else {
             clock.day_time
         };
-        players.random_block_frame(
+        let report = players.random_block_frame(
             &mut world,
             clock.game_time,
             sky_update_day_time,
             border,
             &self.entity_events,
-        )
+        )?;
+        self.finish_block_phase(&mut world, &mut players, clock.game_time, border)?;
+        Ok(report)
     }
 }

@@ -1267,6 +1267,14 @@ fn read_stack(r: &mut Reader<'_>, budget: &mut Budget, depth: usize) -> Result<I
 }
 
 fn validate_component_value(type_id: i32, value: &Value) -> Result<()> {
+    // ItemEnchantments.STREAM_CODEC: a registry holder and a level within bounds.
+    if matches!(type_id, 9 | 23) {
+        let known = crate::loot::facts::facts().registries.enchantment.len() as i64;
+        for entry in value["enchantments"].as_array().context("enchantment list missing")? {
+            ensure!((0..known).contains(&entry["id"].as_i64().unwrap_or(-1)), "unknown enchantment registry holder");
+            ensure!((0..=255).contains(&entry["level"].as_i64().unwrap_or(-1)), "enchantment has an invalid level");
+        }
+    }
     if type_id == 35 {
         if let Some(entries) = value["material"]["inline"]["overrideArmorAssets"].as_array() {
             for entry in entries {
@@ -2186,6 +2194,24 @@ mod tests {
             assert!(stack.is_empty());
             assert_eq!(bytes[used], 123);
             assert_eq!(stack.encode(), vec![0]);
+        }
+    }
+
+    #[test]
+    fn enchantments_need_a_registered_holder_and_a_level_within_bounds() {
+        // A sword with one entry in `enchantments` (9) or `stored_enchantments` (23).
+        let stack = |component: u8, id: &[u8], level: &[u8]| {
+            let mut bytes = vec![1, 1, 1, 0, component, 1];
+            bytes.extend(id);
+            bytes.extend(level);
+            bytes.push(1);
+            ItemStack::decode_exact(&bytes)
+        };
+        for component in [9, 23] {
+            assert!(stack(component, &[41], &[255, 1]).is_ok(), "42 enchantments, level 255");
+            assert!(stack(component, &[42], &[1]).is_err(), "unknown holder");
+            assert!(stack(component, &[0], &[128, 2]).is_err(), "level 256");
+            assert!(stack(component, &[0], &[255, 255, 255, 255, 15]).is_err(), "level -1");
         }
     }
 

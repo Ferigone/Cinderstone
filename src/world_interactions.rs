@@ -284,16 +284,6 @@ pub fn neighbour_notice_is_quiescent(
 ) -> Result<bool> {
     neighbour_notice_quiescent(position, source_state, world, false)
 }
-/// FluidBlockChanged has already dispatched LiquidBlock's fluid callbacks.
-/// Only that one actual declaring class is excluded here; no other neighbour
-/// callback is assumed to have run by the fluid scheduler.
-pub fn neighbour_notice_nonfluid_is_quiescent(
-    position: BlockPosition,
-    source_state: u32,
-    world: &mut impl PlacementWorld,
-) -> Result<bool> {
-    neighbour_notice_quiescent(position, source_state, world, true)
-}
 fn neighbour_notice_quiescent(
     position: BlockPosition,
     source_state: u32,
@@ -541,6 +531,26 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
             }
             bail!("animated neighbour shape required for fence/pane");
         }
+        if class == "dhb" {
+            // ChestBlock.updateShape and getConnectedDirection.
+            let connected = |state| -> Result<Direction> {
+                let front = facing(state)?;
+                Ok(if property(state, "type")? == "left" { front.clockwise() } else { front.counter_clockwise() })
+            };
+            if facts(next)?.min == b.min && direction.axis() != Axis::Y {
+                let other = property(next, "type")?;
+                if property(state, "type")? == "single"
+                    && other != "single"
+                    && facing(state)? == facing(next)?
+                    && connected(next)? == direction.opposite()
+                {
+                    return set(state, "type", if other == "left" { "right" } else { "left" });
+                }
+            } else if connected(state)? == direction {
+                return set(state, "type", "single");
+            }
+            return Ok(state);
+        }
         if class == "dnt" {
             return if direction.axis() != Axis::Y {
                 set(
@@ -573,7 +583,11 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
             | "dmw" => direction == Direction::Down,
             "dpb" | "dme" | "dfj" | "dke" | "dex" | "doq" => direction == facing(state)?.opposite(),
             "djp" | "dgx" | "dnp" => direction == Direction::Up,
-            "dis" => true,
+            "dis" | "dgp" => true,
+            "dfi" => direction == Direction::Down,
+            "dow" | "doz" => direction == facing(state)?.opposite(),
+            "dhf" => direction == facing(state)?,
+            "dkf" => direction == if property(state, "hanging")? == "true" { Direction::Up } else { Direction::Down },
             _ => false,
         };
         if support_changed && !survives(state, p, self)? {
@@ -823,9 +837,9 @@ impl<F: FnMut(u32, BlockPosition) -> Result<bool>> PlacementWorld
         Ok(self.maximum_y)
     }
     fn inside_world_border(&mut self, p: BlockPosition) -> Result<bool> {
-        Ok(f64::from(p.0) + 1. > self.border.min_x
+        Ok(f64::from(p.0) >= self.border.min_x
             && f64::from(p.0) < self.border.max_x
-            && f64::from(p.2) + 1. > self.border.min_z
+            && f64::from(p.2) >= self.border.min_z
             && f64::from(p.2) < self.border.max_z)
     }
     fn has_neighbor_signal(&mut self, p: BlockPosition) -> Result<bool> {

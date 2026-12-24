@@ -208,6 +208,22 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let result = self.use_bucket_item_locked(&mut world, &mut players, id, hand, now, border, committed);
+        self.drain_level_effects(&mut world, &mut players, now, border);
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn use_bucket_item_locked(
+        &self,
+        mut world: &mut WorldBackend,
+        players: &mut LivePlayers,
+        id: i32,
+        hand: i32,
+        now: i64,
+        border: CollisionBorder,
+        committed: &mut bool,
+    ) -> Result<MainInteractionResult> {
         if self.shutting_down.load(Ordering::Acquire) {
             return Ok(MainInteractionResult::Rejected);
         }

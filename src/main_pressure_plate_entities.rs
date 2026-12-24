@@ -31,7 +31,7 @@ pub(super) struct MainPressurePlateEntities<'a> {
     pub(super) world_revision: &'a mut u64,
     pub(super) context: &'a WorldContext,
     pub(super) rain: Option<&'a mut mc121_rust::rain_physics::FreshFlatPlainsRain>,
-    pub(super) changes: Option<&'a broadcast::Sender<WorldUpdate>>,
+    pub(super) changes: Option<&'a WorldChanges>,
     pub(super) events: &'a broadcast::Sender<PlayerEvent>,
     pub(super) external: Vec<main_redstone::NativeTriggerBody>,
     pub(super) query_region: Option<main_chunk_runtime::CurrentChunkQueryRegion>,

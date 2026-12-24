@@ -158,11 +158,6 @@ pub(super) struct PreparedFurnaceExperience {
     deliveries: Vec<(Vec<i32>, Vec<Packet>)>,
 }
 impl PreparedFurnaceExperience {
-    /// Combined container-removal preflight includes these IDs after the staged
-    /// ItemEntity IDs, before committing either native owner.
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.new_ids.iter().copied()
-    }
     pub(super) fn commit(self, players: &mut LivePlayers, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
         self.commit_parts(&mut players.experience_runtime, &mut players.item_runtime,
             players.math_random.as_ref().context("actual Math.random owner missing")?, events)
@@ -208,34 +203,6 @@ pub(super) fn prepare_furnace_experience(
         .with_random(|r| Ok(r.clone()))?;
     prepare_furnace_experience_at(players, at, rewards,
         || Ok(entities.fetch_add(1, Ordering::Relaxed)), index, level_random, math_random)
-}
-
-/// AbstractFurnaceBlock.onRemove invokes getRecipesToAwardAndPopExperience at
-/// Vec3.atCenterOf(blockPos), after Containers.dropContents. Unlike result-slot
-/// reward collection, it has no actor, recipe unlock or Mending precondition.
-/// The caller retains recipesUsed until the actual block entity is removed.
-///
-/// `index_after_drops` is a transaction-local copy of the actual shared index
-/// with every staged ItemEntity registered in source order. Both RNG inputs are
-/// their post-drop states; commit_parts checks against those states only after
-/// the caller commits the staged drops. `next_entity_id` is the same staged
-/// counter used for those Items; the caller reserves the complete range only
-/// after all fallible preflight. This token does not clear recipesUsed.
-pub(super) fn prepare_furnace_block_experience_after_drops(
-    world: &mut WorldBackend, players: &mut LivePlayers, position: (i32, i32, i32),
-    rewards: &[mc121_rust::furnace::FurnaceRecipeReward], next_entity_id: &mut i32,
-    index_after_drops: RuntimeEntityIndex,
-    level_after_drops: &LegacyRandomSource, math_after_drops: &LegacyRandomSource,
-) -> Result<PreparedFurnaceExperience> {
-    require_native_experience_world(world, players)?;
-    let at = Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5,
-        f64::from(position.2) + 0.5);
-    prepare_furnace_experience_at(players, at, rewards, || {
-        let id = *next_entity_id;
-        ensure!(id > 0 && id < i32::MAX, "entity ID exhausted");
-        *next_entity_id = id + 1;
-        Ok(id)
-    }, index_after_drops, level_after_drops.clone(), math_after_drops.clone())
 }
 
 fn prepare_furnace_experience_at(
@@ -317,9 +284,6 @@ pub(super) struct PreparedNativeExperience {
     deliveries: Vec<(Vec<i32>, Vec<Packet>)>,
 }
 impl PreparedNativeExperience {
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.new_ids.iter().copied()
-    }
     pub(super) fn registration_states(&self) -> impl Iterator<Item = &ExperienceOrbState> + '_ {
         self.new_ids.iter().map(|id| &self.staged.orbs.get(id)
             .expect("prepared native XP state retained").state)
@@ -404,9 +368,6 @@ impl NativeMenuExperienceStage {
         Ok(Self { staged: players.experience_runtime.clone(), awards: Vec::new() })
     }
     pub(super) fn award_count(&self) -> usize { self.awards.len() }
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.awards.iter().flat_map(|award| award.registration_ids())
-    }
     pub(super) fn awards(&self) -> &[PreparedNativeExperience] { &self.awards }
     /// Use the actual locked players for visibility, observers and sent chunks.
     /// On failure discard this stage together with the passed staging owners;
@@ -442,25 +403,7 @@ impl NativeMenuExperienceStage {
     pub(super) fn into_awards(self) -> Vec<PreparedNativeExperience> { self.awards }
 }
 
-/// Single award after genuine preceding drops and the grindstone's already
-/// sampled integer amount. Only predecessor Items belong in index_after_drops;
-/// a later result THROW must not be moved ahead of its onTake XP award.
-pub(super) fn prepare_grindstone_experience_after_drops(
-    world: &mut WorldBackend, players: &mut LivePlayers, position: (i32, i32, i32),
-    amount: i32, next_entity_id: &mut i32, mut index_after_drops: RuntimeEntityIndex,
-    level_after_drops: &LegacyRandomSource,
-) -> Result<PreparedNativeExperience> {
-    require_native_experience_world(world, players)?;
-    let mut stage = NativeMenuExperienceStage::new(players)?;
-    let mut level_random = level_after_drops.clone();
-    stage.award(players, amount,
-        Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5, f64::from(position.2) + 0.5),
-        next_entity_id, &mut index_after_drops, &mut level_random)?;
-    Ok(stage.into_awards().pop().expect("one actual integer award was prepared"))
-}
-
-/// Mending requires the actual equipped-item/enchantment effect owner. The
-/// bounded host rejects that path before consuming a reward or pickup delay.
+/// The callbacks of a moving orb. Mending belongs to its pickup, not to this.
 struct OrbServices<'a> {
     items: &'a mut RuntimeEntities,
     hooks: MainPressurePlateEntities<'a>,

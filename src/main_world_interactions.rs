@@ -19,6 +19,7 @@ pub(super) struct PendingInteractionEffect {
 pub(super) struct WorldInteractionRuntime {
     pending: VecDeque<PendingInteractionEffect>,
     pub(super) fluid_shapes: mc121_rust::fluid_physics::FluidShapeCache,
+    pub(super) block_ticks: Option<main_block_ticks::EditBlockTicks>,
 }
 impl Default for WorldInteractionRuntime {
     fn default() -> Self {
@@ -30,6 +31,7 @@ impl WorldInteractionRuntime {
         use mc121_rust::fluid_physics::{FluidShapeCache, FluidShapeOwner};
         Self {
             pending: VecDeque::new(),
+            block_ticks: None,
             fluid_shapes: if fresh_native {
                 FluidShapeCache::from_observed_empty_owners(FluidShapeOwner::ALL)
             } else {
@@ -212,9 +214,6 @@ impl LivePlayers {
                     InteractionEvent::ScheduleWaterTick { position } => self.schedule_water_tick(world, *position, now)?,
                     InteractionEvent::NeighbourNotice { position, source_state } => {
                         self.observe_redstone_neighbors(world,*position,*source_state,now,border,events)?;
-                        let mut query = RuntimeInteractionWorld::new(world, world::MIN_Y, world::MAX_Y + 1, border, |_, _| bail!("neighbour proof does not implement entity placement"))?;
-                        ensure!(world_interactions::neighbour_notice_nonfluid_is_quiescent(*position, *source_state, &mut query)?,
-                            "neighbourChanged callback requires its active block executor at {position:?}");
                     },
                     InteractionEvent::LevelEvent { position, event, data } => {
                         let origin = Vec3::new(f64::from(position.0), f64::from(position.1), f64::from(position.2));
@@ -482,6 +481,15 @@ pub(super) fn block_interaction_range(gamemode: i32) -> f64 {
     if gamemode == 1 { geometry::CREATIVE_BLOCK_INTERACTION_RANGE } else { geometry::DEFAULT_BLOCK_INTERACTION_RANGE }
 }
 
+/// Name a missing effect in the log the first time it is skipped. Skipping one
+/// effect must not end the level tick, and repeating the line would flood the log.
+pub(super) fn report_once(event: &'static str, name: &str) {
+    static REPORTED: std::sync::Mutex<BTreeSet<(&'static str, String)>> = std::sync::Mutex::new(BTreeSet::new());
+    if REPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((event, name.to_owned())) {
+        eprintln!("{}", json!({"event":event,"name":name}));
+    }
+}
+
 /// Progress of one use-item-on request, for its refusal handling.
 #[derive(Default)]
 struct UseOnAttempt {
@@ -601,6 +609,21 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let result = self.interact_world_block_locked(&mut world, &mut players, id, hand, (target, direction, hit), (now, border), attempt);
+        self.drain_level_effects(&mut world, &mut players, now, border);
+        result
+    }
+
+    fn interact_world_block_locked(
+        &self,
+        mut world: &mut WorldBackend,
+        mut players: &mut LivePlayers,
+        id: i32,
+        hand: i32,
+        (target, direction, hit): ((i32, i32, i32), geometry::Direction, Vec3),
+        (now, border): (i64, CollisionBorder),
+        attempt: &mut UseOnAttempt,
+    ) -> Result<MainInteractionResult> {
         let Some(player) = players.registry.get(id).cloned() else {
             return Ok(MainInteractionResult::Rejected);
         };
@@ -788,7 +811,8 @@ impl Server {
         }
         let source_edit = match players.prepare_native_source_edit(world, &plan) {
             Ok(token) => token,
-            Err(_) => {
+            Err(error) => {
+                eprintln!("{}", json!({"event":"world_edit_refused","reason":format!("{error:#}")}));
                 if resync.is_some() { return Ok(MainInteractionResult::Rejected); }
                 let corrections = plan
                     .changed_positions

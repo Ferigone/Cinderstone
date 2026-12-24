@@ -19,6 +19,8 @@ const MIN_SECTION: i32 = MIN_Y / 16;
 const SECTION_COUNT: usize = ((MAX_Y - MIN_Y + 1) / 16) as usize;
 const LIGHT_SECTIONS: usize = SECTION_COUNT + 2;
 const MAX_CACHED_CHUNKS: usize = 256;
+/// Edits around one chunk corner alternate between four centers.
+const MAX_CACHED_VOLUMES: usize = 4;
 
 struct CachedVolume {
     center: Chunk,
@@ -62,7 +64,8 @@ pub struct NativeRuntimeLighting {
     pending_centers: BTreeSet<Chunk>,
     chunks: BTreeMap<Chunk, CompletedChunk>,
     revisions: BTreeMap<Chunk, u64>,
-    cache: Option<CachedVolume>,
+    /// Least recently used first.
+    cache: Vec<CachedVolume>,
     source_generation: u64,
 }
 impl NativeRuntimeLighting {
@@ -73,7 +76,7 @@ impl NativeRuntimeLighting {
             pending_centers: BTreeSet::new(),
             chunks: BTreeMap::new(),
             revisions: BTreeMap::new(),
-            cache: None,
+            cache: Vec::new(),
             source_generation: 0,
         }
     }
@@ -204,14 +207,14 @@ impl NativeRuntimeLighting {
             .as_ref()
             .context("native source missing")?
             .clone();
-        let cached = self.cache.take();
+        let cached = self
+            .cache
+            .iter()
+            .position(|cached| cached.center == center)
+            .map(|index| self.cache.remove(index));
         let (mut volume, previous_source, rebuild) = match cached {
-            Some(CachedVolume {
-                center: old,
-                volume,
-                source,
-            }) if old == center => (volume, source, false),
-            _ => (
+            Some(CachedVolume { volume, source, .. }) => (volume, source, false),
+            None => (
                 LightVolume::new_with_sky(
                     MIN_Y,
                     MAX_Y - MIN_Y + 1,
@@ -223,17 +226,16 @@ impl NativeRuntimeLighting {
             ),
         };
         if rebuild {
-            for &(x, z) in &domain {
-                for y in MIN_Y..=MAX_Y {
-                    for lz in 0..16 {
-                        for lx in 0..16 {
-                            let (gx, gz) = (x * 16 + lx, z * 16 + lz);
-                            let state = world.block(gx, y, gz);
-                            if state != 0 {
-                                volume.set_block(gx, y, gz, state)?;
-                            }
-                        }
-                    }
+            // Every chunk starts as the same layers; the source holds the rest.
+            for y in MIN_Y..=MAX_Y {
+                let state = world.base_block(y);
+                if state != 0 {
+                    volume.fill_layer(y, state)?;
+                }
+            }
+            for (&(x, y, z), &state) in &source {
+                if volume.block(x, y, z).is_some() {
+                    volume.set_block(x, y, z, state)?;
                 }
             }
         } else {
@@ -257,24 +259,7 @@ impl NativeRuntimeLighting {
         let mut active = BTreeSet::new();
         for &(x, z) in &domain {
             for sy in MIN_SECTION..MIN_SECTION + SECTION_COUNT as i32 {
-                let mut nonempty = false;
-                'section: for ly in 0..16 {
-                    for lz in 0..16 {
-                        for lx in 0..16 {
-                            if !lighting::state_properties(
-                                volume
-                                    .block(x * 16 + lx, sy * 16 + ly, z * 16 + lz)
-                                    .context("light domain disappeared")?,
-                            )?
-                            .is_air()
-                            {
-                                nonempty = true;
-                                break 'section;
-                            }
-                        }
-                    }
-                }
-                if nonempty {
+                if volume.section_has_blocks(x, z, sy)? {
                     for dy in -1..=1 {
                         for dz in -1..=1 {
                             for dx in -1..=1 {
@@ -300,21 +285,7 @@ impl NativeRuntimeLighting {
                     sections.push(SectionLight { sky, block });
                 }
                 let wire = encode_light_data(&sections, allocated, self.sky_enabled);
-                let mut motion_blocking = [MIN_Y; 256];
-                for lz in 0..16 {
-                    for lx in 0..16 {
-                        for y in (MIN_Y..=MAX_Y).rev() {
-                            let state = volume
-                                .block(chunk.0 * 16 + lx, y, chunk.1 * 16 + lz)
-                                .context("native heightmap domain disappeared")?;
-                            let properties = lighting::state_properties(state)?;
-                            if properties.blocks_motion() || properties.has_fluid() {
-                                motion_blocking[(lz * 16 + lx) as usize] = y + 1;
-                                break;
-                            }
-                        }
-                    }
-                }
+                let motion_blocking = volume.motion_blocking(chunk.0, chunk.1)?;
                 let old = self.chunks.get(&chunk);
                 let changed = old.is_none_or(|old| old.wire != wire);
                 let previous_revision = self.revisions.get(&chunk).copied().unwrap_or(0);
@@ -354,7 +325,10 @@ impl NativeRuntimeLighting {
         // Only this edit center is complete. Another center may require an
         // additional outer row even when its own chunk was in these outputs.
         self.pending_centers.remove(&center);
-        self.cache = Some(CachedVolume {
+        if self.cache.len() == MAX_CACHED_VOLUMES {
+            self.cache.remove(0);
+        }
+        self.cache.push(CachedVolume {
             center,
             volume,
             source,

@@ -10,6 +10,11 @@
 //! random, the loot sequences and the entity counter. An error before the
 //! commit refuses the break: nothing changed, and the client gets its block
 //! back. Such refusals are logged as `block_break_refused`.
+//!
+//! One difference in the order remains. The original runs `neighborChanged` of
+//! the removal before the tool wear and the loot, here it runs after the whole
+//! break. So when a door, trapdoor or gate moves because its signal was mined,
+//! the pitch of its sound is drawn after those and not before them.
 use super::*;
 use crate::main_container_loot::PlayerLoot;
 use mc121_rust::{
@@ -126,6 +131,12 @@ impl Contents {
     }
 }
 
+/// `Block.dropResources` alone, without the callbacks of a player's break.
+fn require_loot_owner(block: &BlockFacts) -> Result<()> {
+    ensure!(!block.block_entity, "{} has a block entity without a native owner", block.name);
+    Ok(())
+}
+
 /// Callbacks of a broken block that have no owner here. They are refused rather
 /// than skipped: each would drop, spawn or change something.
 fn require_owned_callbacks(block: &BlockFacts, contents: &Contents) -> Result<()> {
@@ -216,14 +227,9 @@ impl MainDigHost<'_> {
             return Ok(Contents::Furnace { snapshot, retention, retired });
         }
         let Some(kind) = native_block_entities::container_kind(state) else { return Ok(Contents::Nothing) };
-        let property = |name: &str| inventory::block_state_property(state, name);
-        match kind {
-            native_block_entities::ContainerKind::Chest => ensure!(
-                property("type").as_deref() == Some("single") && property("waterlogged").as_deref() == Some("false"),
-                "removing half of a double chest or a waterlogged chest is not supported"),
-            native_block_entities::ContainerKind::Barrel => ensure!(
-                property("open").as_deref() == Some("false"), "removing an open barrel is not supported"),
-        }
+        ensure!(kind != native_block_entities::ContainerKind::Barrel
+            || inventory::block_state_property(state, "open").as_deref() == Some("false"),
+            "removing an open barrel is not supported");
         // A spectator's menu is not in the opener counter.
         ensure!(!self.players.native_containers.has_menu_at(at), "the container is open");
         Ok(Contents::Container(owners.prepare_container_removal(at, state, replacement)?
@@ -238,7 +244,7 @@ impl MainDigHost<'_> {
             match event {
                 InteractionEvent::Write { position, state, .. } => { level.written.insert(*position, *state); }
                 InteractionEvent::DropResources { position, state } => {
-                    require_owned_callbacks(block_facts(*state)?, &Contents::Nothing)?;
+                    require_loot_owner(block_facts(*state)?)?;
                     let source = DropSource { at: *position, state: *state, do_tile_drops, ..DropSource::default() };
                     let drops = drop_resources(source, level, &mut staged.level_random, sequences)?;
                     staged.drops(self.players, *position, drops)?;
@@ -604,23 +610,34 @@ impl DigHost for MainDigHost<'_> {
     }
 }
 
-/// `WaterFluid.beforeDestroyingBlock`.
-pub(super) fn washed_away(world: &WorldBackend, at: BlockPos, state: u32, do_tile_drops: bool,
-    random: &mut LegacyRandomSource, sequences: &mut loot::sequences::RandomSequences) -> Result<Drops> {
-    let WorldBackend::Fixture(flat) = world else { bail!("imported worlds are read-only") };
-    require_owned_callbacks(block_facts(state)?, &Contents::Nothing)?;
-    let level = StagedLevel { world: flat, written: BTreeMap::new() };
-    let source = DropSource { at, state, do_tile_drops, ..DropSource::default() };
-    Ok(drop_resources(source, &level, random, sequences)?)
+/// `Block.dropResources` of a block that a level tick removes. Drops without an
+/// owner are reported and lost: the tick goes on.
+pub(super) fn detached_drops(world: &WorldBackend, at: BlockPos, state: u32, do_tile_drops: bool,
+    random: &mut LegacyRandomSource, sequences: &mut loot::sequences::RandomSequences) -> Drops {
+    let mut roll = || -> Result<Drops> {
+        let WorldBackend::Fixture(flat) = world else { bail!("imported worlds are read-only") };
+        require_loot_owner(block_facts(state)?)?;
+        let level = StagedLevel { world: flat, written: BTreeMap::new() };
+        let source = DropSource { at, state, do_tile_drops, ..DropSource::default() };
+        Ok(drop_resources(source, &level, random, sequences)?)
+    };
+    roll().unwrap_or_else(|error| {
+        main_world_interactions::report_once("block_drops_unavailable", &format!("{error:#}"));
+        Drops::default()
+    })
+}
+
+/// The levels of Efficiency in the main hand and Aqua Affinity on the head.
+pub(super) fn mining_attributes(equipment: &mc121_rust::equipment::PlayerEquipment) -> Result<(i32, i32)> {
+    let level = |slot, name| item_enchantment_level(equipment.get(slot), name);
+    Ok((level(EquipmentSlot::MainHand, "minecraft:efficiency")?, level(EquipmentSlot::Head, "minecraft:aqua_affinity")?))
 }
 
 /// What `ServerEntity.sendDirtyEntityData` tells a player about the attributes
 /// that its own digging prediction reads. The copies that other clients would
 /// get are not sent: nothing there reads them.
-pub(super) fn mining_attributes_packet(id: i32, equipment: &mc121_rust::equipment::PlayerEquipment) -> Result<Packet> {
-    let level = |slot, name| item_enchantment_level(equipment.get(slot), name);
-    let efficiency = f64::from(level(EquipmentSlot::MainHand, "minecraft:efficiency")?);
-    let aqua_affinity = f64::from(level(EquipmentSlot::Head, "minecraft:aqua_affinity")?);
+pub(super) fn mining_attributes_packet(id: i32, (efficiency, aqua_affinity): (i32, i32)) -> Result<Packet> {
+    let (efficiency, aqua_affinity) = (f64::from(efficiency), f64::from(aqua_affinity));
     let base = MiningAttributes::default();
     let mut w = Writer::new();
     w.varint(id).varint(2);
@@ -651,19 +668,34 @@ impl Server {
             if distance <= self.spawn_protection { return Ok(false); }
         }
         let (x, z) = (f64::from(at.0), f64::from(at.2));
-        Ok(x + 1. > border.min_x && x < border.max_x && z + 1. > border.min_z && z < border.max_z)
+        Ok(x >= border.min_x && x < border.max_x && z >= border.min_z && z < border.max_z)
     }
 
-    /// Spawn what the fluid tick washed away. Its loot has already been rolled.
-    pub(super) fn spawn_fluid_drops(&self, players: &mut LivePlayers) -> Result<()> {
-        let washed = std::mem::take(&mut players.fluid_drops);
-        if washed.iter().all(|(_, drops)| drops.items.is_empty()) {
-            return Ok(());
+    /// The end of a block, fluid or random tick phase: the drops of the blocks
+    /// it removed, then the callbacks of its edits.
+    pub(super) fn finish_block_phase(&self, world: &mut WorldBackend, players: &mut LivePlayers, now: i64,
+        border: CollisionBorder) -> Result<()> {
+        let detached = std::mem::take(&mut players.fluid_drops);
+        if !detached.is_empty() {
+            self.spawn_detached_drops(world, players, detached)?;
         }
+        self.drain_level_effects(world, players, now, border);
+        Ok(())
+    }
+
+    fn spawn_detached_drops(&self, world: &WorldBackend, players: &mut LivePlayers,
+        detached: Vec<main_fluid_simulation::DetachedBlock>) -> Result<()> {
+        let do_tile_drops = players.world_context.rules.boolean("doTileDrops").context("doTileDrops missing")?;
         let first_id = self.entities.load(Ordering::Acquire);
         let mut staged = StagedDrops::new(players, first_id)?;
-        for (at, drops) in washed {
-            ensure!(drops.experience == 0, "a washed away block has experience");
+        let mut sequences = players.random_sequences.take().context("loot sequences unavailable")?;
+        let rolled = detached.into_iter().map(|block| (block.at, block.drops.unwrap_or_else(|| detached_drops(
+            world, block.at, block.state, do_tile_drops, &mut staged.level_random, &mut sequences)))).collect::<Vec<_>>();
+        players.random_sequences = Some(sequences);
+        for (at, mut drops) in rolled {
+            if std::mem::take(&mut drops.experience) != 0 {
+                main_world_interactions::report_once("block_drops_unavailable", "experience of a detached block");
+            }
             staged.drops(players, at, drops)?;
         }
         let entities = players.item_runtime.prepare_native_entities(staged.additions)?;
@@ -685,22 +717,25 @@ impl Server {
         let (now, border) = self.dig_context()?;
         let mut world = self.world.write().await;
         let mut players = self.players.write().map_err(|_| anyhow!("player registry lock poisoned"))?;
-        Ok(self.dig(&mut world, &mut players, id, now, border, |session, host| session.handle(host, at, action)))
+        let broken = self.dig(&mut world, &mut players, id, now, border, |session, host| session.handle(host, at, action));
+        if broken { self.drain_level_effects(&mut world, &mut players, now, border); }
+        Ok(broken)
     }
 
     /// `ServerPlayerGameMode.tick` of every digging player.
-    pub(super) async fn tick_block_breaking(&self) -> Result<bool> {
+    pub(super) async fn tick_block_breaking(&self) -> Result<()> {
         if self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?.dig_sessions.is_empty() {
-            return Ok(false);
+            return Ok(());
         }
         let (now, border) = self.dig_context()?;
         let mut world = self.world.write().await;
         let mut players = self.players.write().map_err(|_| anyhow!("player registry lock poisoned"))?;
-        let mut broken = false;
         for id in players.dig_sessions.keys().copied().collect::<Vec<_>>() {
-            broken |= self.dig(&mut world, &mut players, id, now, border, |session, host| session.tick(host));
+            if self.dig(&mut world, &mut players, id, now, border, |session, host| session.tick(host)) {
+                self.drain_level_effects(&mut world, &mut players, now, border);
+            }
         }
-        Ok(broken)
+        Ok(())
     }
 
     /// An error forgets what the player was digging; it never ends the connection or the tick.
@@ -772,9 +807,49 @@ mod tests {
             InteractionEvent::Write { position, state: 0, .. } if *position == low)));
     }
     #[test]
+    fn carpets_and_lanterns_leave_with_their_support() {
+        let (at, up) = ((3, 80, 3), (3, 81, 3));
+        for (name, properties) in [("minecraft:white_carpet", &[][..]), ("minecraft:lantern", &[("hanging", "false")][..])] {
+            let (events, _) = plan(&[(at, 1), (up, named(name, properties))], &[(at, 0, 3)]);
+            assert_eq!(dropped(&events), [up], "{name}");
+        }
+        // A hanging lantern asks the block above it and not the one below.
+        let hanging = named("minecraft:lantern", &[("hanging", "true")]);
+        let top = (3, 82, 3);
+        let blocks = [(at, 1), (up, hanging), (top, 1)];
+        assert_eq!(dropped(&plan(&blocks, &[(at, 0, 3)]).0), []);
+        assert_eq!(dropped(&plan(&blocks, &[(top, 0, 3)]).0), [up]);
+    }
+    #[test]
+    fn a_chest_joins_its_neighbour_and_is_single_again_without_it() {
+        let (right, left) = ((3, 80, 3), (4, 80, 3));
+        let chest = |kind| named("minecraft:chest", &[("facing", "south"), ("type", kind)]);
+        let last = |events: &[InteractionEvent], at| events.iter().rev().find_map(|event| match event {
+            InteractionEvent::Write { position, state, .. } if *position == at => Some(*state),
+            _ => None,
+        });
+        // The left half of a chest facing south has its partner in the west.
+        let (events, _) = plan(&[(right, chest("single"))], &[(left, chest("left"), 3)]);
+        assert_eq!(last(&events, right), Some(chest("right")));
+        let (events, _) = plan(&[(right, chest("right")), (left, chest("left"))], &[(left, 0, 3)]);
+        assert_eq!(last(&events, right), Some(chest("single")));
+        assert_eq!(dropped(&events), []);
+    }
+    #[test]
+    fn the_border_holds_its_minimum_and_not_its_maximum() {
+        use placement::PlacementWorld;
+        let mut world = WorldBackend::Fixture(world::FlatWorld::new(0, 1, 10, 9, 39));
+        let border = CollisionBorder { min_x: -4., min_z: -4.5, max_x: 4., max_z: 4.5 };
+        let mut query = RuntimeInteractionWorld::new(&mut world, world::MIN_Y, world::MAX_Y + 1, border, |_, _| Ok(true)).unwrap();
+        for (x, z, inside) in [(-4, 0, true), (-5, 0, false), (3, 0, true), (4, 0, false), (0, -4, true), (0, -5, false), (0, 4, true), (0, 5, false)] {
+            assert_eq!(query.inside_world_border((x, 80, z)).unwrap(), inside, "{x} {z}");
+        }
+    }
+    #[test]
     fn mining_attributes_follow_efficiency_and_aqua_affinity() {
-        let mut equipment = mc121_rust::equipment::PlayerEquipment::default();
-        let bare = mining_attributes_packet(7, &equipment).unwrap();
+        let packet = |equipment: &mc121_rust::equipment::PlayerEquipment|
+            mining_attributes_packet(7, mining_attributes(equipment).unwrap()).unwrap();
+        let bare = packet(&Default::default());
         let mut expected = Writer::new();
         expected.varint(7).varint(2).varint(19).f64(0.).varint(0).varint(28).f64(0.2).varint(0);
         assert_eq!((bare.id, bare.payload), (0x75, expected.into_inner()));
@@ -782,11 +857,11 @@ mod tests {
         let mut pickaxe = new_stack("minecraft:diamond_pickaxe").unwrap();
         enchant(&mut pickaxe, "minecraft:efficiency", 5).unwrap();
         inventory.set_hand_stack(0, pickaxe).unwrap();
-        equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&inventory.inventory).unwrap();
+        let equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&inventory.inventory).unwrap();
         let mut expected = Writer::new();
         expected.varint(7).varint(2).varint(19).f64(0.).varint(1)
             .string("minecraft:enchantment.efficiency/mainhand").f64(26.).varint(0)
             .varint(28).f64(0.2).varint(0);
-        assert_eq!(mining_attributes_packet(7, &equipment).unwrap().payload, expected.into_inner());
+        assert_eq!(packet(&equipment).payload, expected.into_inner());
     }
 }

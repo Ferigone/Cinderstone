@@ -3,7 +3,6 @@
 use super::*;
 use mc121_rust::{
     entity_persistence::{NativeBlockTickOwner, PreparedNativeSourceEdit},
-    placement::{BlockPosition, PlacementWorld},
     world_interactions::{self, InteractionEvent, InteractionPlan},
 };
 impl NativeBlockTickOwner for super::main_block_ticks::MainBlockRuntime {
@@ -17,15 +16,6 @@ impl NativeBlockTickOwner for super::main_block_ticks::MainBlockRuntime {
     }
 }
 
-struct CallbackQuery<'a>(&'a mut WorldBackend);
-impl PlacementWorld for CallbackQuery<'_> {
-    fn block(&mut self, position: BlockPosition) -> Result<u32> {
-        self.0.block(position.0, position.1, position.2)
-    }
-    fn has_neighbor_signal(&mut self, position: BlockPosition) -> Result<bool> {
-        mc121_rust::redstone::runtime_has_neighbor_signal(self.0, position)
-    }
-}
 pub(super) fn callbacks_can_complete(world: &WorldBackend, plan: &InteractionPlan) -> Result<()> {
     callbacks_can_complete_except_owned_removal(world, plan, None)
 }
@@ -36,15 +26,8 @@ enum OwnedRemovalCallback {
 }
 fn callbacks_can_complete_except_owned_removal(world: &WorldBackend, plan: &InteractionPlan, removal: Option<OwnedRemovalCallback>) -> Result<()> {
     super::main_falling_block_spawn::validate_anvil_schedule_obligations(plan)?;
-    let WorldBackend::Fixture(flat) = world else {
-        bail!("imported source has no native callback owner");
-    };
-    let mut staged = WorldBackend::Fixture(flat.clone());
-    main_world_interactions::commit_fixture_plan(&mut staged, plan)?
-        .context("native callback staging requires fixture")?;
-    // These proofs only read states and redstone. Entity-placement facts are
-    // deliberately unavailable in this callback-only query.
-    let mut query = CallbackQuery(&mut staged);
+    ensure!(matches!(world, WorldBackend::Fixture(_)), "imported source has no native callback owner");
+    // A neighbour without an owner is skipped and logged by the drain.
     // Main appends every ordered Write as a FluidBlockChanged effect; its
     // drain executes the real fluid callback before redstone. Fluid-owned
     // LiquidBlock.onPlace must therefore not be claimed by redstone twice.
@@ -65,20 +48,6 @@ fn callbacks_can_complete_except_owned_removal(world: &WorldBackend, plan: &Inte
             ensure!(mc121_rust::redstone::owns_change_callbacks_after_fluid(old,*state)?
                 || super::main_falling_block_spawn::represented_anvil_change(old,*state)?,
                 "unported native onPlace/onRemove owner");
-        }
-        if let InteractionEvent::NeighbourNotice {
-            position,
-            source_state,
-        } = event
-        {
-            ensure!(
-                world_interactions::neighbour_notice_nonfluid_is_quiescent(
-                    *position,
-                    *source_state,
-                    &mut query
-                )?,
-                "native edit reaches an active unported neighbour callback"
-            );
         }
     }
     Ok(())

@@ -35,6 +35,10 @@ impl MainItemUseRuntime {
     pub fn remove(&mut self, id: i32) {
         self.players.remove(&id);
     }
+    /// The hand of an active use.
+    pub fn used_hand(&self, id: i32) -> Option<i32> {
+        self.players.get(&id).and_then(|player| player.clock.active.as_ref()).map(|active| active.hand)
+    }
     pub fn is_using(&self, id: i32) -> bool {
         self.players.get(&id).is_some_and(|v| v.clock.is_using())
     }
@@ -640,6 +644,17 @@ impl Server {
         });
         players.item_use_runtime.players.insert(id, runtime);
         result
+    }
+    /// `handleSetCarriedItem`: another slot ends a use of the main hand.
+    pub(super) async fn select_hotbar_slot(&self, id: i32, container: &SharedContainer, slot: i16) -> Result<()> {
+        let changed = container.transact(|menu| {
+            let before = menu.inventory.selected_hotbar();
+            menu.inventory.set_selected_hotbar(slot)?;
+            Ok((menu.inventory.selected_hotbar() != before, vec![]))
+        })?;
+        let main_hand = self.players.read().map_err(|_| anyhow!("players poisoned"))?.item_use_runtime.used_hand(id) == Some(0);
+        if changed && main_hand { self.release_item_use(id).await?; }
+        Ok(())
     }
     pub(super) async fn release_item_use(&self, id: i32) -> Result<()> {
         let now = self

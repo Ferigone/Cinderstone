@@ -543,7 +543,7 @@ struct Server {
     entities: AtomicI32,
     connection_sequence: AtomicU64,
     configuration_requests: broadcast::Sender<i32>,
-    changes: broadcast::Sender<WorldUpdate>,
+    changes: WorldChanges,
     authenticator: Option<Authenticator>,
     session_verifier: Option<SessionVerifier>,
     players: StdRwLock<LivePlayers>,
@@ -618,8 +618,10 @@ struct LivePlayers {
     /// ServerLevel.randomSequences; None where the world seed itself is unknown.
     random_sequences: Option<mc121_rust::loot::sequences::RandomSequences>,
     dig_sessions: BTreeMap<i32, mc121_rust::blocks::breaking::session::DigSession>,
+    /// The Efficiency and Aqua Affinity levels that each client knows.
+    mining_attributes: BTreeMap<i32, (i32, i32)>,
     /// Loot of blocks that a spreading fluid replaced in this tick.
-    fluid_drops: Vec<((i32, i32, i32), mc121_rust::blocks::breaking::harvest::Drops)>,
+    fluid_drops: Vec<main_fluid_simulation::DetachedBlock>,
     world_interactions: main_world_interactions::WorldInteractionRuntime,
     fluid_runtime: main_fluid_simulation::MainFluidRuntime,
     fire_runtime: main_fire_simulation::MainFireRuntime,
@@ -772,6 +774,7 @@ impl ClientTrackers {
 
 #[derive(Clone)]
 enum PlayerEvent {
+    Change(WorldUpdate),
     Scoreboard { revision: u64, recipients: Arc<Vec<i32>>, packets: Arc<Vec<Packet>> },
     AdminDisconnect { recipient: i32, reason: Vec<u8> },
     ChatDisconnect { recipient: i32, reason: &'static str },
@@ -805,6 +808,16 @@ enum PlayerEvent {
         position: Position,
         packets: Vec<Packet>,
     },
+}
+
+/// Publishes block, light and acknowledgement updates among the entity events.
+/// With a channel of its own, an edit could overtake an older one of the level
+/// tick, and the client would keep the older block.
+struct WorldChanges(broadcast::Sender<PlayerEvent>);
+impl WorldChanges {
+    fn send(&self, update: WorldUpdate) -> std::result::Result<usize, broadcast::error::SendError<PlayerEvent>> {
+        self.0.send(PlayerEvent::Change(update))
+    }
 }
 
 /// Lost ordered history is terminal: no fresh snapshot may invent its effects.
@@ -903,6 +916,7 @@ impl LivePlayers {
             entity_source: None,
             random_sequences: None,
             dig_sessions: BTreeMap::new(),
+            mining_attributes: BTreeMap::new(),
             fluid_drops: Vec::new(),
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
             fluid_runtime: main_fluid_simulation::MainFluidRuntime::default(),
@@ -969,6 +983,7 @@ impl LivePlayers {
         self.player_random.remove(&id);
         self.creative_drop.remove(&id);
         self.dig_sessions.remove(&id);
+        self.mining_attributes.remove(&id);
         Ok(())
     }
     fn apply_confirmed_chunk_status(
@@ -1644,9 +1659,16 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        self.drain_level_effects(&mut world, &mut players, now, border);
+        Ok(())
+    }
+    /// Run the synchronous callbacks of the edits before. A phase which made
+    /// edits calls this before it releases the level: the entity phases require
+    /// that none are left.
+    fn drain_level_effects(&self, world: &mut WorldBackend, players: &mut LivePlayers, now: i64, border: CollisionBorder) {
         // fixtures() verifies the selected join world key is minecraft:overworld.
         let report = players.drain_world_interactions(
-            &mut world,
+            world,
             now,
             border,
             true,
@@ -1662,7 +1684,6 @@ impl Server {
             }
             players.world_interaction_issue = report.blocked;
         }
-        Ok(())
     }
     async fn tick_item_world(&self) -> Result<()> {
         let _operation = self.chat_dispatch.lock().await;
@@ -2325,16 +2346,17 @@ impl Server {
         for id in players.containers.keys().copied().collect::<Vec<_>>() {
             let equipment = players.containers[&id]
                 .read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
-            let mining = main_block_break::mining_attributes_packet(id, &equipment)?;
-            let known = match players.registry.get(id) {
-                Some(player) => main_block_break::mining_attributes_packet(id, &player.equipment)?,
-                None => mining.clone(),
-            };
-            if mining != known {
-                let _ = self.entity_events.send(PlayerEvent::WorldAudience {
-                    recipients: Arc::new(vec![id]),
-                    packets: Arc::new(vec![mining]),
-                });
+            // A client starts without modifiers, whatever its saved equipment is.
+            match main_block_break::mining_attributes(&equipment) {
+                Ok(mining) if mining != players.mining_attributes.get(&id).copied().unwrap_or_default() => {
+                    players.mining_attributes.insert(id, mining);
+                    let _ = self.entity_events.send(PlayerEvent::WorldAudience {
+                        recipients: Arc::new(vec![id]),
+                        packets: Arc::new(vec![main_block_break::mining_attributes_packet(id, mining)?]),
+                    });
+                }
+                Ok(_) => {}
+                Err(error) => main_world_interactions::report_once("mining_attributes_unavailable", &error.to_string()),
             }
             if let Some(event) = players.registry.update_equipment_state(id, equipment)? {
                 equipment_events.insert(id, event);
@@ -3149,8 +3171,8 @@ async fn main() -> Result<()> {
     }
     let listener = TcpListener::bind(SocketAddr::new(options.bind, options.port)).await?;
     service_key_source.require_bound_address(listener.local_addr()?)?;
-    let (changes, _) = broadcast::channel(4096);
-    let (entity_events, _) = broadcast::channel(512);
+    let (entity_events, _) = broadcast::channel(8192);
+    let changes = WorldChanges(entity_events.clone());
     let (tick_events, _) = watch::channel(0);
     let authenticator = options.online_mode.then(Authenticator::new).transpose()?;
     let session_verifier = options.online_mode.then(SessionVerifier::new).transpose()?;
@@ -3212,6 +3234,7 @@ async fn main() -> Result<()> {
         let powder_owner = main_falling_block_powder::NativeConcretePowderOwner::capture(&fixtures)?;
         players.block_runtime.install_falling_owner(falling_owner)?;
         players.block_runtime.install_concrete_powder_owner(powder_owner)?;
+        players.world_interactions.block_ticks = Some(main_block_ticks::EditBlockTicks::installed(&players.block_runtime)?);
     }
     main_falling_block_persistence::restore_native_entity_cohort(
         &mut players, &world, initial_native_entities, initial_experience_orbs, next_entity_id,
@@ -3340,7 +3363,7 @@ async fn main() -> Result<()> {
                 }
                 server.drain_world_interaction_phase().await?;
                 // ServerPlayer.tick starts with its game mode, before the open menu is sent.
-                if server.tick_block_breaking().await? {server.drain_world_interaction_phase().await?;}
+                server.tick_block_breaking().await?;
                 server.tick_item_world().await?;
                 // XP and Item bodies share the actual level tick order above.
                 server.tick_native_furnaces().await?;
@@ -3801,7 +3824,6 @@ async fn play(
 ) -> Result<PlayExit> {
     // Queue updates before the first snapshot. A concurrent player may edit an
     // already-sent chunk while the rest of this player's window is streaming.
-    let mut changes = server.changes.subscribe();
     let mut entity_events = server.entity_events.subscribe();
     let mut tick_events = server.tick_events.subscribe();
     let mut configuration_requests = server.configuration_requests.subscribe();
@@ -4408,7 +4430,7 @@ async fn play(
                         let result=server.close_current_player_menu(entity_id).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },
-                    0x2f => { let slot=fields.i16()?; fields.finish()?; container.transact(|menu| {menu.inventory.set_selected_hotbar(slot)?;Ok(((),vec![]))})?; server.record_player_action(entity_id)?; },
+                    0x2f => { let slot=fields.i16()?; fields.finish()?; server.select_hotbar_slot(entity_id,&container,slot).await?; server.record_player_action(entity_id)?; },
                     0x32 => {
                         if server.current_game_mode(entity_id)? != 1 { continue; }
                         let slot=fields.i16()?; let stack=ItemStack::decode_exact(fields.remaining())?;
@@ -4447,6 +4469,7 @@ async fn play(
                         server.record_player_action(entity_id)?;
                         if action==6 {
                             container.transact(|menu| Ok(((),menu.swap_hands()?)))?;
+                            server.release_item_use(entity_id).await?;
                             continue;
                         }
                         if action==3 || action==4 {
@@ -4458,9 +4481,7 @@ async fn play(
                         if action==5 {server.release_item_use(entity_id).await?;continue;}
                         let (x, y, z) = unpack_position(packed);
                         let dig=[DigAction::Start,DigAction::Abort,DigAction::Stop][action as usize];
-                        if teleport_confirmed && server.handle_block_break(entity_id,(x,y,z),dig).await? {
-                            server.drain_world_interaction_phase().await?;
-                        }
+                        if teleport_confirmed { server.handle_block_break(entity_id,(x,y,z),dig).await?; }
                         server.acknowledge_block_changes_up_to(entity_id,sequence)?;
                     },
                     0x38 => {
@@ -4515,7 +4536,6 @@ async fn play(
                         }
                         let result = if teleport_confirmed {
                             let result=server.interact_world_block(entity_id,hand,target,direction,hit).await?;
-                            if result == main_world_interactions::MainInteractionResult::Applied {server.drain_world_interaction_phase().await?;}
                             if result == main_world_interactions::MainInteractionResult::Unsupported {
                                 eprintln!("{}",json!({"event":"world_interaction_unsupported","entity_id":entity_id,"target":target,"hand":hand}));
                             }
@@ -4539,7 +4559,6 @@ async fn play(
                             position.pitch=player_physics::wrap_rotation(pitch);
                             server.move_player(entity_id,position)?;
                             let result=server.use_bucket_item(entity_id,hand).await?;
-                            if result == main_world_interactions::MainInteractionResult::Applied {server.drain_world_interaction_phase().await?;}
                             if result == main_world_interactions::MainInteractionResult::Pass {server.request_food_drink_use(entity_id,hand).await?;}
                         }
                     },
@@ -4548,30 +4567,26 @@ async fn play(
                     _ => {},
                 }
             }
-            change = changes.recv() => {
-                match change {
-                    Ok(WorldUpdate::Block(change)) if loaded.contains(&(change.x.div_euclid(16), change.z.div_euclid(16))) => {
-                        send(&codec, &mut writer, 0x09, encoded(|w| { w.i64(pack_position(change.x, change.y, change.z)).varint(change.state as i32); })).await?;
-                    },
-                    Ok(WorldUpdate::BlockResync{player,blocks}) if player==entity_id => {
-                        for change in blocks {
-                            send(&codec,&mut writer,0x09,encoded(|w| {
-                                w.i64(pack_position(change.x,change.y,change.z)).varint(change.state as i32);
-                            })).await?;
-                        }
-                    },
-                    Ok(WorldUpdate::Light{chunk,payload}) if loaded.contains(&chunk) => send(&codec,&mut writer,0x2a,payload).await?,
-                    Ok(WorldUpdate::Acknowledge{player,sequence}) if player==entity_id => send(&codec,&mut writer,0x05,encoded(|w|{w.varint(sequence);})).await?,
-                    Ok(_) => {},
-                    Err(broadcast::error::RecvError::Lagged(_)) => bail!("client fell behind fixture world changes"),
-                    Err(broadcast::error::RecvError::Closed) => return Ok(PlayExit::Disconnected),
-                }
-            }
             update = entity_events.recv() => {
                 match ordered_entity_input(update) {
                     OrderedEntityInput::Event(PlayerEvent::ChunksReady{recipient,cutoff,reconcile}) if recipient==entity_id => flush_chunk_transport(&server,entity_id,(cutoff,reconcile.as_deref()),&mut tracker,&codec,&mut writer,&mut loaded).await?,
                     OrderedEntityInput::Event(PlayerEvent::ObserverReconcile{recipient,reconcile}) if recipient==entity_id => send_packets(&codec,&mut writer,tracker.apply_reconcile(&reconcile,&loaded)?).await?,
                     OrderedEntityInput::Event(PlayerEvent::ObserverReconcile{..})=>{},
+                    OrderedEntityInput::Event(PlayerEvent::Change(change)) => match change {
+                        WorldUpdate::Block(change) if loaded.contains(&(change.x.div_euclid(16), change.z.div_euclid(16))) => {
+                            send(&codec, &mut writer, 0x09, encoded(|w| { w.i64(pack_position(change.x, change.y, change.z)).varint(change.state as i32); })).await?;
+                        },
+                        WorldUpdate::BlockResync{player,blocks} if player==entity_id => {
+                            for change in blocks {
+                                send(&codec,&mut writer,0x09,encoded(|w| {
+                                    w.i64(pack_position(change.x,change.y,change.z)).varint(change.state as i32);
+                                })).await?;
+                            }
+                        },
+                        WorldUpdate::Light{chunk,payload} if loaded.contains(&chunk) => send(&codec,&mut writer,0x2a,payload).await?,
+                        WorldUpdate::Acknowledge{player,sequence} if player==entity_id => send(&codec,&mut writer,0x05,encoded(|w|{w.varint(sequence);})).await?,
+                        _ => {},
+                    },
                     OrderedEntityInput::Event(PlayerEvent::ChunksReady{..})=>{},
                     OrderedEntityInput::Event(PlayerEvent::World {revision,packets})=>send_packets(&codec,&mut writer,tracker.world_event(revision,&packets)).await?,
                     OrderedEntityInput::Event(PlayerEvent::Scoreboard {revision,recipients,packets})=> {

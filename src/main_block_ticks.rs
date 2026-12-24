@@ -18,6 +18,17 @@ pub(super) struct MainBlockRuntime {
     falling_owner:Option<main_falling_block_damage::NativeFallingDamageTypes>,
     concrete_powder_owner:Option<main_falling_block_powder::NativeConcretePowderOwner>,
 }
+/// The block ticks an edit of the level tick may schedule. That edit is
+/// prepared while the queue itself is in use, and its drain fills the queue.
+pub(super) struct EditBlockTicks(main_falling_block_powder::NativeConcretePowderOwner);
+impl EditBlockTicks {
+    pub(super) fn installed(runtime:&MainBlockRuntime)->Result<Self>{runtime.falling_damage_types()?;Ok(Self(runtime.concrete_powder_owner()?.clone()))}
+}
+impl mc121_rust::entity_persistence::NativeBlockTickOwner for EditBlockTicks {
+    fn owns_native_block_tick(&self,tick:&PlannedBlockTick)->Result<bool>{
+        Ok(mc121_rust::redstone::owns_scheduled_callback(tick.state,tick.delay)?||MainBlockRuntime::owns_falling_tick_with(Some(&self.0),tick.state,tick.delay)?)
+    }
+}
 impl MainBlockRuntime {
     pub fn new(native_source:bool)->Self{Self{queue:BlockTickScheduler::new(),loaded:BTreeSet::new(),saved:BTreeMap::new(),stopped:None,native_source,was_used:false,falling_owner:None,concrete_powder_owner:None}}
     pub(super) fn install_falling_owner(&mut self, owner:main_falling_block_damage::NativeFallingDamageTypes)->Result<()>{self.require_healthy()?;ensure!(self.falling_owner.is_none(),"falling callback owner was already installed");self.falling_owner=Some(owner);Ok(())}
@@ -35,10 +46,13 @@ impl MainBlockRuntime {
     }
     pub(super) fn owns_anvil_tick(&self,state:u32,delay:i32)->Result<bool>{Ok(self.falling_owner.is_some()&&mc121_rust::placement::anvil_falling_delay(state)?==Some(delay))}
     pub(super) fn owns_falling_tick(&self,state:u32,delay:i32)->Result<bool>{
+        Ok(self.falling_owner.is_some()&&Self::owns_falling_tick_with(self.concrete_powder_owner.as_ref(),state,delay)?)
+    }
+    fn owns_falling_tick_with(owner:Option<&main_falling_block_powder::NativeConcretePowderOwner>,state:u32,delay:i32)->Result<bool>{
         use mc121_rust::falling_block::block::{self,NativeFallingClass};
-        if self.falling_owner.is_none()||block::source_delay(state)?!=Some(delay){return Ok(false)}
+        if block::source_delay(state)?!=Some(delay){return Ok(false)}
         if block::source_class(state)?==Some(NativeFallingClass::ConcretePowder){
-            let Some(owner)=self.concrete_powder_owner.as_ref() else{return Ok(false)};
+            let Some(owner)=owner else{return Ok(false)};
             let Some(binding)=owner.binding_for_state(state)? else{return Ok(false)};
             let hardened=block::concrete_powder_hardened_state(state)?
                 .context("classified powder lacks its captured concrete association")?;
@@ -68,7 +82,10 @@ impl LivePlayers {
     }
 }
 #[derive(Default)]pub(super) struct MainBlockTickReport{pub fire:mc121_rust::fire_simulation::FireTickReport,pub executed:usize}
-impl MainBlockRuntime{fn pending_chunks(&self)->Vec<(i32,i32)>{self.loaded.iter().copied().filter(|c|self.queue.chunk(*c).is_some_and(|q|!q.is_empty())).chain(self.saved.keys().copied()).collect()}}
+impl MainBlockRuntime{fn pending_chunks(&self)->Vec<(i32,i32)>{self.loaded.iter().copied().filter(|c|self.queue.chunk(*c).is_some_and(|q|!q.is_empty())).chain(self.saved.iter().filter(|(_,ticks)|!ticks.is_empty()).map(|(c,_)|*c)).collect()}
+ // A chunk at the edge of the ticking range keeps its ticks until its halo is loaded.
+ pub(super) fn halo_ready(chunks:&MainChunkRuntime,c:(i32,i32))->bool{chunks.manager.certify_full_region((c.0.saturating_sub(2),c.1.saturating_sub(2)),(c.0.saturating_add(2),c.1.saturating_add(2))).is_ok()}
+}
 impl Server{
  pub(super) async fn tick_block_world(&self)->Result<MainBlockTickReport>{
   let now=self.clock.read().map_err(|_|anyhow!("clock poisoned"))?.game_time;
@@ -77,7 +94,7 @@ impl Server{
   if players.block_runtime.was_used(){if let Some(source)=players.entity_source.as_mut(){source.observe_block_scheduler_use();}}
   if players.block_runtime.pending_count()==0{return Ok(MainBlockTickReport::default())}
   players.block_runtime.require_healthy()?;{let LivePlayers{block_runtime,chunk_runtime,..}=&mut*players;block_runtime.sync_saved(chunk_runtime,now)?;}
-  let mut tickable=BTreeSet::new();for c in players.block_runtime.pending_chunks(){if main_fluid_simulation::current_block_ready(&players.chunk_runtime,c)?{let LivePlayers{block_runtime,chunk_runtime,..}=&mut*players;block_runtime.prepare_halo(&world,chunk_runtime,c,now)?;tickable.insert(c);}}
+  let mut tickable=BTreeSet::new();for c in players.block_runtime.pending_chunks(){if main_fluid_simulation::current_block_ready(&players.chunk_runtime,c)?&&MainBlockRuntime::halo_ready(&players.chunk_runtime,c){let LivePlayers{block_runtime,chunk_runtime,..}=&mut*players;block_runtime.prepare_halo(&world,chunk_runtime,c,now)?;tickable.insert(c);}}
   let mut queue=std::mem::replace(&mut players.block_runtime.queue,BlockTickScheduler::new());let mut report=MainBlockTickReport::default();
   let result=block_ticks::tick(&mut queue,now,65_536,|c|tickable.contains(&c),|queue,tick|{
    let p=(tick.pos.x,tick.pos.y,tick.pos.z);let state=world.block(p.0,p.1,p.2)?;if block_ticks::key(state)?!=tick.kind{return Ok(())}

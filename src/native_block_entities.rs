@@ -593,17 +593,8 @@ impl NativeBlockEntities {
             "active container removal requires actual retained menu owners"
         );
         match entry.image.kind {
-            ContainerKind::Chest => {
-                ensure!(
-                    inventory::block_state_property(state, "type").as_deref() == Some("single"),
-                    "paired chest removal requires actual combined-container owner"
-                );
-                ensure!(
-                    inventory::block_state_property(state, "waterlogged").as_deref()
-                        == Some("false"),
-                    "waterlogged chest removal requires actual fluid callback composition"
-                );
-            }
+            // The other half of a pair is its own block entity and keeps its slots.
+            ContainerKind::Chest => {}
             ContainerKind::Barrel => ensure!(
                 inventory::block_state_property(state, "open").as_deref() == Some("false"),
                 "open barrel removal requires actual opener callback composition"
@@ -622,8 +613,7 @@ impl NativeBlockEntities {
     }
     /// Capture the actual 27-slot owner before different-block replacement.
     /// Same-block state changes preserve that object and do not drop contents.
-    /// This bounded path rejects viewers, paired/waterlogged chests and open
-    /// barrels before any caller consumes shared RNG or allocates item IDs.
+    /// This bounded path rejects viewers and open barrels before any caller consumes shared RNG or allocates item IDs.
     pub fn prepare_container_removal(
         &self,
         p: BlockPosition,

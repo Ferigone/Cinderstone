@@ -32,8 +32,13 @@ fn dispatch_neighbors(host:&mut impl NeighborDispatch,p:P,source:u32,except:Opti
   if task.next>=6{continue}let direction=redstone::NEIGHBOR_ORDER[task.next];task.next+=1;
   let target=redstone::step(task.p,direction);let source=task.source;let skip=task.except==Some(direction);
   host.neighbor_work().pending.push(task);
-  if !skip {let state=host.block(target)?;if host.fluid_callbacks_done()&&redstone::block(state)?.neighbor=="dko"{continue}
-   ensure!(redstone::neighbor_changed(host,target,source)?,"unported neighborChanged at {target:?}");}
+  if !skip {let state=host.block(target)?;let block=redstone::block(state)?;
+   if block.neighbor=="dko"{
+    // LiquidBlock.neighborChanged. Lava next to unchanged blocks has nothing to do.
+    if !host.fluid_callbacks_done()&&block.name=="minecraft:water"{host.schedule_water(target)?;}
+   }else if !redstone::neighbor_changed(host,target,source)?{
+    super::main_world_interactions::report_once("neighbor_changed_unavailable",&block.name);
+   }}
  }Ok(())})();let work=host.neighbor_work();work.working=false;work.count=0;result
 }
 impl NeighborDispatch for Host<'_> {
@@ -76,9 +81,9 @@ impl LivePlayers{
       let handle=self.item_runtime.entity_handle(body.entity_id).context("actual current redstone body handle absent")?;
       ensure!(self.item_runtime.entity_kind(handle)==Some(mc121_rust::runtime_entity_index::EntityKind::Player),
           "actual current redstone body is not the expected Player");Ok((handle,body))}).transpose()?;
-  let Self{block_runtime,redstone_runtime,fluid_runtime,chunk_runtime,item_runtime,gameplay,world_interactions,entity_source,world_revision,random_block_ticks,registry,player_motion_runtime,..}=self;
+  let Self{block_runtime,redstone_runtime,fluid_runtime,chunk_runtime,item_runtime,gameplay,world_interactions,entity_source,world_revision,random_block_ticks,registry,player_motion_runtime,fluid_drops,..}=self;
   block_runtime.mark_used();if let Some(source)=entity_source.as_mut(){source.observe_block_scheduler_use();}let exclude=if let Action::Use(_,_,id)=action{id}else{None};
-  let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks),loot:None};
+  let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks),detached:Some(fluid_drops),loot:None};
   let actors=NativePlateQuery {registry,motion:player_motion_runtime,external:&external,trigger};
   let mut host=Host{world,fluid,queue:&mut block_runtime.queue,order:&mut fluid_runtime.sub_tick_order,sounds:item_runtime,now,actors,work:NeighborWork::new(redstone_runtime.limit),exclude,fluid_done:matches!(action,Action::Neighbors(..))};
   let result=match action{Action::Changed(p,a,b)=>redstone::on_changed_after_fluid(&mut host,p,a,b).map(|_|true),Action::Neighbors(p,s)=>host.notify(p,s,None).map(|_|true),Action::Tick(p)=>redstone::scheduled_tick(&mut redstone_runtime.engine,&mut host,p,now).map(|_|true),Action::Use(p,may_build,_)=>redstone::use_block(&mut host,p,may_build),Action::Inside(p)=>redstone::entity_inside(&mut host,p),Action::Placed(p,s)=>redstone::placed_by(&mut host,p,s).map(|_|true)};
@@ -109,7 +114,7 @@ pub(super) struct NativePressurePlateServices<'a> {
  pub(super) random_ticks:&'a mut main_random_block_ticks::MainRandomBlockTicks,
  pub(super) world_revision:&'a mut u64,
  pub(super) context:&'a WorldContext,
- pub(super) changes:&'a broadcast::Sender<WorldUpdate>,
+ pub(super) changes:&'a WorldChanges,
  pub(super) events:&'a broadcast::Sender<PlayerEvent>,
  pub(super) external_trigger_bodies:&'a [NativeTriggerBody],
  pub(super) query_region:main_chunk_runtime::CurrentChunkQueryRegion,

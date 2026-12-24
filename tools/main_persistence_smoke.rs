@@ -77,7 +77,6 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
     let entity_store = EntityDataStore::new(directory.join("entities.json"));
     let source = entity_store.fresh_source(&options.world, &world).unwrap();
     let (events, _) = broadcast::channel(512);
-    let (changes, _) = broadcast::channel(8);
     let (tick_events, _) = watch::channel(0);
     let mut players = LivePlayers::new(
         LegacyRandomSource::new(12345),
@@ -110,7 +109,7 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         entities: AtomicI32::new(100),
         connection_sequence: AtomicU64::new(1),
         configuration_requests: broadcast::channel(64).0,
-        changes,
+        changes: WorldChanges(events.clone()),
         authenticator: None,
         session_verifier: None,
         players: StdRwLock::new(players),

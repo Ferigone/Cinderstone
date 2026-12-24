@@ -238,7 +238,7 @@ impl FluidSimulationHost for MainFireHost<'_> {
             "native fire write requires the actual block-entity removal/creation lifecycle at {p:?}");
         let mut changes = self
             .fluid
-            .set_block_with_primary_callback(w, p, s, f, true)?;
+            .set_block_or_skip(w, p, s, f, main_fluid_simulation::PrimaryCallbacks::FireCore)?;
         // FireBlock's age update uses flag4, without UPDATE_CLIENTS (bit2).
         // Keep actual source/counter/light observations from the shared commit,
         // but suppress only that primary block packet. Secondary shape writes
@@ -372,6 +372,7 @@ impl LivePlayers {
             world_revision,
             rain_context,
             random_block_ticks,
+            fluid_drops,
             ..
         } = self;
         fire_runtime.require_healthy()?;
@@ -398,6 +399,7 @@ impl LivePlayers {
             active_items,
             border,
             random_ticks: Some(random_block_ticks),
+            detached: Some(fluid_drops),
             loot: None,
         };
         let mut host = MainFireHost {

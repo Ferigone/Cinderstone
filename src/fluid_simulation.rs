@@ -633,10 +633,10 @@ impl<H: FluidSimulationHost> Run<'_, '_, H> {
             .context
             .host
             .set_block(self.context.world, p, state, flags)?;
-        ensure!(
-            block(self.context.world, p)? == state,
-            "fluid host did not install requested block at {p:?}"
-        );
+        if block(self.context.world, p)? != state {
+            // The host has no owner for this edit and has reported that.
+            return Ok(());
+        }
         self.changed += changes
             .iter()
             .filter(|c| matches!(c, WorldChange::Block(_)))

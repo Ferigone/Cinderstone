@@ -63,7 +63,7 @@ impl LivePlayers {
         game_time: i64,
         border: CollisionBorder,
         events: &broadcast::Sender<PlayerEvent>,
-        changes: Option<&broadcast::Sender<WorldUpdate>>,
+        changes: Option<&WorldChanges>,
         mut menu_tick: impl FnMut(&mut LivePlayers, &mut WorldBackend, i32) -> Result<()>,
         mut falling_tick: impl FnMut(
             &mut LivePlayers, &mut WorldBackend,

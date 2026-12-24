@@ -49,11 +49,13 @@ export async function scratchServer({binary, port, operator, properties}) {
   const item = i => i?.itemCount ? {name: md.items[i.itemId].name, count: i.itemCount, damage: i.components?.find(c => c.type === 'damage')?.data ?? 0} : null;
   async function join(username) {
     const client = mc.createClient({host: '127.0.0.1', port, username, auth: 'offline', version: '1.21', hideErrors: true});
-    const p = {client, inv: {}, blocks: new Map(), entities: new Map(), digs: [], cracks: [], events: [], stats: {}, enchantments: [], acked: 0, seq: 0, xp: 0, ended: null};
+    const p = {client, inv: {}, blocks: new Map(), entities: new Map(), digs: [], cracks: [], events: [], windows: [], stats: {}, enchantments: [], acked: 0, seq: 0, xp: 0, ended: null};
     const key = l => `${l.x},${l.y},${l.z}`;
     client.on('packet', (d, m) => {
       if (m.name === 'registry_data' && d.id === 'minecraft:enchantment') p.enchantments = d.entries.map(e => e.key.replace('minecraft:', ''));
-      else if (m.name === 'login') p.id = d.entityId;
+      else if (m.name === 'login') { p.id = d.entityId; p.gamemode = d.worldState?.gamemode ?? d.gameMode; if (typeof p.gamemode === 'string') p.gamemode = ['survival', 'creative', 'adventure', 'spectator'].indexOf(p.gamemode); }
+      else if (m.name === 'open_window') p.windows.push({id: d.windowId});
+      else if (m.name === 'window_items' && d.windowId !== 0) { const w = p.windows.find(w => w.id === d.windowId); if (w) w.items = d.items.map(item); }
       else if (m.name === 'set_slot' && d.windowId === 0) p.inv[d.slot] = item(d.item);
       else if (m.name === 'window_items' && d.windowId === 0) d.items.forEach((x, i) => p.inv[i] = item(x));
       else if (m.name === 'block_change') p.blocks.set(key(d.location), d.type);
@@ -86,13 +88,18 @@ export async function scratchServer({binary, port, operator, properties}) {
     await p.wait(() => p.pos && p.loaded, 'join ' + username);
     p.block = at => p.blocks.get(key(at));
     p.acknowledged = () => p.wait(() => p.acked >= p.seq, 'acknowledgement ' + p.seq);
-    p.give = (slot, name, count = 1, enchantments = {}) => {
+    p.give = (slot, name, count = 1, enchantments = {}, extra = []) => {
       const components = Object.entries(enchantments).length ? [{type: 'enchantments', data: {enchantments: Object.entries(enchantments).map(([n, level]) => ({id: p.enchantments.indexOf(n), level})), showTooltip: true}}] : [];
+      components.push(...extra);
       client.write('set_creative_slot', {slot, item: name ? {itemCount: count, itemId: md.itemsByName[name].id, addedComponentCount: components.length, removedComponentCount: 0, components, removeComponents: []} : {itemCount: 0}});
     };
     p.select = async slot => { client.write('held_item_slot', {slotId: slot}); await pause(120); };
-    p.place = async (name, on, direction = 1) => {
-      p.give(44, name, 64); await p.select(8);
+    p.place = async (name, on, direction = 1, components = []) => {
+      p.give(44, name, md.itemsByName[name].stackSize, {}, components); await p.select(8);
+      await p.useOn(on, direction);
+    };
+    p.use = pitch => client.write('use_item', {hand: 0, sequence: ++p.seq, rotation: {x: 0, y: pitch}});
+    p.useOn = async (on, direction) => {
       client.write('block_place', {hand: 0, location: on, direction, cursorX: .5, cursorY: .5, cursorZ: .5, insideBlock: false, sequence: ++p.seq});
       await p.acknowledged();
     };
