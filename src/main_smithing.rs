@@ -68,7 +68,7 @@ pub(super) fn require_smithing_actor(players: &LivePlayers, id: i32) -> Result<(
     ensure!(lifecycle.dimension == "minecraft:overworld", "smithing level/dimension profile unavailable");
     main_smithing_dispatch::require_smithing_reach_profile(players, id)?;
     if player.gamemode != 3 {
-        main_player_motion_hooks::require_creative(player, lifecycle)?;
+        main_player_motion_hooks::require_native_profile(player, lifecycle)?;
         let physical = players.player_motion_runtime.physical(id)
             .context("smithing native player body missing")?;
         ensure!(!physical.removed && physical.vehicle.is_none(), "smithing native body profile changed");

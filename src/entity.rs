@@ -277,6 +277,7 @@ impl PlayerState {
 pub enum EntityEvent {
     Spawn(Box<PlayerState>),
     ChatSession { entity_id: i32, uuid: [u8; 16], session: Option<ChatSession> },
+    GameMode { entity_id: i32, uuid: [u8; 16], gamemode: i32 },
     Move {
         entity_id: i32,
         previous: Position,
@@ -313,6 +314,7 @@ impl EntityEvent {
             Self::Spawn(player) => player.entity_id,
             Self::Move { entity_id, .. }
             | Self::ChatSession { entity_id, .. }
+            | Self::GameMode { entity_id, .. }
             | Self::Animation { entity_id, .. }
             | Self::Metadata { entity_id, .. }
             | Self::EntityData { entity_id, .. }
@@ -325,13 +327,14 @@ impl EntityEvent {
     /// player. Send self tab-list updates separately with player_info_update.
     pub fn packets_for(&self, observer_entity_id: i32) -> Result<Vec<Packet>> {
         if self.entity_id() == observer_entity_id
-            && !matches!(self, Self::Metadata { .. } | Self::EntityData { .. } | Self::ChatSession { .. })
+            && !matches!(self, Self::Metadata { .. } | Self::EntityData { .. } | Self::ChatSession { .. } | Self::GameMode { .. })
         {
             return Ok(Vec::new());
         }
         match self {
             Self::Spawn(player) => spawn_packets(player),
             Self::ChatSession { uuid, session, .. } => Ok(vec![chat_session_packet(*uuid, session.as_ref())?]),
+            Self::GameMode { uuid, gamemode, .. } => Ok(vec![game_mode_packet(*uuid, *gamemode)]),
             Self::Move {
                 entity_id,
                 previous,
@@ -394,6 +397,20 @@ impl EntityRegistry {
         if player.chat_session == session { return Ok(None); }
         player.chat_session = session.clone();
         Ok(Some(EntityEvent::ChatSession { entity_id: id, uuid: player.profile.uuid, session }))
+    }
+    /// `ServerPlayerGameMode.gameModeForPlayer`; the caller owns the abilities.
+    /// `None` when the player already has the mode.
+    pub fn set_gamemode(&mut self, id: i32, gamemode: i32) -> Result<Option<EntityEvent>> {
+        ensure!((0..=3).contains(&gamemode), "invalid player game mode");
+        let player = self
+            .players
+            .get_mut(&id)
+            .ok_or_else(|| anyhow::anyhow!("unknown player game-mode owner"))?;
+        if player.gamemode == gamemode {
+            return Ok(None);
+        }
+        player.gamemode = gamemode;
+        Ok(Some(EntityEvent::GameMode { entity_id: id, uuid: player.profile.uuid, gamemode }))
     }
     pub fn register(&mut self, mut player: PlayerState) -> Result<EntityEvent> {
         apply_metadata(&mut player.entity_data, player.metadata)?;
@@ -572,6 +589,13 @@ fn packet(id: i32, writer: Writer) -> Packet {
 
 /// All six protocol-767 PlayerInfoUpdate actions, with each action's payload
 /// emitted only when its bit is present. Unrecognized future action bits fail.
+/// Player info update with the single action `UPDATE_GAME_MODE`.
+pub fn game_mode_packet(uuid: [u8; 16], gamemode: i32) -> Packet {
+    let mut out = Writer::new();
+    out.u8(0x04).varint(1).uuid(uuid).varint(gamemode);
+    packet(0x3e, out)
+}
+
 pub fn chat_session_packet(uuid: [u8; 16], session: Option<&ChatSession>) -> Result<Packet> {
     let mut out = Writer::new();
     out.u8(0x02).varint(1).uuid(uuid).bool(session.is_some());

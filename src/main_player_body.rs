@@ -73,6 +73,7 @@ pub(super) struct BodyHooks<'a> {
     step: &'a mut motion_host::effects::PlayerStepState,
     starting_to_fall: &'a mut Option<Vec3>,
     body: Option<&'a mut PlayerBodyState>,
+    entity_counter: Option<&'a AtomicI32>,
     pub(super) chunk_source_requested: bool,
 }
 impl<'a> BodyHooks<'a> {
@@ -100,6 +101,7 @@ impl<'a> BodyHooks<'a> {
             step,
             starting_to_fall,
             body: None,
+            entity_counter: None,
             chunk_source_requested: false,
         }
     }
@@ -114,6 +116,7 @@ impl<'a> BodyHooks<'a> {
             chunk_runtime,
             item_runtime,
             player_random,
+            player_lifecycle,
             world_interactions,
             ..
         } = &mut *self.players;
@@ -122,6 +125,9 @@ impl<'a> BodyHooks<'a> {
             uuid: self.uuid,
             registry,
             gameplay,
+            lifecycle: player_lifecycle
+                .get_mut(&self.uuid)
+                .context("native body lifecycle missing")?,
             manager: &chunk_runtime.manager,
             region: self.region,
             fluid_shapes: &mut world_interactions.fluid_shapes,
@@ -165,7 +171,7 @@ impl<'a> BodyHooks<'a> {
                 main_player_food::MainFoodServices {
                     registry,
                     gameplay,
-                    events: self.events,
+                            events: self.events,
                 },
             ),
             _ => {
@@ -176,7 +182,7 @@ impl<'a> BodyHooks<'a> {
                     main_player_food::MainFoodServices {
                         registry,
                         gameplay,
-                        events: self.events,
+                                    events: self.events,
                     },
                 )?;
                 player_food_runtime.send_health_changes(
@@ -186,7 +192,7 @@ impl<'a> BodyHooks<'a> {
                     main_player_food::MainFoodServices {
                         registry,
                         gameplay,
-                        events: self.events,
+                                    events: self.events,
                     },
                 )?;
                 Ok(())
@@ -299,6 +305,20 @@ impl PlayerMoveHooks for BodyHooks<'_> {
     fn fire_extinguished(&mut self, s: &EntityPhysicalState) -> Result<()> {
         self.motion(|h| h.fire_extinguished(s))
     }
+    fn in_rain(&mut self, w: &mut WorldBackend, s: &EntityPhysicalState) -> Result<bool> {
+        use mc121_rust::rain_physics::RainExposure;
+        let (lighting, manager) = self.players.chunk_runtime.native_lighting_parts()?;
+        let owner = self
+            .players
+            .rain_context
+            .as_mut()
+            .context("player rain exposure owner missing")?;
+        mc121_rust::native_rain::NativeFlatPlainsRainFrame::new(owner, lighting, manager)
+            .is_in_rain(w, s)
+    }
+    fn swim_emission(&mut self, s: &EntityPhysicalState) -> Result<()> {
+        self.motion(|h| h.swim_emission(s))
+    }
     fn position_changed(&mut self, s: &EntityPhysicalState) -> Result<()> {
         self.motion(|h| h.position_changed(s))
     }
@@ -345,6 +365,12 @@ impl PlayerMotionHooks for BodyHooks<'_> {
     }
     fn award_stat(&mut self, id: i32, k: StatKey, n: i32) -> Result<()> {
         self.motion(|h| h.award_stat(id, k, n))
+    }
+    fn food_exhaustion(&mut self, s: &EntityPhysicalState, amount: f32) -> Result<()> {
+        self.motion(|h| h.food_exhaustion(s, amount))
+    }
+    fn fall_on(&mut self, s: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
+        self.motion(|h| h.fall_on(s, fall_distance))
     }
     fn hit_ground(&mut self, s: &EntityPhysicalState, b: u32) -> Result<()> {
         self.motion(|h| h.hit_ground(s, b))
@@ -480,6 +506,38 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
             },
         )
     }
+    fn body_hurt(
+        &mut self,
+        _: &EntityPhysicalState,
+        source: &'static str,
+        amount: f32,
+    ) -> Result<bool> {
+        let life = self
+            .players
+            .player_lifecycle
+            .get(&self.uuid)
+            .context("body abilities absent")?;
+        // Only the void bypasses Player.isInvulnerableTo here.
+        if life.abilities.invulnerable && source != "out_of_world" {
+            return Ok(false);
+        }
+        Ok(super::main_player_damage::hurt(self.id, source, amount))
+    }
+    fn body_oxygen_bonus(&self) -> Result<f64> {
+        let head = self
+            .players
+            .containers
+            .get(&self.id)
+            .context("body inventory absent")?
+            .read(|menu| -> Result<i32> {
+                let equipment = PlayerEquipment::from_inventory(&menu.inventory)?;
+                Ok(mc121_rust::loot::enchant::item_enchantment_level(
+                    equipment.get(mc121_rust::equipment::EquipmentSlot::Head),
+                    "minecraft:respiration",
+                )?)
+            })??;
+        Ok(f64::from(head))
+    }
     fn body_flying_speed(&self, sprinting: bool, flying: bool) -> Result<f32> {
         let life = self
             .players
@@ -509,6 +567,12 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                 &m.physical,
                 self.region.context("body use requires loaded region")?,
                 self.events,
+                main_item_use::UseDropOwners {
+                    world: w,
+                    entity_counter: self.entity_counter.context("body use requires the entity ID owner")?,
+                    game_time: self.frame.game_time,
+                    border: self.border,
+                },
             ),
             PlayerBodyPhase::PeacefulFood | PlayerBodyPhase::FoodAndHealth => self.food(p, m),
             PlayerBodyPhase::InventoryTick => self
@@ -717,6 +781,7 @@ impl LivePlayers {
         game_time: i64,
         border: CollisionBorder,
         events: &broadcast::Sender<PlayerEvent>,
+        entity_counter: &AtomicI32,
     ) -> Result<()> {
         let mut entry = self
             .player_motion_runtime
@@ -802,7 +867,7 @@ impl LivePlayers {
                     runs_normally: true,
                     disable_elytra_movement_check: false,
                     singleplayer_owner: false,
-                    flight_allowed: false,
+                    flight_allowed: self.game_modes.allow_flight,
                 },
                 rain_known_absent: !self.world_context.weather().is_raining(),
                 dead_or_dying: false,
@@ -819,6 +884,7 @@ impl LivePlayers {
                 step: &mut entry.step,
                 starting_to_fall: &mut entry.starting_to_fall,
                 body: Some(&mut entry.body),
+                entity_counter: Some(entity_counter),
                 chunk_source_requested: false,
             };
             let tick = entry

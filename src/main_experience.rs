@@ -158,11 +158,6 @@ pub(super) struct PreparedFurnaceExperience {
     deliveries: Vec<(Vec<i32>, Vec<Packet>)>,
 }
 impl PreparedFurnaceExperience {
-    /// Combined container-removal preflight includes these IDs after the staged
-    /// ItemEntity IDs, before committing either native owner.
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.new_ids.iter().copied()
-    }
     pub(super) fn commit(self, players: &mut LivePlayers, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
         self.commit_parts(&mut players.experience_runtime, &mut players.item_runtime,
             players.math_random.as_ref().context("actual Math.random owner missing")?, events)
@@ -200,7 +195,6 @@ pub(super) fn prepare_furnace_experience(
 ) -> Result<PreparedFurnaceExperience> {
     require_native_experience_world(world, players)?;
     let player = players.registry.get(id).context("XP actor missing")?;
-    require_no_mending(players.containers.get(&id).context("XP actor inventory missing")?)?;
     let at = Vec3::new(player.position.x, player.position.y, player.position.z);
     ensure!(players.native_body_ready.contains(&id), "XP actor body is not FULL-ready");
     let index = players.item_runtime.prepare_experience_index()?;
@@ -209,34 +203,6 @@ pub(super) fn prepare_furnace_experience(
         .with_random(|r| Ok(r.clone()))?;
     prepare_furnace_experience_at(players, at, rewards,
         || Ok(entities.fetch_add(1, Ordering::Relaxed)), index, level_random, math_random)
-}
-
-/// AbstractFurnaceBlock.onRemove invokes getRecipesToAwardAndPopExperience at
-/// Vec3.atCenterOf(blockPos), after Containers.dropContents. Unlike result-slot
-/// reward collection, it has no actor, recipe unlock or Mending precondition.
-/// The caller retains recipesUsed until the actual block entity is removed.
-///
-/// `index_after_drops` is a transaction-local copy of the actual shared index
-/// with every staged ItemEntity registered in source order. Both RNG inputs are
-/// their post-drop states; commit_parts checks against those states only after
-/// the caller commits the staged drops. `next_entity_id` is the same staged
-/// counter used for those Items; the caller reserves the complete range only
-/// after all fallible preflight. This token does not clear recipesUsed.
-pub(super) fn prepare_furnace_block_experience_after_drops(
-    world: &mut WorldBackend, players: &mut LivePlayers, position: (i32, i32, i32),
-    rewards: &[mc121_rust::furnace::FurnaceRecipeReward], next_entity_id: &mut i32,
-    index_after_drops: RuntimeEntityIndex,
-    level_after_drops: &LegacyRandomSource, math_after_drops: &LegacyRandomSource,
-) -> Result<PreparedFurnaceExperience> {
-    require_native_experience_world(world, players)?;
-    let at = Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5,
-        f64::from(position.2) + 0.5);
-    prepare_furnace_experience_at(players, at, rewards, || {
-        let id = *next_entity_id;
-        ensure!(id > 0 && id < i32::MAX, "entity ID exhausted");
-        *next_entity_id = id + 1;
-        Ok(id)
-    }, index_after_drops, level_after_drops.clone(), math_after_drops.clone())
 }
 
 fn prepare_furnace_experience_at(
@@ -318,9 +284,6 @@ pub(super) struct PreparedNativeExperience {
     deliveries: Vec<(Vec<i32>, Vec<Packet>)>,
 }
 impl PreparedNativeExperience {
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.new_ids.iter().copied()
-    }
     pub(super) fn registration_states(&self) -> impl Iterator<Item = &ExperienceOrbState> + '_ {
         self.new_ids.iter().map(|id| &self.staged.orbs.get(id)
             .expect("prepared native XP state retained").state)
@@ -405,9 +368,6 @@ impl NativeMenuExperienceStage {
         Ok(Self { staged: players.experience_runtime.clone(), awards: Vec::new() })
     }
     pub(super) fn award_count(&self) -> usize { self.awards.len() }
-    pub(super) fn registration_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        self.awards.iter().flat_map(|award| award.registration_ids())
-    }
     pub(super) fn awards(&self) -> &[PreparedNativeExperience] { &self.awards }
     /// Use the actual locked players for visibility, observers and sent chunks.
     /// On failure discard this stage together with the passed staging owners;
@@ -443,59 +403,7 @@ impl NativeMenuExperienceStage {
     pub(super) fn into_awards(self) -> Vec<PreparedNativeExperience> { self.awards }
 }
 
-/// Single award after genuine preceding drops and the grindstone's already
-/// sampled integer amount. Only predecessor Items belong in index_after_drops;
-/// a later result THROW must not be moved ahead of its onTake XP award.
-pub(super) fn prepare_grindstone_experience_after_drops(
-    world: &mut WorldBackend, players: &mut LivePlayers, position: (i32, i32, i32),
-    amount: i32, next_entity_id: &mut i32, mut index_after_drops: RuntimeEntityIndex,
-    level_after_drops: &LegacyRandomSource,
-) -> Result<PreparedNativeExperience> {
-    require_native_experience_world(world, players)?;
-    let mut stage = NativeMenuExperienceStage::new(players)?;
-    let mut level_random = level_after_drops.clone();
-    stage.award(players, amount,
-        Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5, f64::from(position.2) + 0.5),
-        next_entity_id, &mut index_after_drops, &mut level_random)?;
-    Ok(stage.into_awards().pop().expect("one actual integer award was prepared"))
-}
-
-/// Mending requires the actual equipped-item/enchantment effect owner. The
-/// bounded host rejects that path before consuming a reward or pickup delay.
-fn require_no_mending(container: &SharedContainer) -> Result<()> {
-    let id = mending_id()?;
-    container.read(|menu| -> Result<()> {
-        let equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&menu.inventory)?;
-        for slot in EquipmentSlot::ALL {
-            let stack = equipment.get(slot);
-            if stack.is_empty() || stack.component_value(3)?.and_then(|v|v.as_i64()).unwrap_or(0) <= 0 { continue; }
-            if let Some(enchantments) = stack.component_value(9)? {
-                ensure!(!enchantments["enchantments"].as_array().context("invalid item enchantments")?.iter()
-                    .any(|e|e["id"].as_i64()==Some(i64::from(id))&&e["level"].as_i64().unwrap_or(0)>0),
-                    "XP repair requires the actual Mending effect owner");
-            }
-        }
-        Ok(())
-    })?
-}
-fn mending_id() -> Result<i32> {
-    static ID: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    if let Some(id) = ID.get() { return Ok(*id); }
-    let capture: serde_json::Value = serde_json::from_str(include_str!("../fixtures/configuration.json"))?;
-    for packet in capture["packets"].as_array().context("configuration packets missing")? {
-        if packet["name"] != "registry_data" { continue; }
-        let bytes = STANDARD.decode(packet["payload"].as_str().context("registry payload missing")?)?;
-        let mut r = Reader::new(&bytes);
-        if r.string(32767)? != "minecraft:enchantment" { continue; }
-        for index in 0..r.varint()? {
-            let name = r.string(32767)?;
-            if r.bool()? { let (_,n)=Tag::decode_anonymous_prefix(r.remaining())?;r.bytes(n)?; }
-            if name == "minecraft:mending" { let _=ID.set(index);return Ok(index); }
-        }
-    }
-    bail!("pinned Mending definition missing")
-}
-
+/// The callbacks of a moving orb. Mending belongs to its pickup, not to this.
 struct OrbServices<'a> {
     items: &'a mut RuntimeEntities,
     hooks: MainPressurePlateEntities<'a>,
@@ -674,24 +582,25 @@ impl MainExperienceRuntime {
         &mut self, handle:EntityHandle, id:i32, physical:&EntityPhysicalState,
         items:&mut RuntimeEntities, registry:&mut EntityRegistry,
         lifecycles:&mut BTreeMap<[u8;16],PlayerLifecycle>, containers:&BTreeMap<i32,SharedContainer>,
-        events:&broadcast::Sender<PlayerEvent>,
+        random:&mut LegacyRandomSource,events:&broadcast::Sender<PlayerEvent>,
     )->Result<()> {
         if self.pickup_delay.get(&id).copied().unwrap_or(0)!=0 { return Ok(()); }
         let Some(orb)=self.orbs.get(&handle.id).filter(|o|o.handle==Some(handle)&&!o.state.removed) else { return Ok(()); };
         if !physical.bounds.inflate(Vec3::new(1.,0.5,1.)).intersects(&orb.state.bounds) { return Ok(()); }
         let player=registry.get(id).context("XP player missing")?;
         if player.gamemode==3 || !matches!(player.entity_data.get(9),Some(MetadataValue::Float(h))if *h>0.) {return Ok(());}
-        require_no_mending(containers.get(&id).context("XP player container missing")?)?;
         let uuid=player.profile.uuid;
         let score=match player.entity_data.get(16){Some(MetadataValue::Int(v))=>*v,_=>bail!("XP score owner missing")};
         let amount=orb.state.value;
         let audience=orb.seen.iter().copied().collect::<Vec<_>>();
         let lifecycle=lifecycles.get_mut(&uuid).context("XP lifecycle missing")?;
+        let rest=containers.get(&id).context("XP player container missing")?
+            .transact(|menu|Ok((menu.repair_with_experience(amount,random)?,vec![])))?;
         let mut xp=lifecycle.experience.clone();let mut levels=Vec::new();let mut previous=xp.level;
-        experience::give_experience_points(&mut xp,amount,|level|{if level>previous||(previous==i32::MAX&&level==0){levels.push(level);}previous=level;Ok(())})?;
+        if rest>0 {experience::give_experience_points(&mut xp,rest,|level|{if level>previous||(previous==i32::MAX&&level==0){levels.push(level);}previous=level;Ok(())})?;}
         self.pickup_delay.insert(id,2);
         emit(events,audience,vec![experience::take_packet(handle.id,id)]);
-        registry.set_entity_data(id,16,MetadataValue::Int(score.wrapping_add(amount)),false)?;
+        registry.set_entity_data(id,16,MetadataValue::Int(score.wrapping_add(rest.max(0))),false)?;
         lifecycle.experience=xp;
         self.level_up_sounds(id,&levels,physical,items,registry,events)?;
         // The embedding Player.doTick sends SetExperience from finish_player_tick.
@@ -720,7 +629,8 @@ impl LivePlayers {
         events:&broadcast::Sender<PlayerEvent>)->Result<()> {
         self.gameplay.require_supported_floor()?;
         self.experience_runtime.pickup_one(handle,id,physical,&mut self.item_runtime,&mut self.registry,
-            &mut self.player_lifecycle,&self.containers,events)
+            &mut self.player_lifecycle,&self.containers,
+            self.player_random.get_mut(&id).context("XP player random missing")?,events)
     }
     pub(super) fn pickup_native_experience_for_player(&mut self,id:i32,physical:&EntityPhysicalState,
         events:&broadcast::Sender<PlayerEvent>)->Result<()> {

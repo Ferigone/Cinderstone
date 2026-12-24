@@ -236,6 +236,11 @@ struct ToggleFacts {
     open_sound_id: i32,
     close_sound_id: i32,
 }
+/// The open or close sound of a door, trapdoor or fence gate.
+pub(crate) fn toggle_sound(state: u32, open: bool) -> Result<i32> {
+    let facts = toggle_facts(state)?;
+    Ok(if open { facts.open_sound_id } else { facts.close_sound_id })
+}
 fn toggle_facts(state: u32) -> Result<&'static ToggleFacts> {
     static DATA: OnceLock<Vec<ToggleFacts>> = OnceLock::new();
     let name = &facts(state)?.name;
@@ -270,8 +275,7 @@ pub fn game_event_radius(name: &str) -> Result<i32> {
 
 /// Certify the original neighbourChanged callbacks that perform no mutation.
 /// Base BlockBehaviour callbacks are established from the actual declaring
-/// method. Door/trapdoor/gate callbacks additionally read the live signal fact;
-/// they are quiescent only while their stored powered bit already matches it.
+/// method. Callbacks that the redstone executor owns count as settled here.
 /// False preserves work for a further callback executor; it never swallows it.
 pub fn neighbour_notice_is_quiescent(
     position: BlockPosition,
@@ -280,23 +284,13 @@ pub fn neighbour_notice_is_quiescent(
 ) -> Result<bool> {
     neighbour_notice_quiescent(position, source_state, world, false)
 }
-/// FluidBlockChanged has already dispatched LiquidBlock's fluid callbacks.
-/// Only that one actual declaring class is excluded here; no other neighbour
-/// callback is assumed to have run by the fluid scheduler.
-pub fn neighbour_notice_nonfluid_is_quiescent(
-    position: BlockPosition,
-    source_state: u32,
-    world: &mut impl PlacementWorld,
-) -> Result<bool> {
-    neighbour_notice_quiescent(position, source_state, world, true)
-}
 fn neighbour_notice_quiescent(
     position: BlockPosition,
     source_state: u32,
     world: &mut impl PlacementWorld,
     fluid_callbacks_done: bool,
 ) -> Result<bool> {
-    let source = facts(source_state)?;
+    facts(source_state)?;
     for direction in [
         Direction::West,
         Direction::East,
@@ -316,23 +310,6 @@ fn neighbour_notice_quiescent(
             "dtb" => {}
             _ if crate::redstone::owns_neighbor_callback(state)? => {}
             "dko" if fluid_callbacks_done => {}
-            "die" if source.min == block.min => {}
-            "die" | "dom" | "dix" => {
-                let mut signal = world.has_neighbor_signal(at)?;
-                if class == "die" && !signal {
-                    signal = world.has_neighbor_signal(step(
-                        at,
-                        if property(state, "half")? == "lower" {
-                            Direction::Up
-                        } else {
-                            Direction::Down
-                        },
-                    ))?;
-                }
-                if property(state, "powered")? != signal.to_string() {
-                    return Ok(false);
-                }
-            }
             _ => return Ok(false),
         }
     }
@@ -423,7 +400,7 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
                 source_state: old,
             });
         }
-        self.shape_updates(p, state, flags, depth)
+        self.shape_updates(p, state, flags & !33, depth)
     }
     fn shape_updates(&mut self, p: BlockPosition, state: u32, flags: u8, depth: u16) -> Result<()> {
         // Flag16 suppresses shape updates; client-only flag2 still runs them.
@@ -554,6 +531,26 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
             }
             bail!("animated neighbour shape required for fence/pane");
         }
+        if class == "dhb" {
+            // ChestBlock.updateShape and getConnectedDirection.
+            let connected = |state| -> Result<Direction> {
+                let front = facing(state)?;
+                Ok(if property(state, "type")? == "left" { front.clockwise() } else { front.counter_clockwise() })
+            };
+            if facts(next)?.min == b.min && direction.axis() != Axis::Y {
+                let other = property(next, "type")?;
+                if property(state, "type")? == "single"
+                    && other != "single"
+                    && facing(state)? == facing(next)?
+                    && connected(next)? == direction.opposite()
+                {
+                    return set(state, "type", if other == "left" { "right" } else { "left" });
+                }
+            } else if connected(state)? == direction {
+                return set(state, "type", "single");
+            }
+            return Ok(state);
+        }
         if class == "dnt" {
             return if direction.axis() != Axis::Y {
                 set(
@@ -582,11 +579,15 @@ impl<'a, W: InteractionWorld> Planner<'a, W> {
             return Ok(state);
         }
         let support_changed = match b.survival_class.as_str() {
-            "dfo" | "dgn" | "dfm" | "dfn" | "dia" | "dfd" | "dgo" | "dnu" | "dgk" | "dgh"
+            "dfo" | "dfm" | "dfn" | "dia" | "dfd" | "dgo" | "dnu" | "dgk" | "dgh"
             | "dmw" => direction == Direction::Down,
             "dpb" | "dme" | "dfj" | "dke" | "dex" | "doq" => direction == facing(state)?.opposite(),
             "djp" | "dgx" | "dnp" => direction == Direction::Up,
-            "dis" => true,
+            "dis" | "dgp" => true,
+            "dfi" => direction == Direction::Down,
+            "dow" | "doz" => direction == facing(state)?.opposite(),
+            "dhf" => direction == facing(state)?,
+            "dkf" => direction == if property(state, "hanging")? == "true" { Direction::Up } else { Direction::Down },
             _ => false,
         };
         if support_changed && !survives(state, p, self)? {
@@ -710,6 +711,23 @@ pub fn plan_edit(
     Ok(p.plan)
 }
 
+/// The writes of one broken block, planned as one transaction: each edit sees the
+/// earlier ones with all their consequences. For every edit the result tells
+/// whether it changed the block and how many events the plan had after it.
+pub fn plan_edits(
+    edits: &[(BlockPosition, u32, u8)],
+    world: &mut impl InteractionWorld,
+) -> Result<(InteractionPlan, Vec<(bool, usize)>)> {
+    let mut p = Planner::new(world);
+    let mut ends = Vec::with_capacity(edits.len());
+    for &(position, state, flags) in edits {
+        let before = p.plan.events.len();
+        p.write(position, state, flags, 512)?;
+        ends.push((p.plan.events.len() != before, p.plan.events.len()));
+    }
+    Ok((p.plan, ends))
+}
+
 /// Ordinary hand toggles. Iron BlockSetTypes return Pass; gates turn toward
 /// the player only when opening from their opposite facing.
 pub fn plan_use(
@@ -819,9 +837,9 @@ impl<F: FnMut(u32, BlockPosition) -> Result<bool>> PlacementWorld
         Ok(self.maximum_y)
     }
     fn inside_world_border(&mut self, p: BlockPosition) -> Result<bool> {
-        Ok(f64::from(p.0) + 1. > self.border.min_x
+        Ok(f64::from(p.0) >= self.border.min_x
             && f64::from(p.0) < self.border.max_x
-            && f64::from(p.2) + 1. > self.border.min_z
+            && f64::from(p.2) >= self.border.min_z
             && f64::from(p.2) < self.border.max_z)
     }
     fn has_neighbor_signal(&mut self, p: BlockPosition) -> Result<bool> {

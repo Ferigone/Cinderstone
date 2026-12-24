@@ -29,6 +29,16 @@ pub trait PlayerBodyWorldHooks: PlayerMotionHooks {
     fn body_base_effect(&mut self, state: &EntityPhysicalState, effect: BaseEffect) -> Result<()>;
     fn body_movement_speed(&self) -> Result<f32>;
     fn body_flying_speed(&self, sprinting: bool, flying: bool) -> Result<f32>;
+    /// `Player.hurt(source, amount)`, named by the damage type path. The host
+    /// also decides immunity, so the caller never filters by game mode.
+    fn body_hurt(
+        &mut self,
+        state: &EntityPhysicalState,
+        source: &'static str,
+        amount: f32,
+    ) -> Result<bool>;
+    /// `Attributes.OXYGEN_BONUS` of the worn equipment.
+    fn body_oxygen_bonus(&self) -> Result<f64>;
 }
 impl<H: PlayerBodyWorldHooks> PlayerMoveWorld<'_, H> {
     pub fn body_collision_free(&mut self, s: &EntityPhysicalState, b: Aabb) -> Result<bool> {
@@ -47,6 +57,16 @@ impl<H: PlayerBodyWorldHooks> PlayerMoveWorld<'_, H> {
             }
         }
         Ok(true)
+    }
+    /// The block that `LivingEntity.baseTick` reads at the eye position.
+    pub fn body_bubble_column_at_eyes(&mut self, s: &EntityPhysicalState) -> Result<bool> {
+        let eyes = s.position.y + f64::from(s.eye_height);
+        let block = self.world.block(
+            java_floor(s.position.x),
+            java_floor(eyes),
+            java_floor(s.position.z),
+        )?;
+        Ok(crate::entity_move::block_facts(block)?.bubble_column())
     }
     pub fn body_on_climbable(&mut self, s: &EntityPhysicalState) -> Result<bool> {
         let b = self
@@ -78,10 +98,12 @@ impl<H: PlayerBodyWorldHooks> EntityBaseWorld for PlayerMoveWorld<'_, H> {
         self.host.body_ultrawarm()
     }
     fn set_remaining_fire_ticks(&mut self, s: &mut EntityPhysicalState, t: i32) {
-        s.remaining_fire_ticks = t.min(1);
+        // Player.setRemainingFireTicks.
+        s.remaining_fire_ticks = if self.facts.invulnerable { t.min(1) } else { t };
     }
-    fn on_below_world(&mut self, _: &mut EntityPhysicalState) -> Result<()> {
-        bail!("LivingEntity out-of-world damage bypasses creative invulnerability and needs the real hurt/death owner")
+    fn on_below_world(&mut self, s: &mut EntityPhysicalState) -> Result<()> {
+        self.host.body_hurt(s, "out_of_world", 4.0)?;
+        Ok(())
     }
     fn vehicle_removed(&mut self, v: i32) -> Result<bool> {
         bail!("player vehicle {v} lifecycle unavailable")

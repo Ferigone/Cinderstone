@@ -322,7 +322,7 @@ impl Server {
             return Ok(false);
         };
         ensure!((0..=1).contains(&hand), "invalid furnace interaction hand");
-        if !can_reach_block(player.position, player.metadata, target) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
             return Ok(true);
         }
         let shared = players

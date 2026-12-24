@@ -146,7 +146,7 @@ impl Server {
         }
         ensure!((0..=1).contains(&hand), "invalid stonecutter interaction hand");
         require_stonecutter_reach_profile(&players, id)?;
-        if !can_reach_block(player.position, player.metadata, target) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
             return Ok(true);
         }
         let shared = players.containers.get(&id)

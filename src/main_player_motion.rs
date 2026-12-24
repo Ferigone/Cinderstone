@@ -1,4 +1,5 @@
-//! Owned creative-player packet movement, collision, jumping and teleport state.
+//! Owned player packet movement, collision, jumping and teleport state for the
+//! survival, creative and adventure modes.
 //!
 //! Entity storage callbacks and final chunk/observer publication are distinct.
 //! The listener tick requires the embedding runtime's actual player body tick;
@@ -57,7 +58,11 @@ impl PlayerMotionAttributes {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CreativeMotionControls {
+pub struct PlayerMotionControls {
+    pub game_mode: GameMode,
+    /// `Abilities.mayfly` and `Abilities.invulnerable`.
+    pub may_fly: bool,
+    pub invulnerable: bool,
     pub flying: bool,
     pub sprinting: bool,
     pub shift: bool,
@@ -98,6 +103,12 @@ pub trait PlayerMotionHooks: PlayerMoveHooks {
     fn acknowledge_block_changes(&mut self, sequence: i32) -> Result<()>;
     fn move_chunk_source(&mut self, state: &EntityPhysicalState) -> Result<()>;
     fn award_stat(&mut self, player_id: i32, key: StatKey, amount: i32) -> Result<()>;
+    /// `Player.causeFoodExhaustion`: the host owns the saved hunger and ignores
+    /// the call for an invulnerable player.
+    fn food_exhaustion(&mut self, state: &EntityPhysicalState, amount: f32) -> Result<()>;
+    /// `Block.fallOn` of a block without an override, which calls
+    /// `Player.causeFallDamage(fall_distance, 1, fall)`.
+    fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32) -> Result<()>;
     fn hit_ground(&mut self, state: &EntityPhysicalState, affected_block: u32) -> Result<()>;
     /// ServerPlayer.onChangedBlock delegates to the actual location-based
     /// enchantment effects for a nonspectator player, before landing particles.
@@ -148,7 +159,7 @@ pub struct PlayerImpulseContext {
 pub struct PlayerMotion {
     pub physical: EntityPhysicalState,
     pub listener: MovementState,
-    pub controls: CreativeMotionControls,
+    pub controls: PlayerMotionControls,
     pub attributes: PlayerMotionAttributes,
     pub known_movement: Vec3,
     /// Entity.xo/yo/zo; distinct from EntityPhysicalState.old_position (xOld).
@@ -158,7 +169,8 @@ pub struct PlayerMotion {
     pub last_climbable_position: Option<entity_move::BlockPos>,
 }
 impl PlayerMotion {
-    /// Fresh creative player's real initial values. Velocity must be supplied
+    /// A fresh player's real initial values. The caller supplies the mode and
+    /// abilities through `set_controls` before the first use. Velocity must be supplied
     /// from construction or restored authoritative state, not reset per packet.
     pub fn new(
         entity_id: i32,
@@ -182,7 +194,7 @@ impl PlayerMotion {
             listener: MovementState::new(physical.position_vec()),
             previous_position: physical.position_vec(),
             physical,
-            controls: CreativeMotionControls::default(),
+            controls: PlayerMotionControls::default(),
             attributes: PlayerMotionAttributes::fresh_player(),
             known_movement: Vec3::ZERO,
             impulse: PlayerImpulseContext::default(),
@@ -216,7 +228,7 @@ impl PlayerMotion {
         self.physical.velocity = v;
         Ok(())
     }
-    pub fn set_controls(&mut self, controls: CreativeMotionControls) {
+    pub fn set_controls(&mut self, controls: PlayerMotionControls) {
         self.controls = controls;
         self.physical.set_shared_flag(1, controls.shift);
         self.physical.set_shared_flag(3, controls.sprinting);
@@ -240,9 +252,9 @@ impl PlayerMotion {
             sleeping: self.controls.sleeping,
             changing_dimension: self.controls.changing_dimension,
             fall_flying: self.controls.fall_flying,
-            game_mode: GameMode::Creative,
+            game_mode: self.controls.game_mode,
             no_physics: self.physical.no_physics,
-            may_fly: true,
+            may_fly: self.controls.may_fly,
             levitating: self.controls.levitating,
             auto_spin_attack: self.controls.auto_spin_attack,
             spectator: false,
@@ -265,6 +277,7 @@ impl PlayerMotion {
     fn move_facts(&self, frame: PlayerMotionFrame) -> PlayerMoveFacts {
         PlayerMoveFacts {
             game_time: frame.game_time,
+            invulnerable: self.controls.invulnerable,
             flying: self.controls.flying,
             fall_flying: self.controls.fall_flying,
             shift: self.controls.shift,
@@ -350,8 +363,9 @@ impl PlayerMotion {
             }
             self.physical.has_impulse = true;
         }
-        Self::stat(provider.host, self.physical.entity_id, "minecraft:jump", 1)
-        // Creative abilities.invulnerable makes causeFoodExhaustion return.
+        Self::stat(provider.host, self.physical.entity_id, "minecraft:jump", 1)?;
+        let exhaustion = if self.controls.sprinting { 0.2 } else { 0.05 };
+        provider.host.food_exhaustion(&self.physical, exhaustion)
     }
     fn fall_check<H: PlayerMotionHooks>(
         &mut self,
@@ -458,6 +472,7 @@ impl PlayerMotion {
                         },
                     )?;
                 }
+                provider.host.fall_on(&self.physical, fall)?;
                 let affected = if let Some(support) = self.physical.supporting_block {
                     provider.block_state(support)?
                 } else {
@@ -512,11 +527,8 @@ impl PlayerMotion {
         if let Some((key, amount)) = water_stat {
             if amount > 0 {
                 Self::stat(host, self.physical.entity_id, key, amount)?;
+                host.food_exhaustion(&self.physical, 0.01 * amount as f32 * 0.01)?;
             }
-            // The currently certified creative player is invulnerable, so
-            // Player.causeFoodExhaustion returns without changing food state.
-            // Survival's real exhaustion/damage owner remains a prerequisite
-            // before broadening that admission profile.
             return Ok(());
         }
         let distance = ((delta.x * delta.x + delta.z * delta.z).sqrt() as f32) * 100f32;
@@ -535,6 +547,10 @@ impl PlayerMotion {
                     },
                     amount,
                 )?;
+                // Crouching and walking pass zero.
+                if self.controls.sprinting {
+                    host.food_exhaustion(&self.physical, 0.1 * amount as f32 * 0.01)?;
+                }
             }
         } else if amount > 25 {
             Self::stat(

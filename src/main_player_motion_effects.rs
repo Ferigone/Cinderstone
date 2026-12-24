@@ -108,7 +108,8 @@ pub(super) struct PlayerStepEffects<'a, Seed, Emit> {
     pub emit: Emit,
 }
 
-/// Original dry Player.playStepSound followed by Entity's amethyst overlay.
+/// Original Player.playStepSound followed by Entity's amethyst overlay. In water
+/// the caller has already played the swim sound and only the muffled step follows.
 /// Entity RNG and persistent crystal fields are supplied by the player owner;
 /// the seed callback consumes the actual shared level sound stream per sound.
 pub(super) fn walking_step_sound(
@@ -123,13 +124,10 @@ pub(super) fn walking_step_sound(
         impl FnMut(PlayerMotionBroadcast) -> Result<()>,
     >,
 ) -> Result<()> {
-    ensure!(
-        !state.was_touching_water,
-        "player water step sound needs the actual swim sound context"
-    );
     // Validate the supplied state before tag lookup can treat unknown IDs as
     // missing membership. Query the upper block even if its sound is unused.
     let original = step_sound(block)?;
+    let wet = state.was_touching_water;
     let above = world.block(position.0, position.1.wrapping_add(1), position.2)?;
     let upper = step_sound(above)?;
     let inside = placement::in_block_tag(above, "minecraft:inside_step_sound_blocks");
@@ -139,15 +137,17 @@ pub(super) fn walking_step_sound(
     } else {
         original
     };
-    sound(
-        state,
-        primary.id,
-        primary.volume * 0.15_f32,
-        primary.pitch,
-        &mut effects.next_sound_seed,
-        &mut effects.emit,
-    )?;
-    if combination {
+    if !wet {
+        sound(
+            state,
+            primary.id,
+            primary.volume * 0.15_f32,
+            primary.pitch,
+            &mut effects.next_sound_seed,
+            &mut effects.emit,
+        )?;
+    }
+    if wet || combination {
         sound(
             state,
             original.id,
@@ -221,7 +221,7 @@ pub(super) fn fall_particles(
 }
 
 /// Actual built-in ATTRIBUTE registry order from the same original bootstrap.
-pub(super) const ATTRIBUTE_KEYS: [&str; 31] = [
+pub(crate) const ATTRIBUTE_KEYS: [&str; 31] = [
     "minecraft:generic.armor",
     "minecraft:generic.armor_toughness",
     "minecraft:generic.attack_damage",

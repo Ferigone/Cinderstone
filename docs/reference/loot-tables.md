@@ -9,9 +9,10 @@ mappings SHA-1 `31c77994d96f05ba25a870ada70f47f315330437`) come from
 [`fixtures/source-lock.json`](../../fixtures/source-lock.json). Java artifacts,
 remapped jars and decompiled or disassembled text stay outside Git.
 
-Scope of this document: `src/loot/**`, delivery `commands_data.5` (**partial**).
-It claims **no** checklist point and **no** Main integration; see
-[loot-integration.md](loot-integration.md) for what Main would have to provide.
+Scope of this document: `src/loot/**`, delivery `commands_data.5`. Main uses it for
+block drops and container loot; see [block-breaking.md](block-breaking.md) for that
+side and its limits, and [loot-integration.md](loot-integration.md) for the hooks
+that have no owner yet.
 
 ## What is implemented
 
@@ -21,7 +22,7 @@ It claims **no** checklist point and **no** Main integration; see
 | `LootPoolEntries` (8 entry types) | `loot::entry::{Entry, Singleton, SingletonKind}` | `item`, `tag` (both modes), `loot_table` (key and inline), `dynamic`, `empty`, `alternatives`, `sequence`, `group` |
 | `NumberProviders`, `IntRange`, `LevelBasedValue` | `loot::number` | `constant`, `uniform`, `binomial`, `enchantment_level`, `score` (host), `storage` (explicit unsupported) |
 | `LootItemConditions` (all 19) | `loot::condition::Condition` | `entity_scores`, `reference` and `time_check`/`weather_check` use the level/resolver traits |
-| `LootItemFunctions` (22 of 40) | `loot::function::FunctionKind` | see the table below |
+| `LootItemFunctions` (every registered type) | `loot::function::FunctionKind` | see the table below |
 | `LootContext`, `LootParams`, `LootContextParamSets` (23 sets) | `loot::context` | builder validation (`allowed`/`required`) is `LootParams::validate` |
 | `RandomSequences`, `RandomSequence` | `loot::sequences` | persistent Xoroshiro streams, dirty marking (draws only), NBT save/load checked against the original's file loading by [saved-data.md](saved-data.md) (numeric `salt`, id canonicalization, `LONG_STREAM` sources) |
 | `EnchantmentHelper` (levels, `updateEnchantments`, `selectEnchantment`, `enchantItem`) | `loot::enchant` | enchantment definitions come from `fixtures/loot-registry-facts-1.21.json` |

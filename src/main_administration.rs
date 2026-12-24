@@ -221,6 +221,12 @@ impl Administration {
             .insert(profile.name.to_ascii_lowercase(), profile);
     }
 
+    /// `DedicatedServer.isUnderSpawnProtection` up to its distance test: the
+    /// protection starts with the first operator and never binds operators.
+    pub fn spawn_protection_applies(&self, uuid: [u8; 16]) -> bool {
+        !self.lists.operators.is_empty() && !self.lists.operators.contains_key(&uuid)
+    }
+
     pub fn permission_level(&self, uuid: [u8; 16]) -> i32 {
         self.lists
             .operators

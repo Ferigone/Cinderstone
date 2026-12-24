@@ -12,6 +12,7 @@ pub mod command_protocol;
 pub mod commands;
 pub mod login_limits;
 pub mod block_ticks;
+pub mod blocks;
 pub mod border;
 pub mod chunk_lifecycle;
 pub mod chunk_loading_tickets;

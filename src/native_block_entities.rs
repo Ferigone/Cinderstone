@@ -1,6 +1,6 @@
 //! Actual owned chest/barrel and furnace-family block entities. Palette reads alone never create
-//! inventories. Nonempty destruction requires actual drop owners; unresolved
-//! loot tables and unsupported removal contexts remain errors.
+//! inventories. Nonempty destruction requires actual drop owners; unsupported
+//! removal contexts remain errors.
 use crate::{
     geometry::Direction,
     inventory::{self, ItemStack},
@@ -17,6 +17,9 @@ pub use furnace_entities::{
     furnace_kind, furnace_name, furnace_type_id, FurnaceImage, FurnaceOwnerKey,
     FurnaceRemovalSnapshot, FurnaceViewerRetention, NativeFurnace,
 };
+#[path = "native_container_loot.rs"]
+mod container_loot;
+pub use container_loot::{ContainerOpener, PlacedComponents};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContainerKind {
     Chest,
@@ -85,6 +88,14 @@ pub struct ContainerImage {
     pub custom_name: Option<Vec<u8>>,
     pub lock: String,
     pub retained_nbt: Option<Vec<u8>>,
+    /// Canonical key of a table that no access has unpacked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loot_table: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub loot_table_seed: i64,
+}
+fn is_zero(seed: &i64) -> bool {
+    *seed == 0
 }
 /// Identity of an actual live chest/barrel object. Private clones retain it;
 /// replacement/import allocates another key. Menus and removal receipts do not
@@ -254,13 +265,23 @@ impl NativeContainer {
                 items.push(tag);
             }
         }
-        values.push((
-            "Items".into(),
-            Tag::List {
-                element_type: if items.is_empty() { 0 } else { 10 },
-                values: items,
-            },
-        ));
+        if let Some(table) = &self.image.loot_table {
+            values.push(("LootTable".into(), Tag::String(table.as_str().into())));
+            if self.image.loot_table_seed != 0 {
+                values.push((
+                    "LootTableSeed".into(),
+                    Tag::Long(self.image.loot_table_seed),
+                ));
+            }
+        } else {
+            values.push((
+                "Items".into(),
+                Tag::List {
+                    element_type: if items.is_empty() { 0 } else { 10 },
+                    values: items,
+                },
+            ));
+        }
         if !self.image.lock.is_empty() {
             values.push(("Lock".into(), Tag::String(self.image.lock.clone().into())));
         }
@@ -572,17 +593,8 @@ impl NativeBlockEntities {
             "active container removal requires actual retained menu owners"
         );
         match entry.image.kind {
-            ContainerKind::Chest => {
-                ensure!(
-                    inventory::block_state_property(state, "type").as_deref() == Some("single"),
-                    "paired chest removal requires actual combined-container owner"
-                );
-                ensure!(
-                    inventory::block_state_property(state, "waterlogged").as_deref()
-                        == Some("false"),
-                    "waterlogged chest removal requires actual fluid callback composition"
-                );
-            }
+            // The other half of a pair is its own block entity and keeps its slots.
+            ContainerKind::Chest => {}
             ContainerKind::Barrel => ensure!(
                 inventory::block_state_property(state, "open").as_deref() == Some("false"),
                 "open barrel removal requires actual opener callback composition"
@@ -592,22 +604,16 @@ impl NativeBlockEntities {
             stack.encode_canonical()?;
         }
         if let Some(raw) = &entry.image.retained_nbt {
-            let Tag::Compound(values) = NbtRoot::decode(raw)?.tag else {
-                bail!("container retained tag is not compound")
-            };
             ensure!(
-                !values
-                    .iter()
-                    .any(|(name, _)| name.as_str() == Some("LootTable")),
-                "container removal requires actual unresolved loot-table owner"
+                matches!(NbtRoot::decode(raw)?.tag, Tag::Compound(_)),
+                "container retained tag is not compound"
             );
         }
         Ok(())
     }
     /// Capture the actual 27-slot owner before different-block replacement.
     /// Same-block state changes preserve that object and do not drop contents.
-    /// This bounded path rejects viewers, paired/waterlogged chests and open
-    /// barrels before any caller consumes shared RNG or allocates item IDs.
+    /// This bounded path rejects viewers and open barrels before any caller consumes shared RNG or allocates item IDs.
     pub fn prepare_container_removal(
         &self,
         p: BlockPosition,
@@ -673,18 +679,21 @@ impl NativeBlockEntities {
         );
         Ok(())
     }
-    /// Drain only a PRIVATE staged clone after preparing the real drop batch.
+    /// Drain only a PRIVATE staged clone after preparing the real drop batch,
+    /// including the unpacked contents of an unresolved loot table.
     /// Its caller must immediately perform the captured block replacement and
     /// publish only the final world in the shared item/random transaction.
     /// Ordinary transition guards still reject nonempty containers and viewers.
     pub fn drain_container_removal(&mut self, removal: &ContainerRemovalSnapshot) -> Result<()> {
         self.validate_container_removal(removal)?;
-        self.entries
+        let image = &mut self
+            .entries
             .get_mut(&removal.image.position)
             .expect("validated exact container owner")
-            .image
-            .slots
-            .fill(ItemStack::empty());
+            .image;
+        image.slots.fill(ItemStack::empty());
+        image.loot_table = None;
+        image.loot_table_seed = 0;
         Ok(())
     }
     pub fn images(&self) -> Vec<ContainerImage> {
@@ -743,7 +752,7 @@ impl NativeBlockEntities {
             if container_kind(new) != Some(kind) {
                 let e = self.entry(p)?;
                 ensure!(
-                    !e.has_items(),
+                    !e.has_items() && e.image.loot_table.is_none(),
                     "nonempty container destruction requires actual drops owner"
                 );
                 ensure!(
@@ -791,6 +800,8 @@ impl NativeBlockEntities {
                         custom_name: None,
                         lock: String::new(),
                         retained_nbt: None,
+                        loot_table: None,
+                        loot_table_seed: 0,
                     },
                 )?;
             }
@@ -815,7 +826,7 @@ impl NativeBlockEntities {
             next_container_owner_key: self.next_container_owner_key,
             ..Self::default()
         };
-        for image in saved.entries {
+        for mut image in saved.entries {
             ensure!(
                 !next.entries.contains_key(&image.position),
                 "duplicate container position"
@@ -832,6 +843,7 @@ impl NativeBlockEntities {
             if let Some(n) = &image.custom_name {
                 Tag::decode_anonymous(n)?;
             }
+            container_loot::adopt_loot_table(&mut image)?;
             let p = image.position;
             next.install_container(p, image)?;
         }
@@ -881,7 +893,7 @@ impl NativeBlockEntities {
                 .collect(),
         })
     }
-    pub fn load_nbt(&mut self, p: BlockPosition, state: u32, tag: Tag) -> Result<()> {
+    pub fn load_nbt(&mut self, p: BlockPosition, state: u32, mut tag: Tag) -> Result<()> {
         if furnace_kind(state).is_some() {
             let entry = NativeFurnace::from_nbt(p, state, tag)?;
             ensure!(
@@ -896,13 +908,10 @@ impl NativeBlockEntities {
             "container import overlaps a furnace owner"
         );
         let kind = container_kind(state).context("unsupported imported container")?;
+        let loot_table = container_loot::take_loot_table(&mut tag)?;
         let Tag::Compound(values) = &tag else {
             bail!("containerNBT must be compound")
         };
-        ensure!(
-            !values.iter().any(|(n, _)| n.as_str() == Some("LootTable")),
-            "unresolved container LootTable requires actual loot owner"
-        );
         let mut slots = vec![ItemStack::empty(); 27];
         let mut lock = String::new();
         let mut name = None;
@@ -960,6 +969,8 @@ impl NativeBlockEntities {
                 custom_name: name,
                 lock,
                 retained_nbt: Some(retained),
+                loot_table_seed: loot_table.as_ref().map_or(0, |(_, seed)| *seed),
+                loot_table: loot_table.map(|(table, _)| table),
             },
         )?;
         Ok(())

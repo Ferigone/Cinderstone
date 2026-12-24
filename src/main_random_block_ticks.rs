@@ -89,6 +89,19 @@ impl MainRandomBlockTicks {
         }
         Ok(())
     }
+    /// `LevelChunkSection.setBlockState` of a committed plan. A chunk without
+    /// counters yet is counted from the world when it first ticks.
+    pub(super) fn observe_loaded(&mut self, plan: &InteractionPlan) -> Result<()> {
+        for event in &plan.events {
+            if let InteractionEvent::Write { position, old_state, state, .. } = event {
+                let chunk = (position.0.div_euclid(16), position.2.div_euclid(16));
+                if self.sections.contains_chunk(chunk, position.1.div_euclid(16), 1) {
+                    self.sections.observe_block_write(*position, *old_state, *state)?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub(super) fn section(&self, chunk: (i32, i32), section_y: i32) -> Result<SectionTickCounters> {
         self.sections.section(chunk, section_y)
     }
@@ -113,6 +126,10 @@ pub(super) struct MainRandomTickReport {
     pub resident_chunks: usize,
     pub executed_chunks: usize,
     pub reports: Vec<((i32, i32), RandomTickReport)>,
+}
+/// Say once per run which random effect has no implementation.
+fn report_skipped(name: &str) {
+    main_world_interactions::report_once("random_tick_unavailable", name);
 }
 struct MainRandomHost<'a> {
     fire: MainFireHost<'a>,
@@ -144,7 +161,7 @@ impl GrassRandomTickHost for MainRandomHost<'_> {
         let changes = self
             .fire
             .fluid
-            .set_block_with_primary_callback(world, p, state, flags, false)?;
+            .set_block_or_skip(world, p, state, flags, main_fluid_simulation::PrimaryCallbacks::Full)?;
         self.fire.fluid.block_changes(&changes)
     }
 }
@@ -273,11 +290,37 @@ impl RandomBlockTickHost for MainRandomHost<'_> {
     fn thunder(
         &mut self,
         _world: &mut WorldBackend,
-        seed: (i32, i32, i32),
+        _seed: (i32, i32, i32),
         _random: &mut LegacyRandomSource,
         _rand_value: &mut i32,
     ) -> Result<()> {
-        bail!("random thunder seed {seed:?} requires original lightning-target/entity spawning callbacks")
+        // Lightning needs its target search and entity.
+        report_skipped("minecraft:lightning_bolt");
+        Ok(())
+    }
+    fn other_random_block_tick(
+        &mut self,
+        world: &mut WorldBackend,
+        tick: random_block_ticks::SampledBlockTick,
+        random: &mut LegacyRandomSource,
+        _rand_value: &mut i32,
+    ) -> Result<()> {
+        if tick.block_name != "minecraft:ice" {
+            // Growth, oxidation and the like. The block stays as it is; a
+            // missing effect must not end the level tick.
+            report_skipped(tick.block_name);
+            return Ok(());
+        }
+        // IceBlock.randomTick. Fully darkened, raw brightness is the block light.
+        let light = CropRandomTickHost::raw_brightness(self, world, tick.position, 15)?;
+        let blocked = i32::from(mc121_rust::lighting::state_properties(tick.state)?.opacity);
+        if light <= 11 - blocked {
+            return Ok(());
+        }
+        // The water schedules its own fluid tick when it is placed, so the
+        // original's extra neighborChanged on it has nothing left to do.
+        let water = placement::block_named("minecraft:water")?;
+        GrassRandomTickHost::set_block(self, world, tick.position, water, 3, random)
     }
     fn precipitation(
         &mut self,
@@ -333,12 +376,11 @@ impl RandomBlockTickHost for MainRandomHost<'_> {
             "non-rain native precipitation callback is unavailable"
         );
         let state = world.block(below.0, below.1, below.2)?;
-        ensure!(
-            random_block_ticks::precipitation_handler_class(state)? == "dfy",
-            "nonempty block handlePrecipitation callback requires its original executor"
-        );
-        // Original Block.handlePrecipitation's body is empty, established by
-        // the declaring method metadata. No unsupported callback is swallowed.
+        // Block.handlePrecipitation is empty; only cauldrons override it. Items
+        // cannot move through a filled one yet, so rain leaves them as they are.
+        if random_block_ticks::precipitation_handler_class(state)? != "dfy" {
+            report_skipped(placement::placement_block_name(state)?);
+        }
         Ok(())
     }
     fn random_fluid_tick(
@@ -465,6 +507,7 @@ impl LivePlayers {
             world_context,
             random_block_ticks,
             level_random_position_value,
+            fluid_drops,
             ..
         } = self;
         let random = item_runtime.world_random_mut();
@@ -485,6 +528,9 @@ impl LivePlayers {
                     active_items,
                     border,
                     random_ticks: Some(random_block_ticks),
+                    detached: Some(fluid_drops),
+                    loot: None,
+                    deferred: false,
                 },
                 rain: rain_context.as_mut(),
                 raining: world_context.weather().is_raining(),
@@ -566,12 +612,14 @@ impl Server {
         } else {
             clock.day_time
         };
-        players.random_block_frame(
+        let report = players.random_block_frame(
             &mut world,
             clock.game_time,
             sky_update_day_time,
             border,
             &self.entity_events,
-        )
+        )?;
+        self.finish_block_phase(&mut world, &mut players, clock.game_time, border)?;
+        Ok(report)
     }
 }

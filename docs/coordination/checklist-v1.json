@@ -13,8 +13,8 @@
     "Tests deferred per user; no test-count-derived percentages"
   ],
   "baseline_commit": "643106e8eb60d970a8df67eb9acf0ab5f107c788",
-  "code_ported_points": 58,
-  "main_integrated_points": 53,
+  "code_ported_points": 60,
+  "main_integrated_points": 55,
   "note": "Public planning snapshot; the original named delivery definitions are preserved verbatim. Only the integration coordinator updates completion after actual source and Main evidence. Counts do not measure functional Minecraft compatibility.",
   "rows": [
     {
@@ -393,9 +393,9 @@
       "area": "block_interactions",
       "delivery": "Pełny survival breaking, drops i narzędzia",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false,
-      "verification": "final validation deferred"
+      "code_ported": true,
+      "main_integrated": true,
+      "verification": "survival mining, loot, tool wear, exhaustion and container drops in Main; Java break vectors and three live flows with restart (#35)"
     },
     {
       "id": "block_interactions.5",
@@ -927,9 +927,9 @@
       "area": "commands_data",
       "delivery": "Loot tables, predicates i item modifiers",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false,
-      "verification": "final validation deferred"
+      "code_ported": true,
+      "main_integrated": true,
+      "verification": "loot tables checked draw for draw against the original classes; Main rolls block drops and container loot with persistent random sequences (#23, #35)"
     },
     {
       "id": "persistence_ops.1",

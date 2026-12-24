@@ -1,5 +1,5 @@
 //! `DimensionDataStorage` and `SavedData` (WP-G2 stage 2): the `data/<name>.dat` files of a
-//! level, as a library. Nothing here is called by Main.
+//! level, as a library. Main uses it for random sequences and the scoreboard.
 //!
 //! A saved-data file is a gzip-compressed NBT document `{data: {...}, DataVersion: int}`.
 //! [`DimensionDataStorage`] loads it lazily, caches the result (a missing or unreadable file is

@@ -155,7 +155,7 @@ impl Server {
             return Ok(false);
         }
         ensure!((0..=1).contains(&hand), "invalid interaction hand");
-        if !can_reach_block(player.position, player.metadata, target) || player.gamemode == 3 {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) || player.gamemode == 3 {
             return Ok(true);
         }
         let shared = players

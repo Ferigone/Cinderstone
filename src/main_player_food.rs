@@ -1,4 +1,4 @@
-//! Main's bounded native creative food callbacks and health delivery.
+//! Main's bounded native food callbacks and health delivery.
 //!
 //! These are explicit phase entry points, not a replacement Player.doTick. The
 //! caller supplies the actual tick/difficulty/rule/attribute facts and invokes
@@ -56,7 +56,7 @@ impl MainPlayerFoodRuntime {
             !self.players.contains_key(&player.entity_id),
             "food player already registered"
         );
-        supported_creative(player, lifecycle)?;
+        supported_profile(player, lifecycle)?;
         health(player)?;
         self.players.insert(
             player.entity_id,
@@ -129,7 +129,7 @@ impl MainPlayerFoodRuntime {
             runtime.uuid == player.profile.uuid,
             "food registry identity changed"
         );
-        supported_creative(player, lifecycle)?;
+        supported_profile(player, lifecycle)?;
         let mut food = owned_food(lifecycle, runtime.last_food_level);
         let frame = PlayerFoodFrame {
             difficulty: facts.difficulty,
@@ -182,10 +182,19 @@ fn owned_food(lifecycle: &PlayerLifecycle, last_food_level: i32) -> PlayerFoodSt
         },
     }
 }
-fn supported_creative(player: &PlayerState, lifecycle: &PlayerLifecycle) -> Result<()> {
+/// `Player.causeFoodExhaustion`: an invulnerable player is not exhausted.
+pub(super) fn cause_exhaustion(lifecycle: &mut PlayerLifecycle, amount: f32) {
+    // lastFoodLevel is not read or changed by addExhaustion.
+    let mut food = owned_food(lifecycle, 20);
+    food.food
+        .cause_exhaustion(amount, abilities(lifecycle), false);
+    lifecycle.food = food.saved();
+}
+fn supported_profile(player: &PlayerState, lifecycle: &PlayerLifecycle) -> Result<()> {
     ensure!(
-        player.gamemode == 1 && lifecycle.abilities.invulnerable,
-        "native food adapter requires the actual creative invulnerability branch"
+        matches!(player.gamemode, 0..=2)
+            && lifecycle.abilities.invulnerable == (player.gamemode == 1),
+        "native food adapter requires a survival, creative or adventure profile"
     );
     ensure!(
         lifecycle.dimension == "minecraft:overworld",
@@ -251,12 +260,9 @@ impl PlayerFoodHost for NativeFoodHost<'_> {
         }
         Ok(())
     }
-    fn hurt_starvation(&mut self, _: f32) -> Result<bool> {
-        if self.invulnerable {
-            // Starvation does not bypass creative Player invulnerability.
-            return Ok(false);
-        }
-        bail!("starvation requires the real Player damage/death/stat executor")
+    fn hurt_starvation(&mut self, amount: f32) -> Result<bool> {
+        // Starvation does not bypass creative Player invulnerability.
+        Ok(!self.invulnerable && super::main_player_damage::hurt(self.id, "starve", amount))
     }
     fn is_alive(&mut self) -> Result<bool> {
         // Registry membership establishes !removed for this live callback.
@@ -408,13 +414,8 @@ fn require_default_max_health(inventory: &mc121_rust::inventory::PlayerInventory
     use mc121_rust::equipment::{EquipmentSlot, PlayerEquipment};
     let equipment = PlayerEquipment::from_inventory(inventory)?;
     for slot in EquipmentSlot::ALL {
+        // No enchantment of the native registry changes MAX_HEALTH.
         let stack = equipment.get(slot);
-        if let Some(value) = stack.component_value(9)? {
-            ensure!(
-                value["enchantments"].as_array().is_some_and(Vec::is_empty),
-                "food attribute/enchantment effects need their actual evaluator"
-            );
-        }
         if let Some(value) = stack.component_value(12)? {
             for attribute in value["attributes"]
                 .as_array()

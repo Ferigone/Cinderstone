@@ -46,7 +46,11 @@ pub(super) fn require_anvil_actor(players: &LivePlayers, id: i32) -> Result<()> 
         .player_lifecycle
         .get(&player.profile.uuid)
         .context("anvil actual player lifecycle missing")?;
-    main_player_motion_hooks::require_creative(player, lifecycle)?;
+    main_player_motion_hooks::require_native_profile(player, lifecycle)?;
+    ensure!(
+        player.gamemode == 1,
+        "anvil level cost and wear have no owner for this game mode"
+    );
     let physical = players
         .player_motion_runtime
         .physical(id)
@@ -151,6 +155,13 @@ impl Server {
         ensure!((0..=1).contains(&hand), "invalid anvil interaction hand");
         // The admitted runtime currently owns the actual creative/body slice.
         // Broader player modes require their actual owners, never guessed flags.
+        if player.gamemode != 1 {
+            println!(
+                "{}",
+                json!({"event":"native_menu_unavailable","menu":"anvil","entity_id":id,"gamemode":player.gamemode})
+            );
+            return Ok(true);
+        }
         require_anvil_actor(&players, id)?;
         let access = anvil_access(&mut world, &player, target)?;
         if !access.player_can_interact_with_block(geometry::INTERACTION_VERIFICATION_BUFFER)? {

@@ -1,8 +1,8 @@
-//! Native unmounted creative Player.tick / LivingEntity.aiStep pipeline.
+//! Native unmounted Player.tick / LivingEntity.aiStep pipeline.
 //! World effects and phases are mandatory host callbacks. Active effects,
 //! vehicles, elytra, climbing and powder-snow behavior remain explicit errors.
 use crate::{
-    entity_base,
+    entity_base::{self, BaseDamage},
     entity_move::{self, EntityMoveContext, EntityMoveWorld, MovementEmission, MoverType},
     geometry::{self, Vec3},
     main_player_motion::{PlayerMotion, PlayerMotionFrame, PlayerMoveWorld},
@@ -300,6 +300,50 @@ pub fn travel<H: PlayerBodyHooks>(
     }
     Ok(())
 }
+/// The air supply part of `LivingEntity.baseTick`.
+fn breathe<H: PlayerBodyHooks>(m: &mut PlayerMotion, w: &mut PlayerMoveWorld<'_, H>) -> Result<()> {
+    let s = &mut m.physical;
+    if s.fluid_on_eyes & 1 != 0 && !w.body_bubble_column_at_eyes(s)? {
+        if m.controls.invulnerable {
+            return Ok(());
+        }
+        // decreaseAirSupply draws only with an oxygen bonus.
+        let bonus = w.host.body_oxygen_bonus()?;
+        let keeps = bonus > 0. && w.host.body_next_double()? >= 1. / (bonus + 1.);
+        if !keeps {
+            s.set_air_supply(s.air_supply - 1);
+        }
+        if s.air_supply == -20 {
+            s.set_air_supply(0);
+            // Eight bubble particles that a server level does not send.
+            for _ in 0..48 {
+                w.host.body_next_double()?;
+            }
+            w.host.body_hurt(s, "drown", 2.)?;
+        }
+    } else if s.air_supply < 300 {
+        s.set_air_supply((s.air_supply + 4).min(300));
+    }
+    Ok(())
+}
+/// `LivingEntity.baseTick` puts a fire out in water, rain or powder snow. Only
+/// a burning player asks for the weather: for others the outcome is the value
+/// that the next `Entity.move` writes anyway.
+fn extinguish<H: PlayerBodyHooks>(
+    m: &mut PlayerMotion,
+    w: &mut PlayerMoveWorld<'_, H>,
+) -> Result<()> {
+    let s = &mut m.physical;
+    if (s.is_on_fire() || s.was_on_fire)
+        && (s.is_in_powder_snow || w.water_rain_or_bubble(s)?)
+    {
+        if s.was_on_fire {
+            w.play_fire_extinguished_sound(s)?;
+        }
+        entity_base::EntityBaseWorld::set_remaining_fire_ticks(w, s, 0);
+    }
+    Ok(())
+}
 pub fn tick<H: PlayerBodyHooks>(
     body: &mut PlayerBodyState,
     m: &mut PlayerMotion,
@@ -319,12 +363,15 @@ pub fn tick<H: PlayerBodyHooks>(
     );
     let facts = m.body_move_facts(frame);
     let mut w = PlayerMoveWorld::new(world, &m.physical, entities, border, facts, host)?;
-    entity_base::base_tick(&mut m.physical, &mut w, |_, _, _, _| Ok(false))?;
-    // Fresh creative invulnerability is checked by Main before this entry.
-    if m.physical.fluid_on_eyes & 1 == 0 && m.physical.air_supply < 300 {
-        let air = (m.physical.air_supply + 4).min(300);
-        m.physical.set_air_supply(air);
-    }
+    entity_base::base_tick(&mut m.physical, &mut w, |s, w, source, amount| {
+        let source = match source {
+            BaseDamage::OnFire => "on_fire",
+            BaseDamage::Lava => "lava",
+        };
+        w.host.body_hurt(s, source, amount)
+    })?;
+    breathe(m, &mut w)?;
+    extinguish(m, &mut w)?;
     w.host.phase(PlayerBodyPhase::ItemUse, m, w.world, body)?;
     body.old_swim_amount = body.swim_amount;
     body.swim_amount = if m.physical.is_swimming() {

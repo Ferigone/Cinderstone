@@ -32,8 +32,13 @@ fn dispatch_neighbors(host:&mut impl NeighborDispatch,p:P,source:u32,except:Opti
   if task.next>=6{continue}let direction=redstone::NEIGHBOR_ORDER[task.next];task.next+=1;
   let target=redstone::step(task.p,direction);let source=task.source;let skip=task.except==Some(direction);
   host.neighbor_work().pending.push(task);
-  if !skip {let state=host.block(target)?;if host.fluid_callbacks_done()&&redstone::block(state)?.neighbor=="dko"{continue}
-   ensure!(redstone::neighbor_changed(host,target,source)?,"unported neighborChanged at {target:?}");}
+  if !skip {let state=host.block(target)?;let block=redstone::block(state)?;
+   if block.neighbor=="dko"{
+    // LiquidBlock.neighborChanged. Lava next to unchanged blocks has nothing to do.
+    if !host.fluid_callbacks_done()&&block.name=="minecraft:water"{host.schedule_water(target)?;}
+   }else if !redstone::neighbor_changed(host,target,source)?{
+    super::main_world_interactions::report_once("neighbor_changed_unavailable",&block.name);
+   }}
  }Ok(())})();let work=host.neighbor_work();work.working=false;work.count=0;result
 }
 impl NeighborDispatch for Host<'_> {
@@ -44,7 +49,7 @@ impl Host<'_> {fn notify(&mut self,p:P,source:u32,except:Option<Direction>)->Res
  dispatch_neighbors(self,p,source,except)
 }}
 impl RedstoneWorld for Host<'_>{
- fn set_block(&mut self,p:P,s:u32,flags:u32)->Result<()>{let old=self.world.block(p.0,p.1,p.2)?;let changes=self.fluid.set_block_with_primary_callback(self.world,p,s,flags,false)?;self.fluid.interactions.mark_redstone_primary(p,old,s);redstone::on_changed(self,p,old,s)?;mc121_rust::fluid_simulation::FluidSimulationHost::block_changes(&mut self.fluid,&changes)}
+ fn set_block(&mut self,p:P,s:u32,flags:u32)->Result<()>{let old=self.world.block(p.0,p.1,p.2)?;let changes=self.fluid.set_block_or_skip(self.world,p,s,flags,super::main_fluid_simulation::PrimaryCallbacks::Full)?;if self.world.block(p.0,p.1,p.2)?!=s{return Ok(())}self.fluid.interactions.mark_redstone_primary(p,old,s);redstone::on_changed(self,p,old,s)?;mc121_rust::fluid_simulation::FluidSimulationHost::block_changes(&mut self.fluid,&changes)}
  fn schedule(&mut self,p:P,s:u32,delay:i32,priority:TickPriority)->Result<()>{block_ticks::schedule(self.queue,p,s,self.now,delay,priority,self.order)?;Ok(())}
  fn has_scheduled(&self,p:P,s:u32)->Result<bool>{Ok(self.queue.has_scheduled_tick(block_ticks::pos(p),&block_ticks::key(s)?))}
  fn will_tick(&mut self,p:P,s:u32)->Result<bool>{Ok(self.queue.will_tick_this_tick(block_ticks::pos(p),&block_ticks::key(s)?))}
@@ -54,11 +59,13 @@ impl RedstoneWorld for Host<'_>{
  fn level_event(&mut self,p:P,event:i32,data:i32)->Result<()>{let packet=mc121_rust::item_effects::level_event_packet(event,p,data,false);let _=self.fluid.events.send(PlayerEvent::WorldAudience{recipients:Arc::new(self.fluid.players.iter().map(|v|v.entity_id).collect()),packets:Arc::new(vec![packet])});Ok(())}
  fn entities_on_plate(&mut self,p:P,mobs_only:bool)->Result<usize>{self.actors.count(self.sounds,p,mobs_only)}
  fn arrow_on_button(&mut self,_:P,_:u32)->Result<bool>{Ok(false)} // actual indexed native classes contain no Arrow.
+ fn random_float(&mut self)->Result<f32>{Ok(self.sounds.world_random_mut().next_f32())}
+ fn schedule_water(&mut self,p:P)->Result<()>{self.fluid.interactions.append(-1,[mc121_rust::world_interactions::InteractionEvent::ScheduleWaterTick{position:p}]);Ok(())}
 }
 #[derive(Clone,Copy)]enum Action{Changed(P,u32,u32),Neighbors(P,u32),Tick(P),Use(P,bool,Option<i32>),Inside(P),Placed(P,u32)}
 impl LivePlayers{
  fn redstone_frame(&mut self,world:&mut WorldBackend,now:i64,border:CollisionBorder,events:&broadcast::Sender<PlayerEvent>,action:Action,override_body:Option<&mc121_rust::entity_state::EntityPhysicalState>)->Result<bool>{
-  if let Action::Changed(_,old,new)=action{let a=redstone::block(old)?;let b=redstone::block(new)?;if (a.min==b.min||matches!(a.on_remove.as_str(),"dtb"|"dfy"))&&matches!(b.on_place.as_str(),"dtb"|"dfy"|"dko"){return Ok(true)}}
+  if let Action::Changed(_,old,new)=action{let a=redstone::block(old)?;let b=redstone::block(new)?;if (a.min==b.min||matches!(a.on_remove.as_str(),"dtb"|"dfy"))&&matches!(b.on_place.as_str(),"dtb"|"dfy"|"dko"|"diy"){return Ok(true)}}
   if let Action::Use(p,..)=action{if !matches!(redstone::block(world.block(p.0,p.1,p.2)?)?.class.as_str(),"dkl"|"dgi"|"dmg"){return Ok(false)}}
   if let Action::Inside(p)=action{if !matches!(redstone::block(world.block(p.0,p.1,p.2)?)?.class.as_str(),"dlw"|"dpp"|"dgi"){return Ok(false)}}
   self.redstone_runtime.require_healthy()?;self.gameplay.require_supported_floor()?;
@@ -74,12 +81,14 @@ impl LivePlayers{
       let handle=self.item_runtime.entity_handle(body.entity_id).context("actual current redstone body handle absent")?;
       ensure!(self.item_runtime.entity_kind(handle)==Some(mc121_rust::runtime_entity_index::EntityKind::Player),
           "actual current redstone body is not the expected Player");Ok((handle,body))}).transpose()?;
-  let Self{block_runtime,redstone_runtime,fluid_runtime,chunk_runtime,item_runtime,gameplay,world_interactions,entity_source,world_revision,random_block_ticks,registry,player_motion_runtime,..}=self;
+  let Self{block_runtime,redstone_runtime,fluid_runtime,chunk_runtime,item_runtime,gameplay,world_interactions,entity_source,world_revision,random_block_ticks,registry,player_motion_runtime,fluid_drops,..}=self;
   block_runtime.mark_used();if let Some(source)=entity_source.as_mut(){source.observe_block_scheduler_use();}let exclude=if let Action::Use(_,_,id)=action{id}else{None};
-  let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks)};
+  let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks),detached:Some(fluid_drops),loot:None,deferred:false};
   let actors=NativePlateQuery {registry,motion:player_motion_runtime,external:&external,trigger};
   let mut host=Host{world,fluid,queue:&mut block_runtime.queue,order:&mut fluid_runtime.sub_tick_order,sounds:item_runtime,now,actors,work:NeighborWork::new(redstone_runtime.limit),exclude,fluid_done:matches!(action,Action::Neighbors(..))};
   let result=match action{Action::Changed(p,a,b)=>redstone::on_changed_after_fluid(&mut host,p,a,b).map(|_|true),Action::Neighbors(p,s)=>host.notify(p,s,None).map(|_|true),Action::Tick(p)=>redstone::scheduled_tick(&mut redstone_runtime.engine,&mut host,p,now).map(|_|true),Action::Use(p,may_build,_)=>redstone::use_block(&mut host,p,may_build),Action::Inside(p)=>redstone::entity_inside(&mut host,p),Action::Placed(p,s)=>redstone::placed_by(&mut host,p,s).map(|_|true)};
+  // The edit waits for the chunks around it, so the tick comes back.
+  let result=result.and_then(|done|{if let Action::Tick(p)=action{if std::mem::take(&mut host.fluid.deferred){let state=host.world.block(p.0,p.1,p.2)?;host.schedule(p,state,20,TickPriority::Normal)?;}}Ok(done)});
   if let Err(e)=&result{redstone_runtime.stopped=Some(format!("{e:#}"));}result
  }
  pub(super) fn observe_redstone_change(&mut self,w:&mut WorldBackend,p:P,old:u32,new:u32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Changed(p,old,new),None).map(|_|())}
@@ -107,7 +116,7 @@ pub(super) struct NativePressurePlateServices<'a> {
  pub(super) random_ticks:&'a mut main_random_block_ticks::MainRandomBlockTicks,
  pub(super) world_revision:&'a mut u64,
  pub(super) context:&'a WorldContext,
- pub(super) changes:&'a broadcast::Sender<WorldUpdate>,
+ pub(super) changes:&'a WorldChanges,
  pub(super) events:&'a broadcast::Sender<PlayerEvent>,
  pub(super) external_trigger_bodies:&'a [NativeTriggerBody],
  pub(super) query_region:main_chunk_runtime::CurrentChunkQueryRegion,
@@ -266,6 +275,12 @@ impl RedstoneWorld for PressureHost<'_,'_> {
  }
  fn arrow_on_button(&mut self,_:P,_:u32)->Result<bool> {
   bail!("pressure host does not substitute for an actual Arrow/button owner")
+ }
+ fn random_float(&mut self)->Result<f32> {
+  bail!("pressure host reaches no block that opens")
+ }
+ fn schedule_water(&mut self,_:P)->Result<()> {
+  bail!("pressure host reaches no waterlogged block")
  }
 }
 

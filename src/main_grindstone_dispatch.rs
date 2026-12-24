@@ -210,7 +210,7 @@ impl Server {
         }
         ensure!((0..=1).contains(&hand), "invalid grindstone interaction hand");
         require_grindstone_reach_profile(players, id)?;
-        if !can_reach_block(player.position, player.metadata, target) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
             return Ok(GrindstoneUseAdmission::ConsumeWithoutOpening);
         }
         let shared = players.containers.get(&id)

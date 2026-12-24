@@ -259,7 +259,7 @@ that were Java behavior.
   Current `schedule_native_block_tick` rejects unported scheduled callbacks;
   falling-anvil callback coverage must be proven, not inferred from the generic
   plan type. Wear destruction must use actual destroy-without-drop callbacks;
-  `Server::edit_world_block` has creative-player edit policy and is not that
+  `main_block_break` has player-break policy and is not that
   operation. Imported-world atomic edits are explicitly unsupported. Stage
   `item_effects::level_event_packet` through actual audience/order owners.
 - **Gameplay/listeners:** current configured capability is

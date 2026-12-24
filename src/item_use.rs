@@ -3,6 +3,7 @@
 //! module never substitutes an unsupported item subclass callback with a no-op.
 use crate::{
     inventory::{self, ItemStack},
+    protocol::Reader,
     random::LegacyRandomSource,
 };
 use anyhow::{ensure, Context, Result};
@@ -116,8 +117,38 @@ pub struct UseSpec {
     pub saturation: f32,
     pub always_eat: bool,
     pub sound: i32,
+    /// FoodProperties.usingConvertsTo.
+    pub converts_to: Option<ItemStack>,
+}
+/// What finishUsingItem does to the stack of a player without infinite
+/// materials. Player.eat ignores Inventory.add's answer, so a bowl which fits
+/// nowhere vanishes; the honey and milk classes drop theirs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsedUp {
+    pub consumed: i32,
+    pub remainder: ItemStack,
+    pub drops_overflow: bool,
 }
 impl UseSpec {
+    pub fn used_up(&self) -> Result<UsedUp> {
+        Ok(match self.kind {
+            UseKind::Food => UsedUp {
+                consumed: i32::from(self.has_food),
+                remainder: self.converts_to.clone().unwrap_or_default(),
+                drops_overflow: false,
+            },
+            UseKind::Honey => UsedUp {
+                consumed: i32::from(self.has_food),
+                remainder: ItemStack::new(item_id("glass_bottle")?, 1)?,
+                drops_overflow: true,
+            },
+            UseKind::Milk => UsedUp {
+                consumed: 1,
+                remainder: ItemStack::new(item_id("bucket")?, 1)?,
+                drops_overflow: true,
+            },
+        })
+    }
     pub fn for_stack(stack: &ItemStack) -> Result<Option<Self>> {
         Self::resolve(stack, false)
     }
@@ -152,6 +183,14 @@ impl UseSpec {
             return Ok(None);
         }
         let has_food = food.is_some();
+        let converts_to = match stack.effective_component_bytes(20).filter(|_| has_food) {
+            Some(bytes) => food_converts_to(bytes)?,
+            None => None,
+        };
+        ensure!(
+            kind == UseKind::Food || converts_to.is_none(),
+            "honey bottle with a food conversion requires its own remainder order"
+        );
         let (nutrition, saturation, always_eat, seconds) = if let Some(food) = food {
             ensure!(
                 food["effects"].as_array().is_some_and(Vec::is_empty),
@@ -193,6 +232,7 @@ impl UseSpec {
             saturation,
             always_eat,
             sound: if kind == UseKind::Food { *eat } else { *drink },
+            converts_to,
         }))
     }
     pub fn burp_sound() -> i32 {
@@ -205,6 +245,19 @@ impl UseSpec {
             .copied()
             .context("unknown original item-use game event")
     }
+}
+
+fn food_converts_to(bytes: &[u8]) -> Result<Option<ItemStack>> {
+    let mut fields = Reader::new(bytes);
+    fields.varint()?;
+    fields.f32()?;
+    fields.bool()?;
+    fields.f32()?;
+    Ok(if fields.bool()? {
+        Some(ItemStack::decode(fields.remaining())?.0)
+    } else {
+        None
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -298,4 +351,61 @@ pub fn item_id(name: &str) -> Result<i32> {
     .get(name.strip_prefix("minecraft:").unwrap_or(name))
     .copied()
     .with_context(|| format!("unknown item {name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::container::PlayerContainer;
+
+    fn item(name: &str, count: i32) -> ItemStack {
+        ItemStack::new(item_id(name).unwrap(), count).unwrap()
+    }
+    /// Finish one use of `held` with the given amount of free inventory slots.
+    fn finish(held: ItemStack, full: bool) -> (PlayerContainer, ItemStack) {
+        let mut menu = PlayerContainer::new();
+        if full {
+            for slot in 9..45 {
+                menu.inventory.set_creative_slot(slot, item("stone", 64)).unwrap();
+            }
+        }
+        menu.set_hand_stack(0, held.clone()).unwrap();
+        let used = UseSpec::for_stack(&held).unwrap().unwrap().used_up().unwrap();
+        let rest = menu.use_up_hand_item(0, used.consumed, used.remainder).unwrap();
+        (menu, rest)
+    }
+    fn hand(menu: &PlayerContainer) -> &ItemStack {
+        menu.inventory.selected_stack(0).unwrap()
+    }
+
+    #[test]
+    fn survival_food_shrinks_by_one_and_bowls_return_to_an_emptied_hand() {
+        let (menu, rest) = finish(item("bread", 5), false);
+        assert_eq!((hand(&menu), &rest), (&item("bread", 4), &ItemStack::empty()));
+        assert!(hand(&finish(item("bread", 1), false).0).is_empty());
+        for stew in ["mushroom_stew", "rabbit_stew", "beetroot_soup"] {
+            let (menu, rest) = finish(item(stew, 1), true);
+            assert_eq!((hand(&menu), &rest), (&item("bowl", 1), &ItemStack::empty()));
+        }
+    }
+    #[test]
+    fn survival_bottle_and_bucket_remainders_use_hand_then_inventory_then_overflow() {
+        let (menu, _) = finish(item("honey_bottle", 1), true);
+        assert_eq!(hand(&menu), &item("glass_bottle", 1));
+        let (menu, rest) = finish(item("honey_bottle", 3), false);
+        assert_eq!(hand(&menu), &item("honey_bottle", 2));
+        assert!(rest.is_empty());
+        assert_eq!(menu.inventory.slot(37), Some(&item("glass_bottle", 1)));
+        let (menu, rest) = finish(item("honey_bottle", 3), true);
+        assert_eq!((hand(&menu), rest), (&item("honey_bottle", 2), item("glass_bottle", 1)));
+        assert_eq!(hand(&finish(item("milk_bucket", 1), true).0), &item("bucket", 1));
+    }
+    #[test]
+    fn only_player_eat_discards_an_unplaceable_remainder() {
+        let drops = |name| {
+            UseSpec::for_stack(&item(name, 1)).unwrap().unwrap().used_up().unwrap().drops_overflow
+        };
+        assert!(!drops("mushroom_stew") && drops("honey_bottle") && drops("milk_bucket"));
+        assert!(UseSpec::for_stack(&item("rotten_flesh", 1)).is_err());
+    }
 }

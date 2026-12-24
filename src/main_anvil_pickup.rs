@@ -135,7 +135,7 @@ pub(super) fn preflight_anvil_pickup(
         .player_lifecycle
         .get(&player.profile.uuid)
         .context("anvil pickup actual lifecycle missing")?;
-    main_player_motion_hooks::require_creative(player, lifecycle)?;
+    main_player_motion_hooks::require_native_profile(player, lifecycle)?;
     ensure!(
         open.binding.dimension == lifecycle.dimension,
         "anvil pickup captured dimension changed"

@@ -244,6 +244,48 @@ impl LightVolume {
         let (k, i) = self.index(x, y, z)?;
         Some(self.columns[&k].states[i])
     }
+    /// Fill one whole layer of every loaded chunk, before the first `relight`.
+    pub fn fill_layer(&mut self, y: i32, state: u32) -> Result<()> {
+        state_properties(state)?;
+        if self.initialized || !(self.min_y..self.min_y + self.height).contains(&y) {
+            bail!("light layer is not fillable");
+        }
+        let start = (y - (self.min_y - 16)) as usize * 256;
+        for column in self.columns.values_mut() {
+            column.states[start..start + 256].fill(state);
+        }
+        self.dirty = true;
+        Ok(())
+    }
+    /// Whether a section inside the build range holds anything but air.
+    pub fn section_has_blocks(&self, cx: i32, cz: i32, section_y: i32) -> Result<bool> {
+        let start = section_y * 16 - (self.min_y - 16);
+        if !(16..self.height + 16).contains(&start) {
+            bail!("section outside light volume");
+        }
+        let column = self.columns.get(&(cx, cz)).ok_or_else(|| anyhow!("chunk not loaded"))?;
+        let f = facts();
+        let states = &column.states[start as usize * 256..(start as usize + 16) * 256];
+        Ok(states.iter().any(|&state| state != 0 && !f.rows[f.states[state as usize]].is_air()))
+    }
+    /// The first free Y above the highest block of each column which blocks
+    /// motion or holds a fluid, in Z then X order (`MOTION_BLOCKING`).
+    pub fn motion_blocking(&self, cx: i32, cz: i32) -> Result<[i32; 256]> {
+        let column = self.columns.get(&(cx, cz)).ok_or_else(|| anyhow!("chunk not loaded"))?;
+        let f = facts();
+        let mut heights = [self.min_y; 256];
+        for (cell, height) in heights.iter_mut().enumerate() {
+            for y in (0..self.height).rev() {
+                let state = column.states[(y as usize + 16) * 256 + cell];
+                let properties = f.rows[f.states[state as usize]];
+                if properties.blocks_motion() || properties.has_fluid() {
+                    *height = self.min_y + y + 1;
+                    break;
+                }
+            }
+        }
+        Ok(heights)
+    }
     /// Stable values are unavailable after edits until `relight` completes.
     pub fn light(&self, x: i32, y: i32, z: i32) -> Result<Option<(u8, u8)>> {
         if self.dirty {

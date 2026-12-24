@@ -6,10 +6,10 @@
   "not_behavior_coverage": true,
   "not_engineering_effort_percentage": true,
   "total_points": 100,
-  "code_ported_points": 58,
-  "main_integrated_points": 53,
-  "code_ported_percent": 58,
-  "main_integrated_percent": 53,
+  "code_ported_points": 60,
+  "main_integrated_points": 55,
+  "code_ported_percent": 60,
+  "main_integrated_percent": 55,
   "full_vanilla_parity": false,
   "rows": [
     {
@@ -297,8 +297,8 @@
       "id": "block_interactions.4",
       "area": "block_interactions",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false
+      "code_ported": true,
+      "main_integrated": true
     },
     {
       "id": "block_interactions.5",
@@ -710,8 +710,8 @@
       "id": "commands_data.5",
       "area": "commands_data",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false
+      "code_ported": true,
+      "main_integrated": true
     },
     {
       "id": "persistence_ops.1",

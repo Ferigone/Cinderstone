@@ -44,6 +44,17 @@ pub enum GameMode {
     Adventure,
     Spectator,
 }
+impl GameMode {
+    /// `GameType.byId`: an unknown id is survival.
+    pub fn from_id(id: i32) -> Self {
+        match id {
+            1 => Self::Creative,
+            2 => Self::Adventure,
+            3 => Self::Spectator,
+            _ => Self::Survival,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerFlags {
     pub won_game: bool,

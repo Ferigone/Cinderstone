@@ -1,5 +1,5 @@
 //! Java 1.21 loot tables: pools, entries, number providers, conditions, item
-//! functions and the context they run in (`commands_data.5`, partial).
+//! functions and the context they run in (`commands_data.5`).
 //!
 //! Source: the original `net.minecraft.world.level.storage.loot` classes of the
 //! pinned 1.21 server (inner jar SHA-256 `8d47de9a…`), inspected through the
@@ -8,17 +8,12 @@
 //! and 6 entry types. Those are implemented here and checked draw-for-draw
 //! against the unchanged original classes (see `docs/reference/loot-tables.md`).
 //!
-//! **Not implemented, deliberately explicit** (`LootError::Unsupported`, never a
-//! guessed substitute): scoreboard/command-storage values, `exploration_map`
-//! structure search, NBT/custom-data copying, written books, fireworks, attribute
-//! and container-content functions, the full `EntityPredicate` clause set
-//! (distance, movement, effects, NBT, vehicle, passenger, team, slots, …),
-//! `LocationPredicate` structures/light/fluid/position, and data-pack supplied
-//! predicates. Hosts for those owners do not exist on master yet.
+//! Whatever has no native owner yet answers `LootError::Unsupported`, never a
+//! guessed substitute; `docs/reference/loot-tables.md` lists those cases.
 //!
-//! Nothing in this module is called by Main. The caller (block-break, mob death,
-//! chest opening, fishing, …) owns the world, entities, RNG and persistence and
-//! supplies them through the traits in [`host`].
+//! Main rolls block drops and container loot through this module. The caller
+//! (block break, container opening, later mob death and fishing) owns the world,
+//! entities, RNG and persistence and supplies them through the traits in [`host`].
 
 pub mod condition;
 pub mod context;

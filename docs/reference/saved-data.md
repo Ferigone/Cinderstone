@@ -11,9 +11,9 @@ text stay outside Git.
 
 Scope: `src/saved_data/**`, work package WP-G2 stage 2 and stage-3 owners (`idcounts`, `random_sequences`,
 `command_storage_*`, `chunks`; the scoreboard owner is in [scoreboard.md](scoreboard.md)) (delivery
-`world_storage.4`, **partial**). It claims **no** checklist point and **no** Main integration:
-nothing in `src/` outside the module calls it, and `src/level.rs`, `src/world_rules.rs` and
-`src/storage.rs` are untouched.
+`world_storage.4`, **partial**). It claims **no** checklist point.
+Main uses it for `random_sequences.dat` (`src/main_random_sequences.rs`) and the scoreboard file
+(`src/main_scoreboard.rs`); the other owners have no Main call site yet.
 
 ## What is implemented
 

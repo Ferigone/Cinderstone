@@ -682,13 +682,14 @@ impl<H: FireSimulationHost> Run<'_, '_, H> {
         }
         let changes = self.ctx.host.set_block(self.ctx.world, p, state, flags)?;
         let installed = block(self.ctx.world, p)?;
-        ensure!(
-            installed == state
-                || changes
-                    .iter()
-                    .any(|c| matches!(c,WorldChange::Block(b) if (b.x,b.y,b.z)==p&&b.state==state)),
-            "fire host did not install requested state at {p:?}"
-        );
+        if installed != state
+            && !changes
+                .iter()
+                .any(|c| matches!(c,WorldChange::Block(b) if (b.x,b.y,b.z)==p&&b.state==state))
+        {
+            // The host has no owner for this edit and has reported that.
+            return Ok(());
+        }
         self.changes.extend(changes);
         self.on_place(p, old, state)
     }

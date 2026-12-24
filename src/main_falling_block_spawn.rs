@@ -57,7 +57,7 @@ pub(super) struct ActualFallingBlockEditServices<'a> {
     pub(super) world_revision: &'a mut u64,
     pub(super) context: &'a WorldContext,
     pub(super) rain: Option<&'a mut mc121_rust::rain_physics::FreshFlatPlainsRain>,
-    pub(super) changes: &'a broadcast::Sender<WorldUpdate>,
+    pub(super) changes: &'a WorldChanges,
     pub(super) events: &'a broadcast::Sender<PlayerEvent>,
     pub(super) entities: &'a AtomicI32,
     /// Same-lock immutable identity view of the actual XP/Falling stores,

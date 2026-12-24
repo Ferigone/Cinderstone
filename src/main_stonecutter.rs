@@ -71,7 +71,7 @@ pub(super) fn require_stonecutter_actor(players: &LivePlayers, id: i32) -> Resul
         .context("stonecutter player lifecycle missing")?;
     ensure!(lifecycle.dimension == "minecraft:overworld", "stonecutter level/dimension profile unavailable");
     if player.gamemode != 3 {
-        main_player_motion_hooks::require_creative(player, lifecycle)?;
+        main_player_motion_hooks::require_native_profile(player, lifecycle)?;
         let physical = players.player_motion_runtime.physical(id)
             .context("stonecutter native player body missing")?;
         ensure!(!physical.removed && physical.vehicle.is_none(), "stonecutter native body profile changed");

@@ -338,7 +338,7 @@ impl Server {
         let Some(kind) = native_block_entities::container_kind(state) else {
             return Ok(false);
         };
-        if !can_reach_block(player.position, player.metadata, target) {
+        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
             return Ok(true);
         }
         ensure!((0..=1).contains(&hand), "invalid interaction hand");
@@ -377,7 +377,6 @@ impl Server {
             "locked native container requires exact held custom name"
         );
         let title = flat.native_block_entities().title(&key)?;
-        let top = flat.native_block_entities().read_slots(&key)?;
         if let Some(window) = players.grindstones.window_id(id) {
             self.close_grindstone_with_context_locked(
                 &mut world, &mut players, id, window, true, now, border,
@@ -450,8 +449,24 @@ impl Server {
         // Opening an external menu does not invoke InventoryMenu.removed; its
         // retained cursor and 2x2 inputs remain separate from this menu.
         let next = players.native_containers.allocate_window(id);
-        let mut menu = GenericContainerMenu::new(next, top.len() / 9)?;
-        let initial = shared.read(|m| menu.full_sync(&top, &m.inventory))??;
+        let WorldBackend::Fixture(flat) = &*world else {
+            unreachable!()
+        };
+        let can_open = player.gamemode != 3 || !flat.native_block_entities().has_unresolved_loot(&key)?;
+        if can_open {
+            let unpacked = shared
+                .read(|m| players.stage_container_unpack(&world, &key, &player, &m.inventory))?
+                .and_then(|staged| match staged {
+                    Some(staged) => players.commit_container_unpack(&mut world, staged),
+                    None => Ok(()),
+                });
+            if let Err(error) = unpacked {
+                eprintln!("{}", json!({"event":"container_loot_refused","entity_id":id,"position":target,"reason":format!("{error:#}")}));
+                return Ok(true);
+            }
+        } else {
+            send_private(&self.entity_events, id, vec![main_container_loot::spectator_cannot_open()?]);
+        }
         let key_stat = mc121_rust::player_stats::stat_key(
             "minecraft:custom",
             if kind == ContainerKind::Chest {
@@ -466,9 +481,15 @@ impl Server {
             .stats_mut(player.profile.uuid)?
             .increment(key_stat, 1)?;
         players.gameplay.award_scoreboard_stat(player.profile.uuid, key_stat, 1)?;
+        if !can_open {
+            return Ok(true);
+        }
         let WorldBackend::Fixture(flat) = &mut *world else {
             unreachable!()
         };
+        let top = flat.native_block_entities().read_slots(&key)?;
+        let mut menu = GenericContainerMenu::new(next, top.len() / 9)?;
+        let initial = shared.read(|m| menu.full_sync(&top, &m.inventory))??;
         let effects =
             flat.native_block_entities_mut()
                 .start_open(&key, id, player.gamemode == 3, now)?;
@@ -921,7 +942,7 @@ impl Server {
                 }
                 ContainerEffect::GameEvent { position, name } => {
                     let radius = mc121_rust::world_interactions::game_event_radius(name)?;
-                    players.chunk_runtime.certify_query_region(
+                    let region = players.chunk_runtime.certify_current_query_region(
                         world,
                         &mut players.chunk_transports,
                         &self.entity_events,
@@ -935,10 +956,11 @@ impl Server {
                             (position.2 + radius).div_euclid(16),
                         ),
                     )?;
-                    let mut frame = players.gameplay.frame(
+                    let mut frame = players.gameplay.frame_current(
                         &players.registry,
                         &players.chunk_runtime.manager,
                         true,
+                        region,
                     );
                     mc121_rust::game_event_context::post_to_empty_registries(
                         &mut frame,

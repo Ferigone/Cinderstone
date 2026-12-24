@@ -122,6 +122,49 @@ where
     )
 }
 
+impl LivePlayers {
+    /// Prove every owner Player.drop(stack, false) needs before an item leaves
+    /// the inventory, so that the later drop commit has nothing to refuse.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn certify_player_drop(
+        &mut self,
+        world: &mut WorldBackend,
+        uuid: [u8; 16],
+        position: Position,
+        pose: u8,
+        game_time: i64,
+        border: CollisionBorder,
+        events: &broadcast::Sender<PlayerEvent>,
+    ) -> Result<PlayerDrop> {
+        self.require_current_native_source(world)?;
+        let facts = self.world_context.item_facts(game_time, border, false)?;
+        ensure!(
+            matches!(facts.rain, RainAvailability::NotRaining) || self.rain_context.is_some(),
+            "item rain exposure provider unavailable"
+        );
+        ensure!(
+            (f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y),
+            "drop is outside the build height"
+        );
+        let chunk = |value: f64| mc121_rust::entity_state::java_floor(value).div_euclid(16);
+        self.chunk_runtime.certify_current_query_region(
+            world,
+            &mut self.chunk_transports,
+            events,
+            game_time,
+            (chunk(position.x - 18.), chunk(position.z - 18.)),
+            (chunk(position.x + 18.), chunk(position.z + 18.)),
+        )?;
+        Ok(PlayerDrop {
+            player_uuid: uuid,
+            position,
+            eye_height: player_physics::player_dimensions(pose, 1.)?.eye_height,
+            around: false,
+            trace_item: false,
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "../tools/main_drop_commit_tests.rs"]
 mod tests;

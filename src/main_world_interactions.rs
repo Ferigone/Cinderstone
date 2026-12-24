@@ -19,6 +19,7 @@ pub(super) struct PendingInteractionEffect {
 pub(super) struct WorldInteractionRuntime {
     pending: VecDeque<PendingInteractionEffect>,
     pub(super) fluid_shapes: mc121_rust::fluid_physics::FluidShapeCache,
+    pub(super) block_ticks: Option<main_block_ticks::EditBlockTicks>,
 }
 impl Default for WorldInteractionRuntime {
     fn default() -> Self {
@@ -30,6 +31,7 @@ impl WorldInteractionRuntime {
         use mc121_rust::fluid_physics::{FluidShapeCache, FluidShapeOwner};
         Self {
             pending: VecDeque::new(),
+            block_ticks: None,
             fluid_shapes: if fresh_native {
                 FluidShapeCache::from_observed_empty_owners(FluidShapeOwner::ALL)
             } else {
@@ -38,6 +40,16 @@ impl WorldInteractionRuntime {
         }
     }
     pub(super) fn mark_redstone_primary(&mut self,p:(i32,i32,i32),old:u32,new:u32){for effect in self.pending.iter_mut().rev(){if matches!(effect.event,InteractionEvent::FluidBlockChanged{position,old_state,state,..}|InteractionEvent::FluidOnlyBlockChanged{position,old_state,state,..} if position==p&&old_state==old&&state==new){effect.redstone_callback_done=true;break;}}}
+    /// The fluid and fire callbacks of this write need no further run.
+    pub(super) fn mark_fluid_primary(&mut self, at: (i32, i32, i32), old: u32, new: u32) {
+        if let Some(effect) = self.pending.iter_mut().rev().find(|effect| matches!(effect.event,
+            InteractionEvent::FluidBlockChanged { position, old_state, state, .. }
+                if position == at && old_state == old && state == new))
+        {
+            effect.fluid_callback_done = true;
+            effect.fire_callback_done = true;
+        }
+    }
     pub fn pending_count(&self) -> usize {
         self.pending.len()
     }
@@ -212,9 +224,6 @@ impl LivePlayers {
                     InteractionEvent::ScheduleWaterTick { position } => self.schedule_water_tick(world, *position, now)?,
                     InteractionEvent::NeighbourNotice { position, source_state } => {
                         self.observe_redstone_neighbors(world,*position,*source_state,now,border,events)?;
-                        let mut query = RuntimeInteractionWorld::new(world, world::MIN_Y, world::MAX_Y + 1, border, |_, _| bail!("neighbour proof does not implement entity placement"))?;
-                        ensure!(world_interactions::neighbour_notice_nonfluid_is_quiescent(*position, *source_state, &mut query)?,
-                            "neighbourChanged callback requires its active block executor at {position:?}");
                     },
                     InteractionEvent::LevelEvent { position, event, data } => {
                         let origin = Vec3::new(f64::from(position.0), f64::from(position.1), f64::from(position.2));
@@ -246,8 +255,8 @@ impl LivePlayers {
                         let radius = world_interactions::game_event_radius(name)?;
                         let min = ((position.0 - radius).div_euclid(16), (position.2 - radius).div_euclid(16));
                         let max = ((position.0 + radius).div_euclid(16), (position.2 + radius).div_euclid(16));
-                        self.chunk_runtime.certify_query_region(world, &mut self.chunk_transports, events, now, min, max)?;
-                        let mut frame = self.gameplay.frame(&self.registry, &self.chunk_runtime.manager, in_overworld);
+                        let region = self.chunk_runtime.certify_current_query_region(world, &mut self.chunk_transports, events, now, min, max)?;
+                        let mut frame = self.gameplay.frame_current(&self.registry, &self.chunk_runtime.manager, in_overworld, region);
                         mc121_rust::game_event_context::post_to_empty_registries(&mut frame,
                             mc121_rust::game_event_context::GameEventPost {
                                 position: Vec3::new(f64::from(position.0) + 0.5, f64::from(position.1) + 0.5, f64::from(position.2) + 0.5),
@@ -369,6 +378,17 @@ fn unobstructed_by_native_entities(
     Ok(true)
 }
 
+/// CropBlock and CaveVinesBlock survival which fails without the light and
+/// growing-plant owners: ordinary eating while looking at the ground.
+fn cannot_grow_at(item: i32, at: (i32, i32, i32), world: &mut impl PlacementWorld) -> Result<bool> {
+    Ok(match inventory::item_name(item) {
+        Some("carrot" | "potato") => placement::placement_block_name(
+            world.block((at.0, at.1.wrapping_sub(1), at.2))?)? != "minecraft:farmland",
+        Some("glow_berries") => world.block((at.0, at.1.wrapping_add(1), at.2))? == 0,
+        _ => false,
+    })
+}
+
 /// This transaction has an actual rollback image for the native backend.
 /// Imported Anvil multi-file commit is not silently emulated by repeated edits.
 pub(super) fn commit_fixture_plan(
@@ -413,6 +433,82 @@ pub(super) fn commit_fixture_plan(
     Ok(Some(changes))
 }
 
+/// The BlockItem stack an accepted placement uses up, validated before commit.
+pub(super) struct PlacementUse {
+    container: SharedContainer,
+    uuid: [u8; 16],
+    hand: i32,
+    stack: ItemStack,
+    infinite_materials: bool,
+    used: mc121_rust::player_stats::StatKey,
+}
+impl PlacementUse {
+    fn new(container: &SharedContainer, player: &PlayerState, hand: i32, stack: &ItemStack) -> Result<Self> {
+        let name = inventory::item_name(stack.item_id).context("placed item name missing")?;
+        Ok(Self {
+            container: container.clone(), uuid: player.profile.uuid, hand, stack: stack.clone(),
+            infinite_materials: player.gamemode == 1,
+            used: mc121_rust::player_stats::stat_key("minecraft:used", &format!("minecraft:{name}"))
+                .context("placed item statistic missing")?,
+        })
+    }
+}
+
+/// Write the block and shrink the used hand in one menu transaction. None
+/// leaves the world and the stack as they were; the ordinary menu tick sends
+/// the shrunk slot, exactly like AbstractContainerMenu.broadcastChanges.
+fn commit_placement(
+    world: &mut WorldBackend, plan: &InteractionPlan, used: Option<&PlacementUse>,
+) -> Result<Option<Vec<WorldUpdate>>> {
+    let Some(used) = used else { return commit_fixture_plan(world, plan) };
+    used.container.transact(|menu| {
+        if menu.inventory.selected_stack(used.hand)? != &used.stack { return Ok((None, vec![])); }
+        if !used.infinite_materials {
+            menu.use_up_hand_item(used.hand, 1, ItemStack::empty())?;
+        }
+        let changes = commit_fixture_plan(world, plan)?;
+        if changes.is_none() { menu.set_hand_stack(used.hand, used.stack.clone())?; }
+        Ok((changes, vec![]))
+    })
+}
+
+/// BlockItem.place copies the block_state component to the block and every
+/// other patched component to a block entity. PlacedComponents owns the second
+/// step for containers and furnaces; without an owner the data would be lost.
+fn placement_keeps_components(stack: &ItemStack, plan: &InteractionPlan) -> Result<bool> {
+    let mut patch = stack.clone();
+    patch.normalize_patch();
+    if patch.components.is_empty() && patch.removed_components.is_empty() { return Ok(true); }
+    let block_state = patch.component_value(53)?
+        .is_some_and(|value| value["properties"].as_array().is_some_and(|v| !v.is_empty()));
+    use mc121_rust::native_block_entities::{container_kind, furnace_kind};
+    Ok(!block_state && !plan.events.iter().any(|event| matches!(event, InteractionEvent::CreateBlockEntity(entity)
+        if container_kind(entity.state).is_none() && furnace_kind(entity.state).is_none())))
+}
+
+/// Player.blockInteractionRange without attribute modifiers.
+pub(super) fn block_interaction_range(gamemode: i32) -> f64 {
+    if gamemode == 1 { geometry::CREATIVE_BLOCK_INTERACTION_RANGE } else { geometry::DEFAULT_BLOCK_INTERACTION_RANGE }
+}
+
+/// Name a missing effect in the log the first time it is skipped. Skipping one
+/// effect must not end the level tick, and repeating the line would flood the log.
+pub(super) fn report_once(event: &'static str, name: &str) {
+    static REPORTED: std::sync::Mutex<BTreeSet<(&'static str, String)>> = std::sync::Mutex::new(BTreeSet::new());
+    if REPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((event, name.to_owned())) {
+        eprintln!("{}", json!({"event":event,"name":name}));
+    }
+}
+
+/// Progress of one use-item-on request, for its refusal handling.
+#[derive(Default)]
+struct UseOnAttempt {
+    /// Owners may already have changed, so an error cannot become a refusal.
+    mutating: bool,
+    /// The BlockItem stack whose placement was tried.
+    placing: Option<ItemStack>,
+}
+
 impl Server {
     /// ServerGamePacketListenerImpl.handleUseItemOn sends clicked, then adjacent
     /// authoritative states even when useItemOn rejects placement. Queue on the
@@ -442,6 +538,8 @@ impl Server {
 
     /// Replace the old single-state use-item-on branch with this call. Empty
     /// hands can open doors; secondary use skips that block interaction.
+    /// Every refusal also corrects the used slot, whose shrink the client of a
+    /// player without infinite materials predicted.
     pub(super) async fn interact_world_block(
         &self,
         id: i32,
@@ -449,6 +547,60 @@ impl Server {
         target: (i32, i32, i32),
         direction: geometry::Direction,
         hit: Vec3,
+    ) -> Result<MainInteractionResult> {
+        let mut attempt = UseOnAttempt::default();
+        let result = match self.try_interact_world_block(id, hand, target, direction, hit, &mut attempt).await {
+            Err(error) if !attempt.mutating => {
+                eprintln!("{}", json!({"event":"world_interaction_refused","entity_id":id,"target":target,"reason":format!("{error:#}")}));
+                MainInteractionResult::Unsupported
+            }
+            result => result?,
+        };
+        if result == MainInteractionResult::Applied { return Ok(result); }
+        // BlockItem.useOn: a failed placement of an edible item starts eating.
+        if result == MainInteractionResult::Rejected
+            && attempt.placing.is_some_and(|stack| stack.effective_component_bytes(20).is_some())
+        {
+            self.request_food_drink_use(id, hand).await?;
+            return Ok(result);
+        }
+        self.resync_used_hand(id, hand, result)?;
+        Ok(result)
+    }
+
+    /// The `Level.mayInteract` check of `handleUseItemOn`. A refusal repeats the
+    /// used slot, since the client predicted the use.
+    pub(super) fn may_use_item_on(&self, id: i32, hand: i32, target: (i32, i32, i32)) -> Result<bool> {
+        let (_, border) = self.dig_context()?;
+        let uuid = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?
+            .registry.get(id).context("using player missing")?.profile.uuid;
+        let allowed = self.may_interact(uuid, target, border)?;
+        if !allowed { self.resync_used_hand(id, hand, MainInteractionResult::Rejected)?; }
+        Ok(allowed)
+    }
+
+    fn resync_used_hand(&self, id: i32, hand: i32, result: MainInteractionResult) -> Result<()> {
+        let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let (Some(player), Some(container)) = (players.registry.get(id), players.containers.get(&id)) else {
+            return Ok(());
+        };
+        if player.gamemode == 1 { return Ok(()); }
+        container.transact(|menu| {
+            // An adventure client predicts can_place_on placements itself.
+            let predicted = result != MainInteractionResult::Pass
+                || menu.inventory.selected_stack(hand)?.effective_component_bytes(10).is_some();
+            Ok(((), if predicted { vec![menu.resync_hand_slot(hand)?] } else { vec![] }))
+        })
+    }
+
+    async fn try_interact_world_block(
+        &self,
+        id: i32,
+        hand: i32,
+        target: (i32, i32, i32),
+        direction: geometry::Direction,
+        hit: Vec3,
+        attempt: &mut UseOnAttempt,
     ) -> Result<MainInteractionResult> {
         let now=self.clock.read().map_err(|_|anyhow!("world clock poisoned"))?.game_time;
         let border = self
@@ -467,6 +619,21 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let result = self.interact_world_block_locked(&mut world, &mut players, id, hand, (target, direction, hit), (now, border), attempt);
+        self.drain_level_effects(&mut world, &mut players, now, border);
+        result
+    }
+
+    fn interact_world_block_locked(
+        &self,
+        mut world: &mut WorldBackend,
+        mut players: &mut LivePlayers,
+        id: i32,
+        hand: i32,
+        (target, direction, hit): ((i32, i32, i32), geometry::Direction, Vec3),
+        (now, border): (i64, CollisionBorder),
+        attempt: &mut UseOnAttempt,
+    ) -> Result<MainInteractionResult> {
         let Some(player) = players.registry.get(id).cloned() else {
             return Ok(MainInteractionResult::Rejected);
         };
@@ -474,7 +641,7 @@ impl Server {
             return Ok(MainInteractionResult::Pass);
         }
         if !geometry::valid_use_item_hit_location(target, hit)
-            || !can_reach_block(player.position, player.metadata, target)
+            || !can_reach_block(player.position, player.metadata, player.gamemode, target)
         {
             return Ok(MainInteractionResult::Rejected);
         }
@@ -491,12 +658,14 @@ impl Server {
             ))
         })??;
         let secondary = player.metadata.flags & 0x02 != 0;
+        attempt.mutating = true;
         if (!secondary||both_empty)&&players.use_redstone_block(&mut world,target,id,now,border,&self.entity_events)?{
             self.publish_use_item_on_resync(&mut world,id,target,direction)?;
             return Ok(MainInteractionResult::Applied);
         }
+        attempt.mutating = false;
         let powder_owner = players.block_runtime.concrete_powder_owner()?.clone();
-        let powder_operation = if player.gamemode == 1 && !stack.is_empty() {
+        let powder_operation = if player.gamemode <= 1 && !stack.is_empty() {
             Some(main_concrete_powder_placement::prepare_player_operation(
                 &world, players.entity_source.as_ref().context("native placement source is absent")?,
                 &players.registry, id, hand, &stack,
@@ -527,20 +696,24 @@ impl Server {
         } else {
             InteractionResult::Pass
         };
-        let plan = match result {
-            InteractionResult::Plan(plan) => plan,
+        let (plan, used) = match result {
+            InteractionResult::Plan(plan) => (plan, None),
             InteractionResult::Rejected => return Ok(MainInteractionResult::Rejected),
             InteractionResult::Unsupported(_) => return Ok(MainInteractionResult::Unsupported),
             InteractionResult::Pass => {
                 if stack.is_empty() {
                     return Ok(MainInteractionResult::Pass);
                 }
-                if player.gamemode != 1 {
-                    return Ok(MainInteractionResult::Unsupported);
+                // ItemStack.useOn: without mayBuild only can_place_on admits a
+                // use; that predicate has no evaluator here, so it never does.
+                if player.gamemode == 2 {
+                    return Ok(MainInteractionResult::Pass);
                 }
-                let Some(default) = inventory::item_default_block_state(stack.item_id) else {
+                let own_block = inventory::item_default_block_state(stack.item_id);
+                let Some(default) = own_block.or_else(|| placement::item_placing_state(stack.item_id)) else {
                     return Ok(MainInteractionResult::Pass);
                 };
+                attempt.placing = Some(stack.clone());
                 let mut clicked = PlacementContext::new(
                     target,
                     direction,
@@ -583,8 +756,15 @@ impl Server {
                 {
                     return Ok(MainInteractionResult::Rejected);
                 }
+                if own_block.is_none() && cannot_grow_at(stack.item_id, at, &mut query)? {
+                    return Ok(MainInteractionResult::Rejected);
+                }
                 match world_interactions::plan_place(stack.item_id, &context, &mut query)? {
-                    InteractionResult::Plan(plan) => plan,
+                    // Seeds, string and the other renamed BlockItems are refused.
+                    InteractionResult::Plan(plan) if own_block.is_some()
+                        && placement_keeps_components(&stack, &plan)? =>
+                        (plan, Some(PlacementUse::new(&container, &player, hand, &stack)?)),
+                    InteractionResult::Plan(_) => return Ok(MainInteractionResult::Unsupported),
                     InteractionResult::Rejected => return Ok(MainInteractionResult::Rejected),
                     InteractionResult::Unsupported(_) => {
                         return Ok(MainInteractionResult::Unsupported)
@@ -599,85 +779,20 @@ impl Server {
         if powder_used {
             main_concrete_powder_placement::require_player_commit(&mut world, &plan)?;
         }
-        self.commit_world_interaction_resync(&mut world, &mut players, id, plan, Some((target,direction)))
-    }
-
-    pub(super) async fn edit_world_block(
-        &self,
-        id: i32,
-        at: (i32, i32, i32),
-        state: u32,
-    ) -> Result<MainInteractionResult> {
-        let border = self
-            .border
-            .read()
-            .map_err(|_| anyhow!("world border lock poisoned"))?
-            .bounds(self.epoch.elapsed().as_millis() as i64);
-        let border = CollisionBorder {
-            min_x: border.min_x,
-            min_z: border.min_z,
-            max_x: border.max_x,
-            max_z: border.max_z,
+        let placed = match mc121_rust::native_block_entities::PlacedComponents::for_plan(&stack, &plan) {
+            Ok(placed) => placed,
+            Err(error) => {
+                eprintln!("{}", json!({"event":"block_item_components_refused","entity_id":id,"reason":format!("{error:#}")}));
+                return Ok(MainInteractionResult::Rejected);
+            }
         };
-        let mut world = self.world.write().await;
-        let mut players = self
-            .players
-            .write()
-            .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        let Some(player) = players.registry.get(id) else {
-            return Ok(MainInteractionResult::Rejected);
-        };
-        if player.gamemode != 1 {
-            return Ok(MainInteractionResult::Unsupported);
+        attempt.mutating = true;
+        let result = self.commit_world_interaction_resync(&mut world, &mut players, id, plan, Some((target,direction)), used);
+        // A lighting error also follows the committed block write.
+        if let (Some(placed), Ok(MainInteractionResult::Applied) | Err(_)) = (placed, &result) {
+            players.apply_placed_components(&mut world, &placed)?;
         }
-        if !(world::MIN_Y..=world::MAX_Y).contains(&at.1) {
-            return Ok(MainInteractionResult::Rejected);
-        }
-        if !can_reach_block(player.position, player.metadata, at) {
-            return Ok(MainInteractionResult::Rejected);
-        }
-        let powder_owner = players.block_runtime.concrete_powder_owner()?.clone();
-        players.entity_source.as_ref().context("native edit source is absent")?
-            .require_owned_callback_world(&world)?;
-        let mut base_query = RuntimeInteractionWorld::new(
-            &mut world,
-            world::MIN_Y,
-            world::MAX_Y + 1,
-            border,
-            |state, at| unobstructed_by_native_entities(&mut players, state, at),
-        )?;
-        let mut query = main_concrete_powder_placement::PowderPlanningWorld::for_edit(
-            &mut base_query, &powder_owner);
-        if !query.inside_world_border(at)? {
-            return Ok(MainInteractionResult::Rejected);
-        }
-        let old_state = query.block(at)?;
-        let removing = state == 0;
-        let state = if removing {
-            world_interactions::removed_replacement(old_state)?
-        } else {
-            state
-        };
-        if removing && mc121_rust::native_block_entities::furnace_kind(old_state).is_some() {
-            drop(query);
-            drop(base_query);
-            let now = self.clock.read().map_err(|_| anyhow!("clock poisoned"))?.game_time;
-            return self.try_remove_native_furnace_locked(&mut world, &mut players, id, at, now, border);
-        }
-        if removing && mc121_rust::native_block_entities::container_kind(old_state).is_some() {
-            drop(query);
-            drop(base_query);
-            let now = self.clock.read().map_err(|_| anyhow!("clock poisoned"))?.game_time;
-            return self.try_remove_native_container_locked(&mut world, &mut players, id, at, now, border);
-        }
-        let plan = world_interactions::plan_edit(at, state, 3, &mut query)?;
-        let powder_used = query.used_powder();
-        drop(query);
-        drop(base_query);
-        if powder_used {
-            main_concrete_powder_placement::require_player_commit(&mut world, &plan)?;
-        }
-        self.commit_world_interaction(&mut world, &mut players, id, plan)
+        result
     }
 
     pub(super) fn commit_world_interaction(
@@ -687,12 +802,13 @@ impl Server {
         id: i32,
         plan: InteractionPlan,
     ) -> Result<MainInteractionResult> {
-        self.commit_world_interaction_resync(world,players,id,plan,None)
+        self.commit_world_interaction_resync(world,players,id,plan,None,None)
     }
 
     fn commit_world_interaction_resync(
         &self, world: &mut WorldBackend, players: &mut LivePlayers, id: i32,
         plan: InteractionPlan, resync: Option<((i32,i32,i32),geometry::Direction)>,
+        used: Option<PlacementUse>,
     ) -> Result<MainInteractionResult> {
         if self.shutting_down.load(Ordering::Acquire) {
             return Ok(MainInteractionResult::Rejected);
@@ -705,7 +821,8 @@ impl Server {
         }
         let source_edit = match players.prepare_native_source_edit(world, &plan) {
             Ok(token) => token,
-            Err(_) => {
+            Err(error) => {
+                eprintln!("{}", json!({"event":"world_edit_refused","reason":format!("{error:#}")}));
                 if resync.is_some() { return Ok(MainInteractionResult::Rejected); }
                 let corrections = plan
                     .changed_positions
@@ -724,9 +841,17 @@ impl Server {
             }
         };
         players.world_interactions.can_append(plan.events.len())?;
-        let Some(mut changes) = commit_fixture_plan(world, &plan)? else {
+        let Some(mut changes) = commit_placement(world, &plan, used.as_ref())? else {
             return Ok(MainInteractionResult::Unsupported);
         };
+        // ItemStack.useOn. The placement is complete, so a statistics owner
+        // without support for this world must not undo or fail it.
+        if let Some(used) = &used {
+            if let Err(error) = players.gameplay.award_player_stat(id, used.uuid, used.used, 1) {
+                eprintln!("{}", json!({"event":"placement_statistic_unsupported","entity_id":id,"reason":format!("{error:#}")}));
+            }
+        }
+        players.random_block_ticks.observe_loaded(&plan)?;
         players.observe_native_source_edit(world, source_edit, !changes.is_empty())?;
         for change in &changes {
             if let WorldUpdate::Block(b) = change {
@@ -760,5 +885,74 @@ impl Server {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stone(count: i32) -> ItemStack { ItemStack::new(1, count).unwrap() }
+    fn used(gamemode: i32, held: &ItemStack, hand: i32) -> PlacementUse {
+        let mut menu = PlayerContainer::new();
+        menu.set_hand_stack(hand, held.clone()).unwrap();
+        let position = Position { x: 0.5, y: 72., z: 0.5, yaw: 0., pitch: 0., on_ground: true };
+        let mut player = PlayerState::new(1, PlayerProfile::offline("Builder").unwrap(), position).unwrap();
+        player.gamemode = gamemode;
+        PlacementUse::new(&SharedContainer::from_container(menu).0, &player, hand, held).unwrap()
+    }
+    fn held(used: &PlacementUse) -> ItemStack {
+        used.container.read(|menu| menu.inventory.selected_stack(used.hand).unwrap().clone()).unwrap()
+    }
+    fn plan(old_state: u32, state: u32) -> InteractionPlan {
+        InteractionPlan {
+            events: vec![InteractionEvent::Write { position: (0, 80, 0), old_state, state, flags: 11 }],
+            read_set: BTreeMap::from([((0, 80, 0), old_state)]),
+            ..Default::default()
+        }
+    }
+    fn world() -> WorldBackend { WorldBackend::Fixture(FlatWorld::new(0, 1, 10, 9, 39)) }
+
+    #[test]
+    fn placement_consumes_one_item_only_without_infinite_materials() {
+        for (gamemode, hand, count, left) in [(0, 0, 3, 2), (0, 1, 1, 0), (1, 0, 3, 3), (1, 1, 1, 1)] {
+            let (mut world, used) = (world(), used(gamemode, &stone(count), hand));
+            let changes = commit_placement(&mut world, &plan(0, 1), Some(&used)).unwrap().unwrap();
+            assert_eq!((changes.len(), world.block(0, 80, 0).unwrap()), (1, 1));
+            assert_eq!(held(&used).count, left, "gamemode {gamemode} hand {hand}");
+        }
+        let used = used(0, &stone(2), 0);
+        assert_eq!(mc121_rust::player_stats::stat_names(used.used), Some(("minecraft:used", "minecraft:stone")));
+    }
+    #[test]
+    fn refused_placement_changes_neither_stack_nor_world() {
+        let (mut world, used) = (world(), used(0, &stone(3), 0));
+        assert!(commit_placement(&mut world, &plan(9, 1), Some(&used)).is_err());
+        assert_eq!((held(&used), world.block(0, 80, 0).unwrap()), (stone(3), 0));
+        used.container.transact(|menu| Ok((menu.set_hand_stack(0, stone(1))?, vec![]))).unwrap();
+        assert!(commit_placement(&mut world, &plan(0, 1), Some(&used)).unwrap().is_none());
+        assert_eq!((held(&used), world.block(0, 80, 0).unwrap()), (stone(1), 0));
+    }
+    #[test]
+    fn a_corrected_hand_slot_repeats_the_unchanged_stack() {
+        let mut menu = PlayerContainer::new();
+        menu.set_hand_stack(1, stone(5)).unwrap();
+        menu.broadcast_changes().unwrap();
+        let packet = menu.resync_hand_slot(1).unwrap();
+        assert_eq!((packet.id, &packet.payload), (0x15, &menu.inventory.set_slot_payload(45).unwrap()));
+        assert!(menu.broadcast_changes().unwrap().is_empty());
+    }
+    #[test]
+    fn stacks_whose_components_the_block_would_lose_are_refused() {
+        let mut named = stone(1);
+        mc121_rust::loot::enchant::set_component(&mut named, 16, vec![3]);
+        assert!(placement_keeps_components(&named, &plan(0, 1)).unwrap());
+        let chest = InteractionPlan {
+            events: vec![InteractionEvent::CreateBlockEntity(placement::PlannedBlockEntity {
+                position: (0, 80, 0), state: 1, type_name: "chest" })],
+            ..Default::default()
+        };
+        assert!(!placement_keeps_components(&named, &chest).unwrap());
+        assert!(placement_keeps_components(&stone(1), &chest).unwrap());
     }
 }

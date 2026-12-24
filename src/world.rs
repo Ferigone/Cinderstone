@@ -82,7 +82,8 @@ impl FlatWorld {
             .flat_map(|changes| changes.values().copied())
     }
 
-    fn base_block(&self, y: i32) -> u32 {
+    /// The state every unchanged block of this layer has.
+    pub fn base_block(&self, y: i32) -> u32 {
         match y {
             MIN_Y..=60 => self.stone,
             61..=62 => self.dirt,

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build the local, uncommitted loot oracle: remap the pinned server and compile the harness.
+"""Build the local, uncommitted loot oracle: remap the pinned server and compile the harnesses.
 
     python3 tools/loot_oracle_setup.py --oracle-dir /path/outside/git
 
 The pinned 1.21 server jar and its official mappings are downloaded with SHA-1 and size
 verification (tools/bootstrap_oracle.py), the server classes are renamed to their official
-names with tools/loot_remap.java, and tools/loot_oracle.java is compiled against the result.
-Everything is written below --oracle-dir; none of it may be committed (proprietary Java
-binaries). Requires a JDK 21 on PATH. The directory then holds `cp.txt` and the compiled
-`loot_oracle` class that tools/loot_generate.py consumes.
+names with tools/loot_remap.java, and tools/loot_oracle.java and tools/block_break_oracle.java
+are compiled against the result. Everything is written below --oracle-dir; none of it may be
+committed (proprietary Java binaries). Requires a JDK 21 on PATH. The directory then holds
+`cp.txt` and the compiled classes that tools/loot_generate.py and tools/block_break_generate.py
+consume.
 """
 import argparse
 import subprocess
@@ -44,7 +45,8 @@ def main():
     (directory / "cp.txt").write_text(classpath + "\n")
     subprocess.run(
         ["javac", "-proc:none", "--add-exports", "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
-         "-cp", classpath, "-d", str(directory), str(ROOT / "tools/loot_oracle.java")],
+         "-cp", classpath, "-d", str(directory),
+         str(ROOT / "tools/loot_oracle.java"), str(ROOT / "tools/block_break_oracle.java")],
         check=True,
     )
     print(f"oracle ready in {directory}")
