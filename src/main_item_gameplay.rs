@@ -260,6 +260,14 @@ impl MainItemGameplay {
         }
         Ok(())
     }
+    /// `ServerPlayer.resetStat` for a custom statistic.
+    pub fn reset_custom_stat(&mut self, profile: &mc121_rust::entity::PlayerProfile, name: &str) -> Result<()> {
+        let key = mc121_rust::player_stats::stat_key("minecraft:custom", name).context("custom statistic missing")?;
+        self.stats_mut(profile.uuid)?.set(key, 0)?;
+        let holder = mc121_rust::scoreboard::names::player_holder(&self.scoreboard, &profile.name, profile.uuid);
+        mc121_rust::scoreboard::hooks::reset_stat(&mut self.scoreboard, &holder, &Self::stat_criterion(key)?)?;
+        Ok(())
+    }
     fn stat_criterion(key: StatKey) -> Result<String> {
         let (kind, value) = mc121_rust::player_stats::stat_names(key).context("statistic name missing")?;
         Ok(format!("{}:{}", kind.replace(':', "."), value.replace(':', ".")))

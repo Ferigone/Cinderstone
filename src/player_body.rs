@@ -115,6 +115,9 @@ impl PlayerBodyState {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum PlayerBodyPhase {
+    /// `LivingEntity.baseTick` between the inherited tick and breathing:
+    /// suffocation, or else damage outside the world border.
+    WallAndBorder,
     ItemUse,
     PeacefulFood,
     InventoryTick,
@@ -370,6 +373,8 @@ pub fn tick<H: PlayerBodyHooks>(
         };
         w.host.body_hurt(s, source, amount)
     })?;
+    w.host
+        .phase(PlayerBodyPhase::WallAndBorder, m, w.world, body)?;
     breathe(m, &mut w)?;
     extinguish(m, &mut w)?;
     w.host.phase(PlayerBodyPhase::ItemUse, m, w.world, body)?;

@@ -139,7 +139,7 @@ impl EntityMoveWorld for FallingMoveWorld<'_, '_, '_> {
                 let mut actor=FallingDamageBorrow{physical:s,fields:&mut self.fields};
                 let mut host=MainFallingDamageHost{items:self.services.items,registry:self.services.registry,
                     player_motion:self.services.player_motion,actor:self.publication.handle,
-                    damage_types:self.damage_types};
+                    damage_types:self.damage_types,hits:self.services.hits};
                 damage::cause_fall_damage(&mut actor,distance,&mut host)?;
                 let affected=if let Some(p)=s.supporting_block{self.services.world.block(p.0,p.1,p.2)?}else{block};
                 let mut frame=self.services.gameplay.frame_current(self.services.registry,&self.services.chunks.manager,true,self.query_region);

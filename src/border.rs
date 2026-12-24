@@ -279,6 +279,10 @@ impl WorldBorder {
             ..self.configuration
         }
     }
+    /// The damage per block and the size of the safe zone.
+    pub fn damage_settings(&self) -> (f64, f64) {
+        (self.configuration.damage_per_block, self.configuration.safe_zone)
+    }
     pub fn set_damage_per_block(&mut self, damage: f64) {
         self.configuration.damage_per_block = damage;
     }

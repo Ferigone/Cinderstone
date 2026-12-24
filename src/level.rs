@@ -102,6 +102,19 @@ impl LevelData {
         self.root.tag.get_mut("Data").expect("validated Data compound").insert("Difficulty",Tag::Byte(id as i8))?;
         Ok(())
     }
+    /// Write every known rule and keep the unknown ones.
+    pub fn set_rules(&mut self, rules: &crate::world_rules::WorldRules) -> Result<()> {
+        let data = self.root.tag.get_mut("Data").expect("validated Data compound");
+        if !matches!(data.get("GameRules"), Some(Tag::Compound(_))) {
+            data.insert("GameRules", rules.create_tag())?;
+            return Ok(());
+        }
+        let saved = data.get_mut("GameRules").expect("checked above");
+        for (name, value) in rules.iter() {
+            saved.insert(name, Tag::String(value.serialize().into()))?;
+        }
+        Ok(())
+    }
     fn numeric_flag(&self, name: &str) -> bool {
         // Dynamic/NbtOps.asBoolean(false): Number.byteValue() != 0.
         let value = match self.data().get(name) {

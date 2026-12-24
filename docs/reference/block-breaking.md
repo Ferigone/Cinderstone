@@ -58,9 +58,6 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 
 ## Limits
 
-- **No damage or death.** A survival player does not lose health yet (#54); each
-  damage source is logged once.
-- New players start in creative mode unless `gamemode=survival` is set, until #54.
 - `/gamemode spectator` is refused. The anvil can be used in creative mode only.
 - `can_place_on` is not evaluated, so adventure players cannot place blocks.
 - Not breakable: open barrels, containers with an open menu, infested blocks, the

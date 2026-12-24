@@ -5,8 +5,8 @@ A native Rust server targeting **Minecraft Java Edition 1.21** and an unchanged 
 Cinderstone is an early, actively developed port of vanilla server behavior. The
 server process runs Rust code; Java is used only as a reference during development.
 **Full vanilla compatibility is not complete.** The current playable profile is a
-native flat world in survival, creative or adventure mode, with an unmounted
-player, no active status effects, and no damage or death yet.
+native flat world in survival, creative or adventure mode, with damage, death and
+respawn, an unmounted player and no active status effects.
 
 The goal is faithful behavior and strong performance. There is no benchmark yet
 showing a performance advantage over a Java server running equivalent gameplay.
@@ -179,6 +179,9 @@ The compiled server connects these systems to its main runtime:
 - Survival mining with vanilla break times, tool wear, loot tables, Fortune, Silk
   Touch, block experience, exhaustion and statistics; `/gamemode` and spawn
   protection ([scope and limits](docs/reference/block-breaking.md)).
+- Damage from falls, fire, lava, water, hunger, the border, falling blocks and other
+  players; armor, death messages, drops and respawn; `/kill` and `/gamerule`
+  ([scope and limits](docs/reference/player-death.md)).
 - Block editing, structural updates, doors, trapdoors, fence gates,
   buckets, scheduled water/lava, fire, live lighting and supported random ticks.
 - Player inventory and 2×2 crafting; a native 3×3 crafting-table menu with recipe
@@ -288,8 +291,7 @@ Comparator receivers and custom datapacks remain unsupported. Menu actions combi
 are still rejected before commit. The recipe catalog represents the captured
 default vanilla data.
 
-These features have explicit limits. The full survival damage/death/respawn
-pipeline, mobs and AI, complete terrain generation, all menus and block entities,
+These features have explicit limits. Status effects, beds, projectiles, mobs and AI, complete terrain generation, all menus and block entities,
 wire topology, observer lifecycle, comparators, pistons, TNT/explosions, vehicles,
 portals, commands and datapack reload remain unfinished. A data codec or block ID
 is not an implementation of its gameplay. Unsupported runtime owners are rejected
@@ -385,16 +387,16 @@ The fixed planning checklist has **100 named, unweighted delivery items** at
 
 | Checklist indicator | Recorded implementation scope |
 | --- | ---: |
-| Native code deliveries | **60/100** |
-| Deliveries connected to the main server | **55/100** |
+| Native code deliveries | **61/100** |
+| Deliveries connected to the main server | **57/100** |
 
 These are **planning-checklist indicators**, not percentages of Minecraft's
 functional compatibility, engineering effort or remaining time. Partial features
 can be implemented without completing a broader checklist item. The machine
 readable source of truth is [`progress/checklist.json`](progress/checklist.json).
 The denominator and definition change only with an explicit scope-version change.
-The latest increment closes the existing `block_interactions.4` and
-`commands_data.5` deliveries; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
+The latest increment closes the existing `survival_combat.3` delivery and the main
+server side of `survival_combat.2`; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
 
 ## Development
 

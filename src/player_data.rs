@@ -102,6 +102,14 @@ pub struct ExperienceData {
 
 /// Facts not represented in PlayerState. The host retains this owner and
 /// updates it when food/abilities/experience/lifecycle mechanics change.
+/// `GlobalPos`: the block in which a player died.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastDeathLocation {
+    pub dimension: String,
+    pub position: [i32; 3],
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerLifecycle {
@@ -122,6 +130,9 @@ pub struct PlayerLifecycle {
     pub fall_distance: f32,
     pub death_time: i32,
     pub sleep_timer: i32,
+    /// `Player.lastDeathLocation`, the target of a recovery compass.
+    #[serde(default)]
+    pub last_death_location: Option<LastDeathLocation>,
     /// Complete anonymous recipe-book compound, without JSON text conversion.
     #[serde(default)]
     pub recipe_book_nbt: Option<Vec<u8>>,
@@ -154,6 +165,7 @@ impl PlayerLifecycle {
             fall_distance: 0.,
             death_time: 0,
             sleep_timer: 0,
+            last_death_location: None,
             recipe_book_nbt: None,
             java_source_nbt: None,
             java_stats_json: None,

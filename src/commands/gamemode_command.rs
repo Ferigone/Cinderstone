@@ -92,6 +92,12 @@ fn dispatcher(names: &[String]) -> CommandDispatcher<Source> {
     dispatcher
 }
 
+/// Targets that need an entity resolver.
+pub(super) fn is_selector_or_uuid(name: &str) -> bool {
+    name.starts_with('@')
+        || (name.len() == 36 && [8, 13, 18, 23].iter().all(|&i| name.as_bytes()[i] == b'-'))
+}
+
 #[derive(Debug)]
 pub enum GameModeError {
     Syntax(CommandSyntaxException),
@@ -102,11 +108,7 @@ pub fn parse(input: &str, permission: u8) -> Result<Action, GameModeError> {
     let source = source(permission);
     dispatcher(&[]).execute_str(input, &source).map_err(GameModeError::Syntax)?;
     let action = source.action.borrow_mut().take().expect("executed gamemode");
-    let unsupported = action.target.as_deref().is_some_and(|name| {
-        name.starts_with('@')
-            || (name.len() == 36 && [8, 13, 18, 23].iter().all(|&i| name.as_bytes()[i] == b'-'))
-    });
-    if unsupported {
+    if action.target.as_deref().is_some_and(is_selector_or_uuid) {
         return Err(GameModeError::UnsupportedTarget);
     }
     Ok(action)

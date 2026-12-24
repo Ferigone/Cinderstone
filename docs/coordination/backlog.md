@@ -132,8 +132,8 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `mobs_ai.3` | Cele i zachowania AI | no | no | [WP-M3](https://github.com/Ferigone/Cinderstone/issues/60) |
 | `mobs_ai.4` | Zwierzęta i rozmnażanie | no | no | [WP-M4](https://github.com/Ferigone/Cinderstone/issues/61) |
 | `mobs_ai.5` | Wrogowie, bossowie i walka mobów | no | no | [WP-M5](https://github.com/Ferigone/Cinderstone/issues/62) |
-| `survival_combat.2` | Formuły zdrowia i obrażeń | yes | no | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54), team #4 (Main) + S3 |
-| `survival_combat.3` | Kompletny damage/death/respawn | no | no | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54) |
+| `survival_combat.2` | Formuły zdrowia i obrażeń | yes | yes | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54) |
+| `survival_combat.3` | Kompletny damage/death/respawn | yes | yes | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54) |
 | `survival_combat.4` | Efekty mikstur i atrybuty | no | no | [WP-S4](https://github.com/Ferigone/Cinderstone/issues/56) |
 | `survival_combat.5` | XP, loot i reguły survival | no | no | [WP-S5](https://github.com/Ferigone/Cinderstone/issues/57) |
 | `environment.4` | Pioruny, śnieg, lód i opady | no | no | [WP-F8](https://github.com/Ferigone/Cinderstone/issues/37) |
@@ -151,7 +151,7 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `persistence_ops.5` | Pełna administracja, save i graceful shutdown | no | no | [WP-G6](https://github.com/Ferigone/Cinderstone/issues/45) |
 
 Rows tracked by team issues keep that owner: `world_generation.3` (#2), `inventory.4`,
-`crafting.2`, `crafting.5` (#3), `survival_combat.2` Main (#4, with WP-S3).
+`crafting.2`, `crafting.5` (#3).
 WP-F10 (explosions) has no dedicated row; the coordinator decides its mapping.
 
 ## CI gate (WP-P1)

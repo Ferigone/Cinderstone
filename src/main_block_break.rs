@@ -59,9 +59,9 @@ impl LootLevel for StagedLevel<'_> {
 }
 
 /// New entities in creation order, with copies of every owner they draw from.
-struct StagedDrops {
-    next_id: i32,
-    level_random: LegacyRandomSource,
+pub(super) struct StagedDrops {
+    pub(super) next_id: i32,
+    pub(super) level_random: LegacyRandomSource,
     index: RuntimeEntityIndex,
     experience: main_experience::NativeMenuExperienceStage,
     additions: Vec<NativeEntityAddition>,
@@ -69,7 +69,7 @@ struct StagedDrops {
     awards: Vec<std::ops::Range<usize>>,
 }
 impl StagedDrops {
-    fn new(players: &mut LivePlayers, next_id: i32) -> Result<Self> {
+    pub(super) fn new(players: &mut LivePlayers, next_id: i32) -> Result<Self> {
         Ok(Self {
             next_id,
             level_random: players.item_runtime.world_random_mut().clone(),
@@ -79,7 +79,7 @@ impl StagedDrops {
             awards: Vec::new(),
         })
     }
-    fn item(&mut self, players: &LivePlayers, state: ItemState, random: LegacyRandomSource) -> Result<()> {
+    pub(super) fn item(&mut self, players: &LivePlayers, state: ItemState, random: LegacyRandomSource) -> Result<()> {
         state.validate()?;
         self.index.register(state.entity_id, EntityKind::Item, state.position_vec(), false,
             |chunk| players.item_runtime.experience_chunk_visibility(chunk))?;
@@ -87,11 +87,11 @@ impl StagedDrops {
         Ok(())
     }
     /// `ExperienceOrb.award`.
-    fn award(&mut self, players: &LivePlayers, at: BlockPos, amount: i32) -> Result<()> {
+    pub(super) fn award(&mut self, players: &LivePlayers, at: Vec3, amount: i32) -> Result<()> {
         if amount <= 0 {
             return Ok(());
         }
-        self.experience.award(players, amount, centre(at), &mut self.next_id, &mut self.index, &mut self.level_random)?;
+        self.experience.award(players, amount, at, &mut self.next_id, &mut self.index, &mut self.level_random)?;
         let start = self.additions.len();
         for state in self.experience.awards().last().context("staged award missing")?.registration_states() {
             self.additions.push(NativeEntityAddition::ExperienceOrb(ExperienceOrbRegistration::from_state(state)?));
@@ -107,8 +107,42 @@ impl StagedDrops {
             let (state, random) = drop.into_entity(id, random_seed::create_random()?)?;
             self.item(players, state, random)?;
         }
-        self.award(players, at, drops.experience)
+        self.award(players, centre(at), drops.experience)
     }
+    /// Give the staged entities to the level. `Err` means nothing has changed.
+    pub(super) fn commit(self, server: &Server, players: &mut LivePlayers, first_id: i32) -> Result<()> {
+        let LivePlayers { item_runtime, experience_runtime, .. } = players;
+        let entities = item_runtime.prepare_native_entities(self.additions)?;
+        ensure!(server.entities.compare_exchange(first_id, self.next_id, Ordering::AcqRel, Ordering::Acquire).is_ok(),
+            "another entity was created meanwhile");
+        commit_entities(entities, self.level_random, self.awards, self.experience, experience_runtime, &server.entity_events);
+        Ok(())
+    }
+}
+
+/// Register the entities in order. An experience award is complete once the
+/// level holds the last of its orbs.
+fn commit_entities(entities: mc121_rust::runtime_entities::PreparedNativeEntityBatch<'_>, level_random: LegacyRandomSource,
+    awards: Vec<std::ops::Range<usize>>, experience: main_experience::NativeMenuExperienceStage,
+    experience_runtime: &mut main_experience::MainExperienceRuntime, events: &broadcast::Sender<PlayerEvent>) {
+    let mut awards: std::collections::VecDeque<_> = awards.into_iter().zip(experience.into_awards()).collect();
+    entities.commit_with_world_random_ordered(level_random, |event, _| {
+        let done = match event {
+            NativeEntityBatchEvent::Before { ordinal } => ordinal,
+            NativeEntityBatchEvent::Complete { len } => len,
+            NativeEntityBatchEvent::Registered { handle, kind, .. } => {
+                if kind == EntityKind::ExperienceOrb {
+                    awards.front_mut().expect("staged award of this orb").1
+                        .attach_registered(handle.id, handle).expect("staged orb handle");
+                }
+                return;
+            }
+        };
+        while awards.front().is_some_and(|(range, _)| range.end <= done) {
+            let (_, award) = awards.pop_front().expect("checked front");
+            award.commit_registered_parts(experience_runtime, events).expect("staged experience award");
+        }
+    });
 }
 
 /// A block entity whose contents leave with the block.
@@ -192,24 +226,6 @@ impl MainDigHost<'_> {
                 Some(player.entity_id) != except && dx * dx + dy * dy + dz * dz < radius * radius
             })
             .map(|player| player.entity_id)
-            .collect()
-    }
-
-    /// The player and everyone who tracks them (`ServerChunkCache.broadcastAndSend`).
-    fn watching(&self, actor: &PlayerState) -> Vec<i32> {
-        let target = entity_tracking::TrackingTarget {
-            entity_id: actor.entity_id,
-            position: Vec3::new(actor.position.x, actor.position.y, actor.position.z),
-            base_range_blocks: 512,
-            indirect_passenger_ranges_chunks: &[],
-            broadcast_allowed: true,
-        };
-        let chunk = ((actor.position.x.floor() as i32).div_euclid(16), (actor.position.z.floor() as i32).div_euclid(16));
-        self.players.observers.iter()
-            .filter(|(viewer, observer)| **viewer == actor.entity_id
-                || self.players.chunk_transports.get(viewer).is_some_and(|transport| transport.entity_chunk_sent(chunk))
-                    && entity_tracking::within_tracking_range(**observer, target))
-            .map(|(viewer, _)| *viewer)
             .collect()
     }
 
@@ -371,7 +387,7 @@ impl MainDigHost<'_> {
             for reward in snapshot.pending_recipe_rewards()? {
                 let amount = mc121_rust::experience::recipe_experience(reward.count, reward.experience,
                     || Ok(math_random.next_f64()))?;
-                staged.award(self.players, at, amount)?;
+                staged.award(self.players, centre(at), amount)?;
             }
         }
         let mut level = StagedLevel { world: before, written: BTreeMap::new() };
@@ -440,24 +456,7 @@ impl MainDigHost<'_> {
         if !near.is_empty() {
             let _ = events.send(PlayerEvent::WorldAudience { recipients: Arc::new(near), packets: Arc::new(own_events) });
         }
-        let mut awards: std::collections::VecDeque<_> = awards.into_iter().zip(experience.into_awards()).collect();
-        entities.commit_with_world_random_ordered(level_random, |event, _| {
-            let done = match event {
-                NativeEntityBatchEvent::Before { ordinal } => ordinal,
-                NativeEntityBatchEvent::Complete { len } => len,
-                NativeEntityBatchEvent::Registered { handle, kind, .. } => {
-                    if kind == EntityKind::ExperienceOrb {
-                        awards.front_mut().expect("staged award of this orb").1
-                            .attach_registered(handle.id, handle).expect("staged orb handle");
-                    }
-                    return;
-                }
-            };
-            while awards.front().is_some_and(|(range, _)| range.end <= done) {
-                let (_, award) = awards.pop_front().expect("checked front");
-                award.commit_registered_parts(experience_runtime, events).expect("staged experience award");
-            }
-        });
+        commit_entities(entities, level_random, awards, experience, experience_runtime, events);
         math.with_random(|random| { *random = math_random; Ok(()) }).expect("staged Math.random");
         self.players.random_sequences = Some(sequences);
         if let Contents::Furnace { retired, .. } = contents {
@@ -496,8 +495,10 @@ impl MainDigHost<'_> {
         let mut stats: Vec<Option<StatKey>> = Vec::new();
         let item = |id: i32| inventory::item_name(id).map(canonical);
         if let Some(broke) = result.tool_use.broke {
-            let packet = Packet { id: 0x1f, payload: encoded(|w| { w.i32(id).u8(47); }) };
-            self.send(self.watching(actor), packet);
+            let packet = main_player_damage::entity_event(id, 47);
+            if let Err(error) = self.players.broadcast_from(id, packet, &self.server.entity_events) {
+                eprintln!("{}", json!({"event":"broken_tool_unannounced","entity_id":id,"reason":format!("{error:#}")}));
+            }
             stats.push(item(broke).and_then(|name| stat_key("minecraft:broken", &name)));
         }
         if let Some(used) = result.tool_use.used {
@@ -699,11 +700,7 @@ impl Server {
             }
             staged.drops(players, at, drops)?;
         }
-        let entities = players.item_runtime.prepare_native_entities(staged.additions)?;
-        ensure!(self.entities.compare_exchange(first_id, staged.next_id, Ordering::AcqRel, Ordering::Acquire).is_ok(),
-            "another entity was created during the fluid tick");
-        entities.commit_with_world_random_ordered(staged.level_random, |_, _| {});
-        Ok(())
+        staged.commit(self, players, first_id)
     }
     /// The game time and the current world border.
     pub(super) fn dig_context(&self) -> Result<(i64, CollisionBorder)> {

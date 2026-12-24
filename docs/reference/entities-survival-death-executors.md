@@ -115,6 +115,9 @@ instance status and issue-linked PR; counts do not measure progress.
 
 ## Integration still required
 
+Main now calls these executors; see [player-death.md](player-death.md) (#54). The
+list below predates that.
+
 Bind the same canonical ServerPlayer actor to hurt->die, then baseTick->tickDeath
 at actual source phases. Required real owners include combat history/message,
 health/absorption metadata9/15, equipment/effects/attributes, source/tag/attacker,

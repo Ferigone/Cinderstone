@@ -84,7 +84,7 @@ impl NativePlateQuery<'_> {
                     .context("actual indexed pressure Player physical owner is absent")?;
                 ensure!(physical.entity_id==handle.id&&physical.uuid==player.profile.uuid,
                     "indexed pressure Player physical identity differs");
-                Ok(Some(physical.bounds))
+                Ok((!physical.removed).then_some(physical.bounds))
             }
             EntityKind::ExperienceOrb|EntityKind::FallingBlock=>{
                 let body=self.external.iter().find(|body|body.handle==handle)

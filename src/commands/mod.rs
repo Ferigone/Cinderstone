@@ -73,6 +73,8 @@ pub mod recipe_command;
 
 pub mod experience_command;
 pub mod gamemode_command;
+pub mod gamerule_command;
+pub mod kill_command;
 
 pub mod tellraw_command;
 

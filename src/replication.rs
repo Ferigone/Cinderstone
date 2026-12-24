@@ -44,6 +44,9 @@ pub struct PlayerTracker {
     observer: Option<TrackingObserver>,
     pending_chunks: BTreeSet<(i32, i32)>,
     known: BTreeMap<i32, KnownPlayer>,
+    /// The observer got a new player object, whose data arrives with the next
+    /// tick's changes.
+    replaced: bool,
     snapshot_revision: Option<u64>,
     // Removed identities need tombstones until a full snapshot supersedes
     // their revision. Periodic full sync also bounds a long-lived observer's
@@ -84,6 +87,7 @@ impl PlayerTracker {
             observer: None,
             pending_chunks: BTreeSet::new(),
             known: BTreeMap::new(),
+            replaced: false,
             snapshot_revision: None,
             removed: BTreeMap::new(),
             scheduled_motion: false,
@@ -158,6 +162,22 @@ impl PlayerTracker {
         }
         known.sent_position = Some(position);
         Ok(packets.to_vec())
+    }
+
+    /// The client got a new player object: end every pairing. The tab list
+    /// stays, and the next reconciliation pairs again from the start.
+    pub fn unpair_all(&mut self) -> Result<Vec<Packet>> {
+        self.pending_chunks.clear();
+        self.replaced = true;
+        let mut ids = Vec::new();
+        for (&id, known) in &mut self.known {
+            if known.sent_position.take().is_some() {
+                ids.push(id);
+            }
+            known.sent_entity_data = None;
+            known.sent_equipment = None;
+        }
+        Ok(if ids.is_empty() { Vec::new() } else { vec![entity::destroy_entities(&ids)?] })
     }
 
     pub fn visible_entity_ids(&self) -> BTreeSet<i32> {
@@ -395,6 +415,10 @@ impl PlayerTracker {
             self.remove_known(id, packets)?;
         }
         if let Some(known) = self.known.get_mut(&id) {
+            // A respawned player appears where it is now, not where it died.
+            if known.player.removed && !player.removed && self.scheduled_motion {
+                self.spawn_positions.insert(id, (revision, player.position));
+            }
             let actions = info_changes(&known.player, &player);
             if actions != 0 {
                 packets.push(entity::player_info_update(
@@ -439,7 +463,9 @@ impl PlayerTracker {
         };
         let data = entity::prepared_entity_data(&known.player)?;
         if id == self.observer_id {
-            let update = if let Some(previous) = &known.sent_entity_data {
+            let update = if std::mem::take(&mut self.replaced) {
+                None
+            } else if let Some(previous) = &known.sent_entity_data {
                 data.difference_packet(id, previous)?
             } else {
                 data.packet_non_defaults(id)?
@@ -462,7 +488,7 @@ impl PlayerTracker {
             indirect_passenger_ranges_chunks: &known
                 .player
                 .indirect_passenger_tracking_ranges_chunks,
-            broadcast_allowed: entity_tracking::player_broadcast_to_observer(
+            broadcast_allowed: !known.player.removed && entity_tracking::player_broadcast_to_observer(
                 observer.is_spectator,
                 known.player.gamemode == 3,
                 known.player.camera_is_self,
@@ -662,6 +688,14 @@ impl<T> Default for GenericEntityTracker<T> {
     }
 }
 impl<T: ReplicatedEntity> GenericEntityTracker<T> {
+    /// See `PlayerTracker::unpair_all`.
+    pub fn unpair_all(&mut self) -> Result<Vec<Packet>> {
+        self.pending_chunks.clear();
+        let ids = self.known.iter_mut()
+            .filter_map(|(&id, known)| known.sent_position.take().map(|_| id))
+            .collect::<Vec<_>>();
+        Ok(if ids.is_empty() { Vec::new() } else { vec![entity::destroy_entities(&ids)?] })
+    }
     pub fn set_observer(&mut self, observer: TrackingObserver) -> Result<()> {
         ensure!(observer.entity_id > 0, "invalid tracking observer identity");
         ensure!(

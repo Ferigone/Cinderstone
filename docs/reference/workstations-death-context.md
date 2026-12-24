@@ -188,6 +188,9 @@ once a source mutation or output prefix has committed, a later terminal close
 must not roll it back or recreate its drops on retry. These are distinct
 transaction and connection-publication phases, not a promised atomic socket send.
 
+Main now has a player death and respawn ([player-death.md](player-death.md), #54). It
+closes menus at the death itself. The contracts below were written before that.
+
 The precise remaining central/Team 4 contracts are:
 
 1. The canonical lethal-damage/death callback, actual alive transition and

@@ -4,6 +4,7 @@
 //! deserialize to false/zero; integer command bounds are not NBT bounds. The
 //! exact1.21 catalog is static and has no FeatureFlagSet/datapack-feature filter.
 use crate::nbt::{JavaString, Tag};
+use anyhow::{ensure, Context, Result};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +17,13 @@ impl RuleValue {
         match self {
             Self::Boolean(v) => v.to_string(),
             Self::Integer(v) => v.to_string(),
+        }
+    }
+    /// `GameRules.Value.getCommandResult`.
+    pub fn command_result(self) -> i32 {
+        match self {
+            Self::Boolean(v) => i32::from(v),
+            Self::Integer(v) => v,
         }
     }
 }
@@ -188,6 +196,17 @@ impl WorldRules {
     pub fn get(&self, name: &str) -> Option<RuleValue> {
         self.values.get(name).copied()
     }
+    /// `GameRules.Value.setFromArgument` without its change callback. A command checks the
+    /// integer bounds while it parses the argument.
+    pub fn set(&mut self, name: &str, value: RuleValue) -> Result<()> {
+        let current = self.values.get_mut(name).context("unknown game rule")?;
+        ensure!(
+            std::mem::discriminant(current) == std::mem::discriminant(&value),
+            "wrong value type for game rule {name}"
+        );
+        *current = value;
+        Ok(())
+    }
     pub fn boolean(&self, name: &str) -> Option<bool> {
         match self.get(name) {
             Some(RuleValue::Boolean(value)) => Some(value),
@@ -315,6 +334,19 @@ mod tests {
         }
         println!("original GameRules states compared: {count}");
         assert!(count >= 900);
+    }
+    #[test]
+    fn set_refuses_unknown_names_and_wrong_types() {
+        let mut rules = WorldRules::default();
+        rules.set("keepInventory", RuleValue::Boolean(true)).unwrap();
+        rules.set("spawnRadius", RuleValue::Integer(-4)).unwrap();
+        assert_eq!(rules.boolean("keepInventory"), Some(true));
+        assert_eq!(rules.integer("spawnRadius"), Some(-4));
+        let before = rules.clone();
+        assert!(rules.set("keepinventory", RuleValue::Boolean(false)).is_err());
+        assert!(rules.set("keepInventory", RuleValue::Integer(0)).is_err());
+        assert!(rules.set("spawnRadius", RuleValue::Boolean(true)).is_err());
+        assert_eq!(rules, before);
     }
     #[test]
     fn every_utf16_unit_matches_original_jdk_digit_and_boolean_alias_facts() {

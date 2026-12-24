@@ -365,9 +365,9 @@ impl Server {
        players.experience_runtime.physical_states(),players.falling_blocks.registered().map(|(_,actor)|actor))?;
   let LivePlayers {item_runtime,gameplay,registry,player_motion_runtime,chunk_runtime,
        world_interactions,entity_source,block_runtime,fluid_runtime,redstone_runtime,
-       random_block_ticks,world_revision,world_context,rain_context,..}=players;
+       random_block_ticks,world_revision,world_context,rain_context,player_combat,..}=players;
   let mut services=ActualFallingBlockEditServices {
-       world,items:item_runtime,gameplay,registry,player_motion:player_motion_runtime,
+       world,items:item_runtime,gameplay,registry,player_motion:player_motion_runtime,hits:&mut player_combat.hits,
        chunks:chunk_runtime,interactions:world_interactions,source:entity_source,
        block_runtime,fluid_runtime,redstone_runtime,random_ticks:random_block_ticks,
        world_revision,context:world_context,rain:rain_context.as_mut(),changes:&self.changes,

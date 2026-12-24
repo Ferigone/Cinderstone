@@ -2,13 +2,31 @@
 
 Cinderstone targets Minecraft Java 1.21, protocol 767 and DataVersion 3953. It is
 an experimental native Rust implementation. Full vanilla compatibility is not
-complete. The current supported player profile is an alive, unmounted survival,
-creative or adventure player in the native flat world, without active status
-effects. Players take no damage yet (#54).
+complete. The current supported player profile is an unmounted survival, creative or
+adventure player in the native flat world, without active status effects.
 
 The project is built, run and verified locally. Railway is no longer used since
 24 December 2026 and there is no public endpoint. Entries below that leave hosted
 checks to #19 or describe hosted releases are historical; they are not open work.
+
+## Damage, death and respawn — `survival_combat.3` and `survival_combat.2` closed
+
+Players lose health from falls, the void, drowning, fire, lava, suffocation,
+hunger, the world border, falling blocks, cramming, other players and
+`/kill`. Armor, enchantments, protection after a hit, knockback, death messages,
+drops, experience, `keepInventory` and the last death location follow Java 1.21.
+`/gamerule` changes every rule. New players start in survival mode unless
+`gamemode=creative` is set.
+
+The packets of a death and a respawn were recorded on the original server and on
+this one, for the player and a bystander, and have the same order. Playing it with
+real clients also showed and fixed faults: a player touched by lava was
+disconnected, damage did not reach the health bar, and a respawned player lost the
+outer layers of the skin.
+
+[Behaviour, evidence and limits](reference/player-death.md) (#54). Lightning,
+explosions, projectiles, mobs, beds and status effects have no owner yet. The
+checklist is **61/100 code**, **57/100 Main** at `scope_version: 1`.
 
 ## Survival breaking, drops and tools — `block_interactions.4` and `commands_data.5` closed
 
@@ -28,10 +46,8 @@ or disconnect players; a server could stop after a restart with pending block
 ticks at the edge of the loaded area; double chests never joined; an older water
 update could replace a newly placed block on the client.
 
-[Behaviour, evidence and limits](reference/block-breaking.md) (#35, #23). There is
-no damage or death yet (#54), so new players start in creative mode unless
-`gamemode=survival` is set. The checklist is **60/100 code**, **55/100 Main** at
-`scope_version: 1`.
+[Behaviour, evidence and limits](reference/block-breaking.md) (#35, #23). The
+checklist was **60/100 code**, **55/100 Main** after this stage.
 
 ## Player title display commands (#217)
 
@@ -1025,16 +1041,15 @@ external status/pong probe failed DNS resolution from the development runtime.
 
 ## Remaining scope and checklist
 
-Unsupported areas still include full survival/damage/death/respawn, active
-effects, vehicles, elytra, mobs/AI, complete generation, remaining workstations and
+Unsupported areas still include active effects, vehicles, elytra, mobs/AI, complete generation, remaining workstations and
 block entities, complete redstone, TNT/explosions, commands/datapacks and full
 Java-world interoperability. Unsupported owners and callbacks remain explicit
 errors.
 
-The fixed 100-item planning checklist records **60/100 code deliveries** and
-**55/100 main-server integrations** at `scope_version: 1`. The existing
-`block_interactions.4` and `commands_data.5` deliveries are now implemented and
-called by Main; the denominator and
+The fixed 100-item planning checklist records **61/100 code deliveries** and
+**57/100 main-server integrations** at `scope_version: 1`. The existing
+`survival_combat.3` delivery is now implemented and called by Main, as is
+`survival_combat.2`; the denominator and
 definitions are unchanged. These are checklist
 indicators, not measures of functional compatibility, engineering effort or
 remaining time. The broader inventory and simulation deliveries still require
