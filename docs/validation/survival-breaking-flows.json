@@ -1,0 +1,571 @@
+{
+ "kind": "local protocol-client flows",
+ "scope": "native flat scratch worlds, loopback, opt-level 1 build",
+ "date": "2026-12-24",
+ "flows": {
+  "survival_mining_flow": {
+   "ok": true,
+   "digs": [
+    {
+     "label": "creative cobblestone under a torch",
+     "state": 0,
+     "ms": 31,
+     "expected_ms": 0,
+     "drops": [
+      {
+       "name": "torch",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": {
+      "name": "torch",
+      "count": 64,
+      "damage": 0
+     },
+     "events": [
+      [
+       "world",
+       2001,
+       "5,65,10",
+       2355
+      ]
+     ]
+    },
+    {
+     "label": "stone, wooden pickaxe",
+     "state": 0,
+     "ms": 1085,
+     "expected_ms": 1150,
+     "drops": [
+      {
+       "name": "cobblestone",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": {
+      "name": "wooden_pickaxe",
+      "count": 1,
+      "damage": 1
+     },
+     "events": []
+    },
+    {
+     "label": "lapis ore, iron pickaxe with Fortune III",
+     "state": 0,
+     "ms": 682,
+     "expected_ms": 750,
+     "drops": [
+      {
+       "name": "lapis_lazuli",
+       "count": 6,
+       "damage": 0
+      }
+     ],
+     "orbs": [
+      3
+     ],
+     "tool": {
+      "name": "iron_pickaxe",
+      "count": 1,
+      "damage": 1
+     },
+     "events": []
+    },
+    {
+     "label": "diamond ore, silk touch golden pickaxe is not enough",
+     "state": 0,
+     "ms": 1230,
+     "expected_ms": 0,
+     "drops": [],
+     "orbs": [],
+     "tool": {
+      "name": "golden_pickaxe",
+      "count": 1,
+      "damage": 1
+     },
+     "events": []
+    },
+    {
+     "label": "leaves, shears",
+     "state": 0,
+     "ms": 32,
+     "expected_ms": 50,
+     "drops": [
+      {
+       "name": "oak_leaves",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": {
+      "name": "shears",
+      "count": 1,
+      "damage": 1
+     },
+     "events": []
+    },
+    {
+     "label": "gravel, iron shovel",
+     "state": 0,
+     "ms": 114,
+     "expected_ms": 150,
+     "drops": [
+      {
+       "name": "gravel",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": {
+      "name": "iron_shovel",
+      "count": 1,
+      "damage": 1
+     },
+     "events": []
+    },
+    {
+     "label": "glass, empty hand",
+     "state": 0,
+     "ms": 382,
+     "expected_ms": 450,
+     "drops": [],
+     "orbs": [],
+     "tool": null,
+     "events": []
+    },
+    {
+     "label": "oak door, upper half",
+     "state": 0,
+     "ms": 4433,
+     "expected_ms": 4500,
+     "drops": [
+      {
+       "name": "oak_door",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": null,
+     "events": [
+      [
+       "world",
+       2001,
+       "6,64,11",
+       4617
+      ]
+     ]
+    },
+    {
+     "label": "chest, empty hand",
+     "state": 0,
+     "ms": 3686,
+     "expected_ms": 3750,
+     "drops": [
+      {
+       "name": "chest",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": null,
+     "events": []
+    },
+    {
+     "label": "furnace, wooden pickaxe",
+     "state": 0,
+     "ms": 2615,
+     "expected_ms": 2650,
+     "drops": [
+      {
+       "name": "furnace",
+       "count": 1,
+       "damage": 0
+      }
+     ],
+     "orbs": [],
+     "tool": {
+      "name": "wooden_pickaxe",
+      "count": 1,
+      "damage": 2
+     },
+     "events": []
+    },
+    {
+     "label": "ice melts into water",
+     "state": 80,
+     "ms": 721,
+     "expected_ms": 750,
+     "drops": [],
+     "orbs": [],
+     "tool": null,
+     "events": []
+    }
+   ],
+   "checks": {
+    "crack_stages_seen_by_others": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "spawn_protection": true,
+    "statistics": {
+     "0:1": 1,
+     "0:37": 1,
+     "0:82": 1,
+     "0:94": 1,
+     "0:95": 1,
+     "0:177": 1,
+     "0:185": 1,
+     "0:195": 1,
+     "2:1": 1,
+     "2:35": 1,
+     "2:61": 1,
+     "2:74": 1,
+     "2:76": 1,
+     "2:176": 1,
+     "2:188": 1,
+     "2:291": 1,
+     "2:299": 1,
+     "2:302": 1,
+     "2:306": 1,
+     "2:711": 1,
+     "2:820": 2,
+     "2:830": 1,
+     "2:834": 1,
+     "2:835": 1,
+     "2:983": 1,
+     "4:35": 1,
+     "8:1": 547,
+     "8:2": 547,
+     "8:3": 547,
+     "8:4": 547,
+     "8:6": 306
+    },
+    "ice_state": 80,
+    "saved_exhaustion": 0.044999994,
+    "items_across_restart": {
+     "wooden_pickaxe": 1,
+     "iron_pickaxe": 1,
+     "diamond_pickaxe": 1,
+     "shears": 1,
+     "iron_shovel": 1,
+     "golden_pickaxe": 1,
+     "cobblestone": 1,
+     "torch": 1,
+     "lapis_lazuli": 6,
+     "oak_leaves": 1,
+     "gravel": 1,
+     "oak_door": 1,
+     "chest": 1,
+     "furnace": 1
+    },
+    "experience": 3
+   }
+  },
+  "survival_items_flow": {
+   "ok": true,
+   "checks": {
+    "lever_moves_iron_door": true,
+    "water_drops_torch": true,
+    "efficiency_attribute": [
+     {
+      "key": "player.mining_efficiency",
+      "value": 0,
+      "modifiers": [
+       {
+        "uuid": "minecraft:enchantment.efficiency/mainhand",
+        "amount": 26,
+        "operation": 0
+       }
+      ]
+     },
+     {
+      "key": "player.submerged_mining_speed",
+      "value": 0.2,
+      "modifiers": []
+     }
+    ],
+    "items_used_up": true,
+    "spawn_protection_for_use": true,
+    "adventure_keeps_blocks": true,
+    "unresolved_after_restart": true,
+    "gamemode_property": true,
+    "seeded_chest": [
+     [
+      "rotten_flesh",
+      1
+     ],
+     [
+      "string",
+      1
+     ],
+     [
+      "iron_ingot",
+      1
+     ],
+     [
+      "pumpkin_seeds",
+      1
+     ],
+     [
+      "bone",
+      2
+     ],
+     [
+      "bone",
+      1
+     ],
+     [
+      "iron_ingot",
+      1
+     ],
+     [
+      "coal",
+      1
+     ],
+     [
+      "string",
+      5
+     ],
+     [
+      "bone",
+      1
+     ],
+     [
+      "iron_horse_armor",
+      1
+     ],
+     [
+      "melon_seeds",
+      3
+     ],
+     [
+      "rotten_flesh",
+      1
+     ],
+     [
+      "bone",
+      2
+     ],
+     [
+      "rotten_flesh",
+      1
+     ],
+     [
+      "melon_seeds",
+      1
+     ],
+     [
+      "saddle",
+      1
+     ],
+     [
+      "saddle",
+      1
+     ],
+     [
+      "bone",
+      1
+     ],
+     [
+      "coal",
+      2
+     ],
+     [
+      "pumpkin_seeds",
+      1
+     ],
+     [
+      "string",
+      1
+     ]
+    ],
+    "sequence_barrel": [
+     [
+      "rotten_flesh",
+      1
+     ],
+     [
+      "music_disc_13",
+      1
+     ],
+     [
+      "beetroot_seeds",
+      3
+     ],
+     [
+      "music_disc_otherside",
+      1
+     ],
+     [
+      "rotten_flesh",
+      2
+     ],
+     [
+      "coal",
+      1
+     ],
+     [
+      "wheat",
+      2
+     ],
+     [
+      "rotten_flesh",
+      3
+     ],
+     [
+      "beetroot_seeds",
+      1
+     ],
+     [
+      "wheat",
+      1
+     ],
+     [
+      "melon_seeds",
+      1
+     ],
+     [
+      "music_disc_cat",
+      1
+     ],
+     [
+      "bone",
+      1
+     ],
+     [
+      "coal",
+      1
+     ],
+     [
+      "bone",
+      1
+     ],
+     [
+      "coal",
+      1
+     ],
+     [
+      "gunpowder",
+      1
+     ],
+     [
+      "melon_seeds",
+      1
+     ],
+     [
+      "gunpowder",
+      1
+     ],
+     [
+      "wheat",
+      1
+     ]
+    ],
+    "broken_barrel": [
+     {
+      "name": "rotten_flesh",
+      "count": 5,
+      "damage": 0
+     },
+     {
+      "name": "wheat",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "pumpkin_seeds",
+      "count": 3,
+      "damage": 0
+     },
+     {
+      "name": "wheat",
+      "count": 2,
+      "damage": 0
+     },
+     {
+      "name": "pumpkin_seeds",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "wheat",
+      "count": 3,
+      "damage": 0
+     },
+     {
+      "name": "string",
+      "count": 7,
+      "damage": 0
+     },
+     {
+      "name": "wheat",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "gunpowder",
+      "count": 3,
+      "damage": 0
+     },
+     {
+      "name": "coal",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "coal",
+      "count": 2,
+      "damage": 0
+     },
+     {
+      "name": "golden_horse_armor",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "rotten_flesh",
+      "count": 1,
+      "damage": 0
+     },
+     {
+      "name": "barrel",
+      "count": 1,
+      "damage": 0
+     }
+    ],
+    "chest_drops_its_contents": true
+   }
+  },
+  "survival_robustness_flow": {
+   "ok": true,
+   "checks": {
+    "water_beside_note_block": true,
+    "lever_beside_note_block": true,
+    "supported_blocks_drop": true,
+    "double_chest": true,
+    "other_slot_ends_use": true,
+    "melted_ice_drops_torch": true,
+    "grass_dies_below_gravel": true,
+    "unknown_enchantment": true,
+    "attributes_after_login": true
+   }
+  }
+ }
+}

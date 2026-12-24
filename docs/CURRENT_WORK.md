@@ -2,12 +2,36 @@
 
 Cinderstone targets Minecraft Java 1.21, protocol 767 and DataVersion 3953. It is
 an experimental native Rust implementation. Full vanilla compatibility is not
-complete. The current supported player profile is an alive, unmounted creative
-player in the native flat world, without active status effects.
+complete. The current supported player profile is an alive, unmounted survival,
+creative or adventure player in the native flat world, without active status
+effects. Players take no damage yet (#54).
 
 The project is built, run and verified locally. Railway is no longer used since
 24 December 2026 and there is no public endpoint. Entries below that leave hosted
 checks to #19 or describe hosted releases are historical; they are not open work.
+
+## Survival breaking, drops and tools — `block_interactions.4` and `commands_data.5` closed
+
+Survival and adventure players are admitted to Main. A survival player mines with
+vanilla break times, crack stages and correct-tool rules; blocks drop their loot
+tables as real Item entities, with Fortune, Silk Touch, shears and block
+experience. Tools wear and break, exhaustion and statistics are recorded, Mending
+repairs, and placed, eaten, drunk and bucket items are used up. Chests, barrels
+and furnaces drop their contents and themselves, including one half of a double
+chest. Unresolved container loot tables roll through persistent random sequences.
+`/gamemode` and the `gamemode` property select survival, creative or adventure.
+
+Faults found on the way and fixed: one tick edit without an owner (grass dying
+under gravel, for example) ended building in the whole world; doors, melting ice,
+water beside a note block, washed-away torches and thunder could stop the server
+or disconnect players; a server could stop after a restart with pending block
+ticks at the edge of the loaded area; double chests never joined; an older water
+update could replace a newly placed block on the client.
+
+[Behaviour, evidence and limits](reference/block-breaking.md) (#35, #23). There is
+no damage or death yet (#54), so new players start in creative mode unless
+`gamemode=survival` is set. The checklist is **60/100 code**, **55/100 Main** at
+`scope_version: 1`.
 
 ## Player title display commands (#217)
 
@@ -672,7 +696,7 @@ ownership and behavior must still be completed.
 ## Earlier closed single-container removal — bounded local flow passed
 
 The newer bounded creative-removal stage is published for a
-closed **single dry chest** or closed barrel. `main_container_removal` connects
+closed **single dry chest** or closed barrel. Its successor `main_block_break` (#35) connects
 an opaque native `ContainerOwnerKey`, the actual 27-slot snapshot and a privately
 drained staging clone to the owned native source-history/world transition.
 Container contents become real Item entities using the actual level RNG,
@@ -1007,9 +1031,10 @@ block entities, complete redstone, TNT/explosions, commands/datapacks and full
 Java-world interoperability. Unsupported owners and callbacks remain explicit
 errors.
 
-The fixed 100-item planning checklist records **58/100 code deliveries** and
-**53/100 main-server integrations** at `scope_version: 1`. The existing
-`network.5` delivery is now implemented and called by Main; the denominator and
+The fixed 100-item planning checklist records **60/100 code deliveries** and
+**55/100 main-server integrations** at `scope_version: 1`. The existing
+`block_interactions.4` and `commands_data.5` deliveries are now implemented and
+called by Main; the denominator and
 definitions are unchanged. These are checklist
 indicators, not measures of functional compatibility, engineering effort or
 remaining time. The broader inventory and simulation deliveries still require

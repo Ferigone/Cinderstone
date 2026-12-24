@@ -1,9 +1,12 @@
 # Loot tables — integration contract for Main
 
-Status: **library only**. `src/loot` has no Main callsite, and nothing in this
-document is wired. It states what a production call needs, with the Java call
-sites read from the pinned 1.21 server (official mappings, direct inspection).
-Owner of every Main/runtime seam named here: the integration coordinator.
+Status: **block drops and container loot are connected** (#35, #23):
+`src/blocks/breaking/harvest.rs`, `src/main_block_break.rs`,
+`src/main_container_loot.rs` and `src/main_random_sequences.rs`. Mob, fishing,
+archaeology and command call sites are not. The tables below state what each
+production call needs, with the Java call sites read from the pinned 1.21 server
+(official mappings, direct inspection); the owner column was written before that
+connection.
 
 ## API
 

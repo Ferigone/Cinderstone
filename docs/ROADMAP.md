@@ -8,8 +8,8 @@ bounded delivery has code connected to the current runtime; it is not a declarat
 of complete vanilla parity or comprehensive validation. **Partial** groups remain
 open even when individual subfeatures work.
 
-The separate fixed 100-item planning checklist currently records **58/100 code**
-and **53/100 main-server integration**, at `scope_version: 1`. These indicators do
+The separate fixed 100-item planning checklist currently records **60/100 code**
+and **55/100 main-server integration**, at `scope_version: 1`. These indicators do
 not measure behavioral coverage, engineering effort or remaining time. This more
 detailed roadmap does not add points to, rename or replace that checklist.
 
@@ -94,14 +94,15 @@ is a future integration contract, not implemented admission.
 - [x] Food state and supported food/drink use with real item-use timing.
 - [x] Native player statistics and recipe-book persistence.
 - [x] Bounded current-version Java `player.dat` import/export.
+- [x] Survival, creative and adventure players with `/gamemode`; survival mining, drops, tool wear and item use ([scope and limits](reference/block-breaking.md)).
 - [ ] Full survival movement and attribute/equipment effects.
 - [ ] Complete damage, health, death and respawn pipeline.
 - [ ] Potions, status effects and all special item-use actions.
 - [ ] Elytra, climbing, complete powder-snow behavior and fall interactions.
 - [ ] Sleep, portals, dimension travel, vehicles and passengers.
 
-The current runtime profile is an alive, unmounted creative player without active
-status effects. Implemented numerical survival routines do not remove that limit.
+The current runtime profile is an alive, unmounted survival, creative or adventure
+player without active status effects. Survival players take no damage yet (#54).
 Narrow water-movement statistic updates and FoodData healing now reuse native
 core logic; `player_motion.3` and `survival_combat.2` remain incomplete.
 
@@ -153,15 +154,16 @@ core logic; `player_motion.3` and `survival_combat.2` remain incomplete.
 - [x] Verify hosted release and native offline startup of the bounded closed
       single-container removal stage, preserving the existing volume.
 - [ ] Player-death cursor handling, full-inventory overflow conformance, complete
-      `PlayerList.remove` persistence ordering, survival breaking and remaining
-      world-removal contexts.
-- [ ] Comparator receivers, Mending repairs and combined menu output-XP/item-drop paths.
+      `PlayerList.remove` persistence ordering and remaining world-removal contexts.
+- [x] Block loot tables, Fortune/Silk Touch, tool durability, Mending repair by orbs and
+      container loot with persistent random sequences ([details](reference/block-breaking.md)).
+- [ ] Comparator receivers and combined menu output-XP/item-drop paths.
 - [ ] Custom cooking datapacks and dynamic recipe reload.
 - [ ] Hoppers and inventory transfer between block entities.
 - [ ] All remaining menus, workstations and special containers.
 - [ ] Full recipe-book placement, unlocks, advancement rewards and limited crafting.
 - [ ] Remaining complex item components and context-dependent recipe processing.
-- [ ] Full loot, enchantment, durability and tool behavior.
+- [ ] Mob, fishing and archaeology loot, datapack loot tables and the remaining enchantment effects.
 
 The newer bounded removal stage is published for a closed
 single dry chest or closed barrel. Opaque container identity and its 27 actual
@@ -170,8 +172,9 @@ history prepare the world transition. Actual contents use the existing native
 Item construction, level RNG and shared entity IDs; no XP or creative block-loot
 item is constructed. The source order is contents, comparator notification, then
 block-entity removal; only a certified empty comparator-receiver path is
-supported. Actual open menus, including spectator menus, double/waterlogged
-chests, unresolved loot and comparator receivers remain rejected boundaries.
+supported. Actual open menus, including spectator menus, and comparator receivers
+remain rejected boundaries. #35 later added double and waterlogged chests,
+unresolved loot and survival drops.
 The full Main build and
 [focused local flow](validation/container-removal-flow.json) passed for source
 `be2582a9ea032205c3885fd04e10ff1419d63fb9` on 1 November 2026 at

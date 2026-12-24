@@ -20,7 +20,7 @@ try {
   const b = {x: Math.floor(miner.pos.x), y: 64, z: Math.floor(miner.pos.z)};
   for (const p of [miner, watcher]) for (let y = p.pos.y; y >= b.y; y -= .25) { p.look(p.pos.x, y, p.pos.z); await pause(50); }
   const at = (x, z, y = 0) => ({x: b.x + x, y: b.y + y, z: b.z + z}), floor = (x, z) => at(x, z, -1);
-  const layout = {stone: [3, 0], coal_ore: [3, 2], oak_leaves: [3, -2], gravel: [-3, 0], cobblestone: [-3, 2], diamond_ore: [-3, -2], ice: [0, 3], glass: [2, 3], chest: [0, -3], furnace: [2, -3], oak_door: [-2, 3]};
+  const layout = {stone: [3, 0], lapis_ore: [3, 2], oak_leaves: [3, -2], gravel: [-3, 0], cobblestone: [-3, 2], diamond_ore: [-3, -2], ice: [0, 3], glass: [2, 3], chest: [0, -3], furnace: [2, -3], oak_door: [-2, 3]};
   // Loading block and loot facts delays the first ticks; wait for a steady clock.
   for (let steady = 0; steady < 3;) { const age = miner.age; await pause(1000); steady = miner.age - age >= 18 ? steady + 1 : 0; }
   for (const [name, [x, z]] of Object.entries(layout)) { await miner.place(name, floor(x, z)); assert.ok(miner.block(at(x, z)) > 0, 'placed ' + name); }
@@ -43,8 +43,8 @@ try {
   const cracks = watcher.cracks.filter(([k]) => k === `${b.x + 3},${b.y},${b.z}`).map(([, s]) => s);
   assert.ok(cracks.length >= 5 && cracks.every((s, i) => i === 0 || s >= cracks[i - 1] || s === -1), 'crack stages ' + cracks); assert.equal(miner.cracks.length, 0);
   report.checks.crack_stages_seen_by_others = cracks;
-  dig = await miner.mine('coal ore, iron pickaxe with Fortune III', at(...layout.coal_ore), 1, 15);
-  assert.ok(count(dig.drops, 'coal') >= 1 && count(dig.drops, 'coal') <= 4); assert.equal(dig.tool.damage, 1);
+  dig = await miner.mine('lapis ore, iron pickaxe with Fortune III', at(...layout.lapis_ore), 1, 15);
+  assert.ok(count(dig.drops, 'lapis_lazuli') >= 4 && count(dig.drops, 'lapis_lazuli') <= 36); assert.equal(dig.tool.damage, 1);
   dig = await miner.mine('diamond ore, silk touch golden pickaxe is not enough', at(...layout.diamond_ore), 5, 0);
   assert.deepEqual(dig.drops, []); assert.deepEqual(dig.orbs, []); assert.equal(dig.tool.damage, 1);
   dig = await miner.mine('leaves, shears', at(...layout.oak_leaves), 3, 1);
@@ -82,6 +82,8 @@ try {
 
   const tally = p => { const t = {}; const add = i => { if (i) t[i.name] = (t[i.name] ?? 0) + i.count; }; Object.entries(p.inv).forEach(([s, i]) => +s >= 5 && add(i)); [...p.entities.values()].forEach(e => e.type === 'item' && add(e.item)); return t; };
   await pause(500); const held = tally(miner), xp = miner.xp;
+  // This ore always gives 2 to 5 points.
+  assert.ok(xp >= 2 && xp <= 5, 'experience of the ore: ' + xp);
   assert.equal(log().split('\n').filter(l => l.includes('block_break_refused') || l.includes('block_dig_refused') || l.includes('"panicked"')).join('\n'), '');
   miner.client.end(); watcher.client.end(); await pause(500); await stop();
   // Nine blocks were harvested; the diamond ore was not.

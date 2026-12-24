@@ -112,7 +112,7 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `world_generation.3` | NoiseChunk, aquifery i powierzchnia | no | no | team #2 |
 | `world_generation.4` | Pełne biomy, carving i features | no | no | [WP-W1](https://github.com/Ferigone/Cinderstone/issues/46) |
 | `world_generation.5` | Struktury i kompletne wymiary generatora | no | no | [WP-W2](https://github.com/Ferigone/Cinderstone/issues/47) |
-| `block_interactions.4` | Pełny survival breaking, drops i narzędzia | no | no | [WP-F6](https://github.com/Ferigone/Cinderstone/issues/35) |
+| `block_interactions.4` | Pełny survival breaking, drops i narzędzia | yes | yes | [WP-F6](https://github.com/Ferigone/Cinderstone/issues/35) |
 | `block_interactions.5` | Pełne callbacki wszystkich bloków | no | no | [WP-F5](https://github.com/Ferigone/Cinderstone/issues/34) |
 | `fluids.5` | Pełne waterlogging i tick lifecycle w serwerze | no | no | [WP-F7](https://github.com/Ferigone/Cinderstone/issues/36) |
 | `player_motion.3` | Pełny handler ruchu i korekty | yes | no | [WP-H3](https://github.com/Ferigone/Cinderstone/issues/65) |
@@ -146,7 +146,7 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `commands_data.2` | Funkcje i datapack reload | no | no | [WP-E7](https://github.com/Ferigone/Cinderstone/issues/28) |
 | `commands_data.3` | Scoreboard objectives i teams | no | no | [WP-E4](https://github.com/Ferigone/Cinderstone/issues/25) |
 | `commands_data.4` | Advancements i kryteria | no | no | [WP-E5](https://github.com/Ferigone/Cinderstone/issues/26) |
-| `commands_data.5` | Loot tables, predicates i item modifiers | no | no | [WP-E2](https://github.com/Ferigone/Cinderstone/issues/23) |
+| `commands_data.5` | Loot tables, predicates i item modifiers | yes | yes | [WP-E2](https://github.com/Ferigone/Cinderstone/issues/23) |
 | `persistence_ops.4` | Pełne Java player.dat/region/entity interoperability | no | no | [WP-G5](https://github.com/Ferigone/Cinderstone/issues/44) |
 | `persistence_ops.5` | Pełna administracja, save i graceful shutdown | no | no | [WP-G6](https://github.com/Ferigone/Cinderstone/issues/45) |
 

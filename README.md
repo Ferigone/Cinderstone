@@ -5,7 +5,8 @@ A native Rust server targeting **Minecraft Java Edition 1.21** and an unchanged 
 Cinderstone is an early, actively developed port of vanilla server behavior. The
 server process runs Rust code; Java is used only as a reference during development.
 **Full vanilla compatibility is not complete.** The current playable profile is a
-native flat creative world with an unmounted player and no active status effects.
+native flat world in survival, creative or adventure mode, with an unmounted
+player, no active status effects, and no damage or death yet.
 
 The goal is faithful behavior and strong performance. There is no benchmark yet
 showing a performance advantage over a Java server running equivalent gameplay.
@@ -175,7 +176,10 @@ The compiled server connects these systems to its main runtime:
   A real-account public-server login still needs end-to-end verification.
 - Native player movement/body ticks, collision and pose handling, creative
   flight, water/lava movement, food state and supported food/drink use.
-- Creative block editing, structural updates, doors, trapdoors, fence gates,
+- Survival mining with vanilla break times, tool wear, loot tables, Fortune, Silk
+  Touch, block experience, exhaustion and statistics; `/gamemode` and spawn
+  protection ([scope and limits](docs/reference/block-breaking.md)).
+- Block editing, structural updates, doors, trapdoors, fence gates,
   buckets, scheduled water/lava, fire, live lighting and supported random ticks.
 - Player inventory and 2×2 crafting; a native 3×3 crafting-table menu with recipe
   remainders, shift crafting and real shared-inventory transactions.
@@ -263,12 +267,13 @@ packet interleaving remain unfinished. Current fixed-checklist indicators are
 56/100 code and 51/100 Main integration at `scope_version: 1`.
 
 The newer bounded stage implements creative removal
-of a **closed single dry chest or closed barrel**. It prepares all 27 owned
+of a **closed single dry chest or closed barrel** (since #35 also double and
+waterlogged chests, survival drops and unresolved loot). It prepares all 27 owned
 slots, actual item entities, level RNG and shared entity IDs using an opaque
 container identity and a privately drained staging clone, with native source
 history linked to the final world transition. This path creates neither XP nor
-the container block's creative loot. Actual open menus, double/waterlogged
-chests, unresolved loot and comparator receivers remain rejected boundaries.
+the container block's creative loot. Actual open menus and comparator receivers
+remain rejected boundaries.
 The full Main build and [focused local removal flow](docs/validation/container-removal-flow.json)
 passed for source `be2582a9ea032205c3885fd04e10ff1419d63fb9`: the sword guard
 preserved contents, both closed block types produced real Items and became air,
@@ -279,8 +284,7 @@ Public gameplay remains unverified because the external status probe fails DNS.
 See the [deployment observation](docs/validation/railway-preview.json) and the
 [container-removal source ledger](docs/reference/container-removal.md).
 
-Comparator receivers, Mending repairs, custom datapacks and survival furnace
-breaking remain unsupported. Menu actions combining output XP with item drops
+Comparator receivers and custom datapacks remain unsupported. Menu actions combining output XP with item drops
 are still rejected before commit. The recipe catalog represents the captured
 default vanilla data.
 
@@ -381,16 +385,16 @@ The fixed planning checklist has **100 named, unweighted delivery items** at
 
 | Checklist indicator | Recorded implementation scope |
 | --- | ---: |
-| Native code deliveries | **58/100** |
-| Deliveries connected to the main server | **53/100** |
+| Native code deliveries | **60/100** |
+| Deliveries connected to the main server | **55/100** |
 
 These are **planning-checklist indicators**, not percentages of Minecraft's
 functional compatibility, engineering effort or remaining time. Partial features
 can be implemented without completing a broader checklist item. The machine
 readable source of truth is [`progress/checklist.json`](progress/checklist.json).
 The denominator and definition change only with an explicit scope-version change.
-The increment closes the existing `network.5` delivery; it does not redefine
-other rows or establish a percentage of full Minecraft compatibility.
+The latest increment closes the existing `block_interactions.4` and
+`commands_data.5` deliveries; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
 
 ## Development
 

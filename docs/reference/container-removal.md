@@ -112,9 +112,12 @@ The initial supported removal scope is an owned, closed **single dry chest** or
 closed barrel in the existing creative-player profile. Before touching RNG or
 publishing effects, the native host must verify the actual container identity,
 all 27 canonical stacks, viewer/menu ownership, the original state and the
-replacement. Open viewers, double-chest callbacks, unresolved loot tables and
-waterlogged chest replacement remain explicit unsupported boundaries until
-their real owners are connected.
+replacement. Open viewers remain an explicit unsupported boundary until their
+real owner is connected.
+
+#35 extended this scope: survival breaking with the block's own loot, double and
+waterlogged chests, and unresolved loot tables now use the shared transaction in
+`src/main_block_break.rs` ([block breaking](block-breaking.md)).
 
 Comparator notification still requires the source horizontal scan and real
 world-query ownership. A supported empty-receiver path can establish that no
