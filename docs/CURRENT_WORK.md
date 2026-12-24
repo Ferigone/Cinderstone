@@ -5,6 +5,10 @@ an experimental native Rust implementation. Full vanilla compatibility is not
 complete. The current supported player profile is an alive, unmounted creative
 player in the native flat world, without active status effects.
 
+The project is built, run and verified locally. Railway is no longer used since
+24 December 2026 and there is no public endpoint. Entries below that leave hosted
+checks to #19 or describe hosted releases are historical; they are not open work.
+
 ## Player title display commands (#217)
 
 Permission2 player/console `/title` supports clear/reset/title/subtitle/actionbar
@@ -975,23 +979,21 @@ Crafting a furnace item in that report did **not** validate furnace cooking.
 Those historical results do not validate the current furnace integration binary.
 Comprehensive conformance and equal-workload performance validation remain deferred.
 
-## Publication and deployment
+## Publication
 
 Normal source files are published in the public
 [Ferigone/Cinderstone repository](https://github.com/Ferigone/Cinderstone) on
 `master`, with an English README and roadmap. Source archives are not committed.
-Railway follows that unpinned branch automatically, using one replica and a
-persistent `/data` volume.
+Nothing deploys that branch: the former Railway preview is no longer used. The
+last release observed there was `46699d2` of 3 November 2026.
 
-Preview address: **`hopper.proxy.rlwy.net:24418`**, for Minecraft Java **1.21**.
-The preview accepts offline accounts with `MC_ONLINE_MODE=false`; nicknames are
+The preview accepted offline accounts with `MC_ONLINE_MODE=false`; nicknames are
 not authenticated, and name-derived UUIDs do not automatically reuse existing
 online-account data. The image default remains `MC_ONLINE_MODE=true`.
 
 The configuration lifecycle release reached successful automatic deployment
 `cb51f40a-c758-4734-8dc1-1826dc400328`, with one running replica and native offline
 listening on `0.0.0.0:25565` at 15:25:08 Europe/Warsaw on 1 November 2026. The
-existing persistent volume is retained. The
 [deployment observation](validation/railway-preview.json) records hosted startup
 separately from local protocol-client behavior. No public PLAY join is recorded
 for this release; the earlier join remains explicitly historical. A fresh

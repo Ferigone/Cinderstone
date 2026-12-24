@@ -55,7 +55,7 @@ ENV MC_BIND=0.0.0.0 \
     MC_ONLINE_MODE=true \
     MC_DIFFICULTY=easy
 EXPOSE 25565/tcp
-# Persistent /data is mounted by Railway service configuration.
+# Mount a persistent volume at /data; see docs/DEPLOYMENT.md.
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/app/deploy/start.sh"]
 CMD []
