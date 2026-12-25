@@ -12,3 +12,5 @@ pub mod attributes;
 pub mod damage_types;
 pub mod death_message;
 pub mod enchantment_effects;
+#[cfg(test)]
+mod enchantment_owners;

@@ -2,8 +2,7 @@
 //! `ServerboundInteractPacket` and `Player.attack` against other players.
 //!
 //! No other entity in the native world can be attacked. Interacting with one
-//! has no effect either, because no item or player answers it. Without an owner
-//! are the smash of a mace, which hits like any other weapon here, and Thorns.
+//! has no effect either, because no item or player answers it.
 use super::*;
 use crate::main_player_damage::{knockback, DamageSource, SourceEntity};
 use mc121_rust::{
@@ -16,6 +15,8 @@ use mc121_rust::{
     equipment::EquipmentSlot,
     geometry::{vanilla_cos, vanilla_sin},
 };
+#[path = "main_player_attack_effects.rs"]
+mod effects;
 
 const DAMAGE_INDICATOR: i32 = 6;
 const SWEEP_ATTACK: i32 = 61;
@@ -50,23 +51,9 @@ impl Interaction {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct AttackOutcome {
-    /// The inventory slot of the weapon and how much the hit wears it.
-    wear: Option<(usize, i32)>,
     pub stops_sprinting: bool,
     /// The client attacked something that no vanilla client can.
     pub invalid: bool,
-}
-
-/// The attack-relevant kind of a held item and what one hit wears off it.
-fn weapon_wear(stack: &ItemStack) -> Option<i32> {
-    let name = inventory::item_name(stack.item_id).filter(|_| !stack.is_empty())?;
-    if name.ends_with("_sword") || matches!(name, "trident" | "mace") {
-        Some(1)
-    } else if ["_pickaxe", "_axe", "_shovel", "_hoe"].iter().any(|kind| name.ends_with(kind)) {
-        Some(2)
-    } else {
-        None
-    }
 }
 
 fn particles(at: Vec3, spread: [f32; 3], speed: f32, count: i32, kind: i32) -> Packet {
@@ -101,8 +88,18 @@ impl LivePlayers {
         Ok(())
     }
 
-    /// `Player.attack(target)` for two registered players.
-    fn attack_player(&mut self, id: i32, target: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<AttackOutcome> {
+    /// `Player.attack(target)` for two registered players. `deaths` runs
+    /// `ServerPlayer.die` for the victims, whose items drop before anything
+    /// answers the hit. The attacker, whom Thorns can kill, dies after the hit:
+    /// the weapon in the drops has its wear then, as in the original.
+    fn attack_player(&mut self, id: i32, target: i32, events: &broadcast::Sender<PlayerEvent>,
+        deaths: &mut dyn FnMut(&mut LivePlayers)) -> Result<AttackOutcome> {
+        let mut victims_die = |players: &mut LivePlayers| -> Result<()> {
+            let attacker = players.combat(id)?.died.take();
+            deaths(players);
+            players.combat(id)?.died = attacker;
+            Ok(())
+        };
         let attacker = self.registry.get(id).context("attacker missing")?.clone();
         let body = self.player_motion_runtime.physical(id).context("attacker body missing")?.clone();
         let equipment = self.player_equipment(id)?;
@@ -124,9 +121,7 @@ impl LivePlayers {
         let full = scale > 0.9;
         let rush = sprinting && full;
         if rush { self.play_player_sound(None, at, "player.attack.knockback", 1., events)?; }
-        if !weapon.is_empty() && inventory::item_name(weapon.item_id) == Some("mace") && body.fall_distance > 1.5 {
-            main_world_interactions::report_once("attack_effect_unavailable", "mace smash");
-        }
+        if effects::can_smash(&weapon, &body) { damage += enchantment_effects::mace_damage_bonus(&weapon, body.fall_distance)?; }
         let critical = full && body.fall_distance > 0. && !body.on_ground() && !body.was_touching_water && !sprinting
             && !self.has_effect(id, BLINDNESS);
         if critical { damage *= 1.5; }
@@ -141,6 +136,7 @@ impl LivePlayers {
             self.play_player_sound(None, at, "player.attack.nodamage", 1., events)?;
             return Ok(AttackOutcome::default());
         }
+        victims_die(self)?;
 
         let turn = body.position.yaw * (std::f32::consts::PI / 180.);
         let (sin, cos) = (vanilla_sin(turn), vanilla_cos(turn));
@@ -156,18 +152,14 @@ impl LivePlayers {
         if sweep {
             let swept = 1. + self.attribute(id, PlayerAttribute::SweepingDamageRatio)? as f32 * damage;
             let area = self.player_motion_runtime.physical(target).context("attacked body missing")?.bounds.inflate(Vec3::new(1., 0.25, 1.));
-            let near = self.player_motion_runtime.players.iter()
-                .filter(|(other, entry)| **other != id && **other != target
-                    && entry.motion.physical.bounds.intersects(&area)
-                    && entry.motion.physical.position_vec().subtract(at).length_squared() < 9.)
-                .map(|(other, _)| *other).collect::<Vec<_>>();
-            for other in near {
-                let gone = self.combat(other)?.removed || self.registry.get(other).map_or(true, |player| player.gamemode == 3);
-                if gone || self.allied(id, other) { continue; }
+            for other in self.players_in(&area) {
+                let near = self.player_motion_runtime.physical(other).context("swept body missing")?
+                    .position_vec().subtract(at).length_squared() < 9.;
+                if other == id || other == target || !near || self.allied(id, other) { continue; }
                 self.knock_player_back(other, f64::from(0.4_f32), f64::from(sin), f64::from(-cos))?;
-                // Fire Aspect follows even a hit that did nothing.
                 self.hurt_registered_player(other, source, enchanted(swept)? * scale, events);
-                self.ignite_player(other, &weapon)?;
+                victims_die(self)?;
+                self.post_attack_effects(id, other, &weapon, events)?;
             }
             self.play_player_sound(None, at, "player.attack.sweep", 1., events)?;
             let front = Vec3::new(at.x - f64::from(sin), body.bounds.min_y + f64::from(body.height) * 0.5, at.z + f64::from(cos));
@@ -191,11 +183,7 @@ impl LivePlayers {
         }
         if bonus > 0. { self.broadcast_from(id, shine(5), events)?; }
 
-        self.ignite_player(target, &weapon)?;
-        if let Some(wear) = weapon_wear(&weapon) {
-            let slot = self.containers.get(&id).context("attacker inventory missing")?.read(|menu| 36 + menu.inventory.selected_hotbar() as usize)?;
-            outcome.wear = Some((slot, wear));
-        }
+        self.finish_hit(id, target, &weapon, events)?;
         let dealt = health - self.player_health(target).unwrap_or(0.);
         self.award_custom_stat(id, attacker.profile.uuid, "minecraft:custom", "minecraft:damage_dealt", (dealt * 10. + 0.5).floor() as i32);
         if dealt > 2. {
@@ -206,33 +194,6 @@ impl LivePlayers {
         let lifecycle = self.player_lifecycle.get_mut(&attacker.profile.uuid).context("attacker lifecycle missing")?;
         main_player_food::cause_exhaustion(lifecycle, 0.1);
         Ok(outcome)
-    }
-    /// `ItemStack.hurtEnemy` and `postHurtEnemy` of the attacker's weapon.
-    fn wear_weapon(&mut self, id: i32, slot: usize, wear: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
-        let uuid = self.registry.get(id).context("attacker missing")?.profile.uuid;
-        let item = self.containers.get(&id).context("attacker inventory missing")?
-            .read(|menu| menu.inventory.slot(slot).map(|stack| stack.item_id))?.context("weapon slot missing")?;
-        if let Some(name) = inventory::item_name(item) {
-            let name = mc121_rust::loot::facts::canonical(name);
-            self.award_custom_stat(id, uuid, "minecraft:used", &name, 1);
-        }
-        self.wear_item(id, slot, wear, 47, events)?;
-        Ok(())
-    }
-    /// Fire Aspect of `EnchantmentHelper.doPostAttackEffects`.
-    fn ignite_player(&mut self, id: i32, weapon: &ItemStack) -> Result<()> {
-        let seconds = enchantment_effects::fire_aspect_seconds(weapon)?;
-        if seconds <= 0. { return Ok(()); }
-        let burning = self.attribute(id, PlayerAttribute::BurningTime)?;
-        let body: &mut EntityPhysicalState = &mut self.player_motion_runtime.players.get_mut(&id).context("burning body missing")?.motion.physical;
-        let ticks = (f64::from((seconds * 20.).floor()) * burning).ceil() as i32;
-        if body.remaining_fire_ticks < ticks {
-            body.remaining_fire_ticks = if body.invulnerable { ticks.min(1) } else { ticks };
-            if let Some(lifecycle) = self.player_lifecycle.get_mut(&body.uuid) {
-                lifecycle.remaining_fire_ticks = body.remaining_fire_ticks;
-            }
-        }
-        Ok(())
     }
 }
 
@@ -262,13 +223,9 @@ impl Server {
         }
         if invalid { return Ok(AttackOutcome { invalid: true, ..AttackOutcome::default() }); }
         if gone || players.is_dead(id) { return Ok(AttackOutcome::default()); }
-        let result = players.attack_player(id, interaction.target, &self.entity_events);
+        let result = players.attack_player(id, interaction.target, &self.entity_events,
+            &mut |players| self.process_deaths_locked(&mut world, players, now, border));
         self.process_deaths_locked(&mut world, players, now, border);
-        // The death message still names a weapon that breaks on this hit.
-        let result = result.and_then(|outcome| {
-            if let Some((slot, wear)) = outcome.wear { players.wear_weapon(id, slot, wear, &self.entity_events)?; }
-            Ok(outcome)
-        });
         // An owner that refuses one part of a hit does not end the connection.
         Ok(result.unwrap_or_else(|error| {
             eprintln!("{}", json!({"event":"player_attack_incomplete","entity_id":id,"target":interaction.target,"reason":format!("{error:#}")}));

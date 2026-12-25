@@ -9,7 +9,7 @@ use mc121_rust::{
     entity_move::{self, EntityMoveWorld, ProfileEvent},
     entity_state::EntityPhysicalState,
     main_player_motion::{
-        FallParticles, PlayerBodyTickHooks, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks,
+        FallParticles, PlayerBodyTickHooks, PlayerImpulseContext, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks,
         PlayerMoveHooks, PlayerTeleportRequest,
     },
     player_body::{self, PlayerBodyHooks, PlayerBodyPhase, PlayerBodyState},
@@ -415,8 +415,8 @@ impl PlayerMotionHooks for BodyHooks<'_> {
     fn food_exhaustion(&mut self, s: &EntityPhysicalState, amount: f32) -> Result<()> {
         self.motion(|h| h.food_exhaustion(s, amount))
     }
-    fn fall_on(&mut self, s: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
-        self.motion(|h| h.fall_on(s, fall_distance))
+    fn fall_on(&mut self, s: &EntityPhysicalState, fall_distance: f32, impulse: &mut PlayerImpulseContext) -> Result<()> {
+        self.motion(|h| h.fall_on(s, fall_distance, impulse))
     }
     fn hit_ground(&mut self, s: &EntityPhysicalState, b: u32) -> Result<()> {
         self.motion(|h| h.hit_ground(s, b))?;

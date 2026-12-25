@@ -1261,6 +1261,7 @@ impl Server {
         if let Some(distance) = players.player_motion_runtime.fall_distance(id) {
             lifecycle.fall_distance = distance;
         }
+        if let Some(entry) = players.player_motion_runtime.players.get(&id) { lifecycle.impulse = entry.motion.save_impulse(); }
         if let Some(effects) = players.player_effects.get(&id) {
             lifecycle.active_effects = effects.save();
             lifecycle.attributes = effects.attributes.save();

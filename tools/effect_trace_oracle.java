@@ -153,7 +153,7 @@ public class effect_trace_oracle {
       case "getBlockEntity": return null;
       case "hasChunk": return Boolean.TRUE;
       case "getChunkForCollisions": return self;
-      case "getEntities": return new ArrayList<>();
+      case "getEntities": return near(a);
       case "getGameRules": return rules;
       case "getGameTime": return gameTime;
       case "getDayTime": return 1000L;
@@ -167,7 +167,7 @@ public class effect_trace_oracle {
       case "adjustSpawnLocation": return a[1];
       case "getChunkSource": return chunks;
       case "isVillage": return Boolean.FALSE;
-      case "broadcast": return null;
+      case "broadcast", "broadcastAndSend": return null;
       case "tickRateManager": return tickRate;
       case "isDemo": return Boolean.FALSE;
       case "isDedicatedServer": return Boolean.TRUE;
@@ -194,6 +194,16 @@ public class effect_trace_oracle {
       case "leave hurt": calls.pop().add((Boolean) a[0]); return null;
       default: return loot_oracle.hook(name, self, a);
     }
+  }
+
+  /** Other entities of the level, empty here; melee_enchantment_oracle fills it. */
+  static final List<Entity> others = new ArrayList<>();
+
+  @SuppressWarnings("unchecked")
+  static List<Entity> near(Object[] a) {
+    List<Entity> out = new ArrayList<>();
+    for (Entity e : others) if (e != a[0] && e.getBoundingBox().intersects((net.minecraft.world.phys.AABB) a[1]) && ((java.util.function.Predicate<Entity>) a[2]).test(e)) out.add(e);
+    return out;
   }
 
   static BlockState block(BlockPos p) { return (p.getY() < SPAWN.getY() ? Blocks.STONE : Blocks.AIR).defaultBlockState(); }
@@ -276,6 +286,7 @@ public class effect_trace_oracle {
     }));
     chunks = unsafe.allocateInstance(stub(loader, "EffectChunks", "net/minecraft/server/level/ServerChunkCache", new String[][] {
       {"broadcast", "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/network/protocol/Packet;)V"},
+      {"broadcastAndSend", "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/network/protocol/Packet;)V"},
     }));
     scoreboard = new ServerScoreboard(server);
     tickRate = new ServerTickRateManager(server);

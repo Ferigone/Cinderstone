@@ -7,6 +7,8 @@ use mc121_rust::{
     furnace::FurnaceKind,
     player_stats::{StatKey, ITEM_DROPPED},
 };
+#[path = "main_melee_tests.rs"]
+mod melee;
 
 struct TestServer {
     server: Arc<Server>,
