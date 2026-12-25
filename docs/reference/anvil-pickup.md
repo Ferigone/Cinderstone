@@ -58,11 +58,8 @@ InventoryMenu's cursor), current anvil inputs/result/cursor and candidate with
 the central recursive FOOD component20 admission policy. Stable prototype food
 is allowed. An unresolved explicit FoodProperties/nested ItemStack identity
 fails before `Inventory.add`; the guard never strips components, replaces a
-stack or changes `Inventory.timesChanged`. The actual context's initial
-unenchanted profile also rejects nonempty ordinary/stored enchantment maps
-(components9/23, recursively through item contents) with the typed
-`UnsupportedAnvilEnchantmentContext`; preserved protocol IDs do not establish
-the unavailable actual configured holder identity. Empty maps remain allowed.
+stack or changes `Inventory.timesChanged`. Enchanted stacks are
+admitted.
 The guard additionally prepares and drops a read-only current-menu sync plan
 to validate active lifetime, hidden baselines and checked revision, and resolves
 the actual inventory/candidate stack-limit queries before pickup. Root must call it for the actual
@@ -100,8 +97,7 @@ does not manufacture another `Inventory.setChanged` callback.
 ## Focused verification and limits
 
 The admission regression covers unresolved candidate FOOD identity, the actual
-retained external cursor, accepted stable-prototype food, unavailable incoming
-enchantment-holder rejection and observational
+retained external cursor, accepted stable-prototype food, an admitted enchanted candidate and observational
 nonmutation of the candidate and canonical inventory counter. The focused flow
 uses real `MenuSync` encoding and `MainGameplayFrame` criteria against one
 borrowed inventory: failed foreign-player preflight produces no observation,

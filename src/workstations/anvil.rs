@@ -50,8 +50,8 @@ pub trait AnvilEnchantmentSession: Debug {
     /// EnchantmentHelper.getEnchantments(addition): stored only for the exact
     /// enchanted-book item, normal otherwise; preserve actual map entry order.
     fn incoming_entries(&self) -> Result<Vec<AnvilEnchantmentEntry>>;
-    /// True only when the actual holder/hash/map owner certifies that order.
-    /// Protocol IDs, wire order and lexicographic sorting are not certificates.
+    /// True when the owner stands for its order of several entries. Java walks
+    /// a map hashed by holder identity, whose order differs between two runs.
     fn incoming_encounter_order_certified(&self) -> bool;
     /// Actual current mutable-map key encounter order, after previous setters.
     fn current_holders(&self) -> Result<Vec<AnvilEnchantmentHolder>>;
@@ -194,7 +194,7 @@ pub fn validate_name(name: &JavaString) -> Option<JavaString> {
     (units.len() <= 50).then(|| JavaString::from_utf16_lossless(units))
 }
 
-fn is_blank(name: &JavaString) -> bool {
+pub(crate) fn is_blank(name: &JavaString) -> bool {
     // StringUtil.isBlank uses Character.isWhitespace OR isSpaceChar on Java
     // UTF-16 units. None of these predicates include supplementary code points.
     name.iter_units().all(|unit| {
@@ -336,7 +336,7 @@ fn compute_result(
                 let entries = session.incoming_entries()?;
                 ensure!(
                     entries.len() <= 1 || session.incoming_encounter_order_certified(),
-                    "multiple anvil enchantments require actual holder-map encounter order"
+                    "the owner of several anvil enchantments does not stand for their order"
                 );
                 let mut accepted = false;
                 let mut rejected = false;

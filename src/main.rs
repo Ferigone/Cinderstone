@@ -100,6 +100,7 @@ mod main_item_use;
 mod main_player_body;
 mod main_kill_command;
 mod main_effect_command;
+mod main_enchant_command;
 mod main_player_attack;
 mod main_player_damage;
 mod main_player_death;
@@ -1495,19 +1496,6 @@ impl Server {
         operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
         creative_attempt: Option<(i16, ItemStack)>,
     ) -> Result<()> {
-        self.execute_menu_action_with_candidate(
-            id, container, operation, creative_attempt, None,
-        ).await
-    }
-
-    async fn execute_menu_action_with_candidate(
-        &self,
-        id: i32,
-        container: &SharedContainer,
-        operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
-        creative_attempt: Option<(i16, ItemStack)>,
-        candidate: Option<ItemStack>,
-    ) -> Result<()> {
         let _operation = self.chat_dispatch.lock().await;
         let game_time = self
             .clock
@@ -1538,25 +1526,6 @@ impl Server {
             return Ok(());
         };
         let (uuid, position, pose) = (player.profile.uuid, player.position, player.metadata.pose);
-        if let Some(candidate) = &candidate {
-            if players.anvils.has_open(id) {
-                if let Err(error) = main_anvil_context::require_anvil_stack_context(candidate) {
-                    if !error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>() {
-                        return Err(error);
-                    }
-                    eprintln!("{}", json!({
-                        "event":"native_component_admission_refused", "entity_id":id,
-                        "packet_id":0x32, "reason":format!("{error:#}"),
-                    }));
-                    // Selection, refusal and genuine retained-state recovery
-                    // share the same actual operation/world/player interval.
-                    self.resync_native_anvil_locked(
-                        &mut world, &mut players, id, game_time, border,
-                    )?;
-                    return Ok(());
-                }
-            }
-        }
         let mut staged_gate = None;
         if let Some((slot, stack)) = &creative_attempt {
             stack.validate_creative()?;
@@ -1882,8 +1851,7 @@ impl Server {
                     if let Some(candidate) = candidate {
                         match anvils.preflight_inventory_pickup(id, pickup, inventory, candidate, hooks) {
                             Ok(()) => Ok(ExternalMenuPickupResult::Admit),
-                            Err(error) if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                                || error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
+                            Err(error) if error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
                                 Ok(ExternalMenuPickupResult::Refuse),
                             Err(error) => Err(error),
                         }
@@ -4567,11 +4535,8 @@ async fn play(
                             finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                             continue;
                         }
-                        // A detached admission observation of the actual packet
-                        // stack; mutation still owns the decoded stack below.
-                        let candidate=stack.clone();
                         let recipe_context=server.crafting_context(entity_id)?;
-                        let result=server.execute_menu_action_with_candidate(entity_id,&container,|menu| {
+                        let result=server.execute_menu_action(entity_id,&container,|menu| {
                             let mut packets=Vec::new();
                             match menu.inventory.set_creative_slot(slot, stack)? {
                                 CreativeSlotAction::Assigned{slot} => {
@@ -4582,7 +4547,7 @@ async fn play(
                                 CreativeSlotAction::Drop(_) | CreativeSlotAction::Ignored => {},
                             }
                             Ok(ClickOutcome{packets,..ClickOutcome::default()})
-                        },None,Some(candidate)).await;
+                        },None).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },
                     0x24 => {

@@ -54,6 +54,7 @@ pub mod item_damage;
 pub mod item_effects;
 pub mod item_entity;
 pub mod item_host;
+pub mod item_names;
 pub mod item_nbt;
 pub mod item_use;
 pub mod item_replication;

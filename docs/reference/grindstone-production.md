@@ -142,8 +142,9 @@ the same current owner immediately after Collect and retains source listener
 encounter order. Its private packet batch is published after callbacks under
 the empty-criteria profile; arbitrary packet-publishing/reentrant callbacks are
 not certified. Reach/refusal/full-resync/pickup paths remain unexercised here.
-Multi-target drag still requires its actual Slot-identity HashSet encounter
-owner and remains unsupported.
+The server does the
+targets in ascending slot order; the original's order follows the identity
+hashes of its Slot objects and differs between runs.
 
 ## Separate actual runtime records
 

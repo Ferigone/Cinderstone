@@ -136,9 +136,8 @@ lookups only. Production opening, binding to the live level/player, ordered
 slot/counter/source callbacks, item ownership, actual sound RNG/audience,
 drop creation, pickup synchronization, removal and persistence remain with
 their assigned Main owners. No XP, crafted-item statistic, advancement or
-recipe callback is invented here. In particular, the pattern provider does not
-provide Java Slot identity-HashSet order for a completed multi-target drag.
-That context must remain unsupported until its real owner exists.
+recipe callback is invented here. The order of a drag over several
+slots is `loom_drag_order` in `src/main_loom_dispatch.rs`.
 
 Validation performed by this stage: unchanged original bootstrap item/tag and
 sound queries, direct source inspection, actual captured-tags decoding with

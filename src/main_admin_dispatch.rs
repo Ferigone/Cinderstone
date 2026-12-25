@@ -211,6 +211,9 @@ impl Server {
         if say_line.split_whitespace().next()==Some("effect"){
             drop(owner);return self.execute_effect_command(say_line,source_id,source.permission_level);
         }
+        if say_line.split_whitespace().next()==Some("enchant"){
+            drop(owner);return self.execute_enchant_command(say_line,source_id,source.permission_level);
+        }
         if say_line.split_whitespace().next()==Some("attribute"){
             drop(owner);return self.execute_attribute_command(say_line,source_id,source.permission_level);
         }

@@ -169,8 +169,7 @@ impl Server {
         if let Err(error) = shared.read(|menu| {
             main_anvil_context::require_anvil_inventory_context(&menu.inventory)
         })? {
-            if !error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                && !error.is::<main_workstation_components::UnsupportedFoodIdentity>() {
+            if !main_anvil_context::is_anvil_refusal(&error) {
                 return Err(error);
             }
             eprintln!("{}", json!({
@@ -239,8 +238,7 @@ impl Server {
             }
         };
         if let Err(error) = previous_admission {
-            if !error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                && !error.is::<main_workstation_components::UnsupportedFoodIdentity>() {
+            if !main_anvil_context::is_anvil_refusal(&error) {
                 return Err(error);
             }
             // Refusal retains the original actual menu and repairs only that
@@ -481,9 +479,7 @@ impl Server {
         trigger: &'static str,
         error: anyhow::Error,
     ) -> Result<()> {
-        if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-            || error.is::<main_anvil_context::UnsupportedAnvilProfile>()
-            || error.is::<main_workstation_components::UnsupportedFoodIdentity>() {
+        if main_anvil_context::is_anvil_refusal(&error) {
             self.resync_native_anvil_locked(world, players, id, now, border)
                 .with_context(|| {
                     format!("anvil candidate failed ({error:#}); retained recovery unavailable")

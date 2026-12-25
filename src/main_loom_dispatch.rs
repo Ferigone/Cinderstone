@@ -250,13 +250,10 @@ impl Server {
     }
 }
 
-/// The actual native context can support the unique encounter order for zero
-/// or one target. Several targets require the real Java Slot-identity HashSet
-/// owner; the BTreeSet's sorted indices cannot replace that encounter order.
-pub(super) fn loom_unambiguous_drag_order(targets: &BTreeSet<usize>) -> Result<Vec<usize>> {
+/// Java walks a HashSet of Slots hashed by identity, so any order is one of its
+/// orders, and the count per slot does not depend on it.
+pub(super) fn loom_drag_order(targets: &BTreeSet<usize>) -> Result<Vec<usize>> {
     ensure!(targets.iter().all(|slot| *slot < 40), "invalid actual loom drag target");
-    ensure!(targets.len() <= 1,
-        "multi-target loom drag requires its actual Slot-identity HashSet encounter owner");
     Ok(targets.iter().copied().collect())
 }
 
@@ -270,4 +267,15 @@ pub(super) fn loom_open_screen(window: u8) -> Result<Packet> {
         .varint(WorkstationKind::Loom.protocol_id())
         .raw(&title.encode_network_anonymous()?);
     Ok(Packet { id: 0x33, payload: payload.into_inner() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_visits_every_target_once() {
+        assert_eq!(loom_drag_order(&BTreeSet::from([30, 4, 12])).unwrap(), [4, 12, 30]);
+        assert!(loom_drag_order(&BTreeSet::from([40])).is_err());
+    }
 }

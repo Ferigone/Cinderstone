@@ -52,8 +52,8 @@ rerun those notifications.
 
 The bounded path uses the existing actual alive native creative/body profile,
 real block/reach access, native callback-world/chunk/rain facts and configured
-default enchantment registry. Multi-slot quick-craft rejects the unresolved
-original Slot-identity HashSet order. Spectator clicks and explicit refusal
+default enchantment registry. Quick-craft over several slots does them
+in ascending slot order; the original's identity-hash order differs between runs. Spectator clicks and explicit refusal
 recovery use the genuine retained `broadcast_full_state` transaction delivered
 by PR76; initialize/fake clicks/incremental sends are not substituted. Unknown
 component identity and custom/reentrant callbacks
