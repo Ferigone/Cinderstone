@@ -395,8 +395,7 @@ functional compatibility, engineering effort or remaining time. Partial features
 can be implemented without completing a broader checklist item. The machine
 readable source of truth is [`progress/checklist.json`](progress/checklist.json).
 The denominator and definition change only with an explicit scope-version change.
-The latest increment closes the existing `survival_combat.3` delivery and the main
-server side of `survival_combat.2`; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
+The latest increment closes the existing `survival_combat.4` delivery; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
 
 ## Development
 

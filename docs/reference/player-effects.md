@@ -16,7 +16,7 @@ server does for `survival_combat.4`, how it was checked, and what it leaves out.
 | Reach and luck | `block_interaction_range` and `entity_interaction_range` for blocks, players and menus; `luck` for loot | `src/main.rs`, `src/main_container_loot.rs` |
 | Items | Drinkable potions with custom effects, milk, honey, suspicious stew, ominous bottles, food effects and the turtle helmet | `src/main_item_use.rs`, `src/item_use.rs` |
 | Commands | `/effect give` and `clear`, every form of `/attribute` | `src/main_effect_command.rs`, `src/commands` |
-| Saves | Effects, attribute bases and permanent modifiers survive leaving, a restart, and the `player.dat` import and export; a respawn keeps base values and drops effects | `src/player_nbt.rs`, `src/player_data.rs` |
+| Saves | Effects, attribute bases and permanent modifiers survive leaving, a restart, and the `player.dat` import and export; a respawn keeps base values and drops effects. As in Java, the base movement speed comes from the abilities at login | `src/player_nbt.rs`, `src/player_data.rs` |
 
 A held or worn item with a reach modifier no longer closes a workstation menu: the
 menu now uses the real attribute.
@@ -46,14 +46,15 @@ An outcome without an owner (see the limits) is skipped and logged once as
   original walks its effects by an identity hash that differs in every run. Not
   compared: the sounds of putting on armor, the second chat line of a syntax error,
   the packets about the bystander itself, repeats when a bystander starts to see the
-  player, and what a respawned player picks up.
+  player, what a respawned player picks up, and, for logging in again, everything
+  but effects and attributes.
 - `tools/survival_effects_flow.mjs` measures digging with Haste and Mining Fatigue,
   hits with Strength and Resistance, a fall with and without Slow Falling, a totem,
   an invisible player that sneaks, and effects, a changed base value and extra
   health after a restart ([recorded report](../validation/survival-effects-flow.json)).
 - `fixtures/effect-trace-vectors.json` holds 140 traces recorded from a player
   object of the original code (`tools/effect_trace_generate.py`). 139 are
-  reproduced bit for bit; the one with a totem and Wither is left out, because the
+  reproduced: state and numbers bit for bit, and the effect packets and sounds; the one with a totem and Wither is left out, because the
   library test has no totem. The outcome of protection after a hit is taken from
   the recording.
 - `fixtures/item-effect-components-vectors.json` covers the network, disk and

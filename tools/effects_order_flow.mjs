@@ -35,14 +35,17 @@ const SKIPPED = line => /"command\.context\.here"/.test(line) || EQUIP_SOUNDS.ha
 // another one in every run. Whether an attribute goes out before or after the
 // entity data depends on the tick in which a command arrives. A bystander that
 // starts to see the player gets everything, and what is still dirty once more.
+// Updates of one effect stay in their order; only different effects may swap.
+const effectOf = line => line.split(' ').slice(0, 3).join(' ');
+const inOrder = lines => lines.map((line, n) => [effectOf(line), n, line]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]).map(entry => entry[2]);
 function comparable(lines, paired) {
   const parts = {effects: [], attributes: [], data: [], sounds: [], rest: []};
   for (const line of lines) {
     if (/^(remove_)?effect /.test(line)) {
       const last = parts.effects.at(-1), kind = line.split(' ')[0];
       // A turtle helmet renews its effect in every tick of the stage.
-      if (last?.kind === kind && last.lines.includes(line)) continue;
-      if (last?.kind === kind) last.lines = [...last.lines, line].sort(); else parts.effects.push({kind, lines: [line]});
+      if (last?.kind === kind && last.lines.findLast(l => effectOf(l) === effectOf(line)) === line) continue;
+      if (last?.kind === kind) last.lines = inOrder([...last.lines, line]); else parts.effects.push({kind, lines: [line]});
     } else if (paired && (parts.attributes.includes(line) || parts.data.includes(line))) continue;
     else if (line.startsWith('attributes ')) parts.attributes.push(line);
     else if (line.startsWith('metadata ')) parts.data.push(line);
@@ -175,7 +178,7 @@ async function record(label, port, launch) {
     report.respawn.player = report.respawn.player.filter(l => !l.startsWith('slot'));
     return report;
   } finally {
-    if (process.env.FLOW_LOGS) await writeFile(path.join(process.env.FLOW_LOGS, `effects-${label}.log`), log);
+    if (process.env.FLOW_LOGS) await writeFile(path.join(process.env.FLOW_LOGS, `effects-${label}.log`), log).catch(error => console.error(String(error)));
     server.kill('SIGTERM'); await until(() => false, 'stop', 15000).catch(() => {}); if (server.exitCode === null) server.kill('SIGKILL');
   }
 }

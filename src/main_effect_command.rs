@@ -82,6 +82,9 @@ impl Server {
         };
         let effects = players.player_effects.get_mut(&id).context("command attribute owner missing")?;
         let answer = attribute_operation(&mut effects.attributes, &action, &name);
+        // The next click already uses the new reach.
+        let range = effects.attributes.value(PlayerAttribute::BlockInteractionRange);
+        players.registry.set_block_interaction_range(id, range);
         drop(players);
         println!("{}", json!({"event":"attribute_command","source":source,"target":id,"result":answer.as_ref().ok().map(|answer| answer.2)}));
         match answer {

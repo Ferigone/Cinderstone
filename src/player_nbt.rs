@@ -263,7 +263,7 @@ const OPERATIONS:[&str;3]=["add_value","add_multiplied_base","add_multiplied_tot
 fn read_attribute(tag:&Tag)->Result<SavedAttribute>{
     let read=|modifier:&Tag|->Option<SavedModifier>{
         let operation=text(modifier.get("operation")?).ok()?;
-        Some(SavedModifier{id:resource(text(modifier.get("id")?).ok()?).ok()?,amount:real(modifier.get("amount")?).ok()?,
+        Some(SavedModifier{id:item_nbt::key(text(modifier.get("id")?).ok()?).ok()?,amount:real(modifier.get("amount")?).ok()?,
             operation:OPERATIONS.iter().position(|name|*name==operation)? as i32})
     };
     Ok(SavedAttribute{
@@ -347,5 +347,11 @@ mod tests {
         assert_eq!((inner.id.as_str(),inner.amplifier,inner.duration),("minecraft:speed",0,3600));
         effect.validate().unwrap();
         assert_eq!(write_effect(&effect).unwrap(),outer);
+    }
+    #[test]
+    fn a_modifier_id_may_have_an_empty_path() {
+        let saved=SavedAttribute{id:"minecraft:generic.max_health".into(),base:20.,
+            modifiers:vec![SavedModifier{id:"minecraft:".into(),amount:4.,operation:0}]};
+        assert_eq!(read_attribute(&write_attribute(&saved).unwrap()).unwrap(),saved);
     }
 }
