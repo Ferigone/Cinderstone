@@ -4,10 +4,12 @@
 //!
 //! Soul Speed is the only vanilla enchantment with location attributes. Its
 //! effects stay active until a later check fails or the boots come off, so the
-//! active set belongs to the entity and not to the stack.
+//! active set belongs to the entity and not to the stack. Frost Walker only
+//! freezes a disc of water.
 
 use super::attributes::{linear, PlayerAttribute};
 use crate::effects::attribute_instance::Operation;
+use crate::entity_state::java_floor;
 use crate::geometry::Vec3;
 use crate::placement::in_block_tag;
 use crate::player_attributes::PlayerAttributes;
@@ -33,11 +35,13 @@ pub struct Standing {
 }
 
 /// `LivingEntity.activeLocationDependentEnchantments` and `lastPos`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LocationEffects {
     speed: bool,
     efficiency: bool,
     last_block: Option<(i32, i32, i32)>,
+    /// Frost Walker discs that Main still has to freeze: position and level.
+    pub discs: Vec<(Vec3, i32)>,
 }
 
 impl LocationEffects {
@@ -87,6 +91,23 @@ impl LocationEffects {
             }
         }
     }
+}
+
+/// The blocks of a Frost Walker disc in the order in which `ReplaceDisk` visits
+/// them. It asks for water below air there, and for nobody in the way.
+pub fn frost_walker_disc(position: Vec3, level: i32) -> Vec<(i32, i32, i32)> {
+    let radius = linear(3., 1., level).clamp(0., 16.) as i32;
+    let center = (java_floor(position.x), java_floor(position.y) - 1, java_floor(position.z));
+    let mut disc = Vec::new();
+    for z in center.2 - radius..=center.2 + radius {
+        for x in center.0 - radius..=center.0 + radius {
+            let (dx, dz) = (f64::from(x) + 0.5 - position.x, f64::from(z) + 0.5 - position.z);
+            if dx * dx + dz * dz < f64::from(radius * radius) {
+                disc.push((x, center.1, z));
+            }
+        }
+    }
+    disc
 }
 
 /// The condition that the particles and the sound of Soul Speed share.
@@ -216,6 +237,17 @@ mod tests {
         let quarter = f64::from(0.6_f32) / 4.;
         assert_eq!(at, Vec3::new(1. + quarter, 2. + f64::from(0.1_f32), 3. - quarter));
         assert_eq!(velocity, Vec3::new(0.1 * f64::from(-0.2_f32), f64::from(0.1_f32), 0. * f64::from(-0.2_f32)));
+    }
+
+    #[test]
+    fn a_frost_walker_disc_lies_below_the_feet() {
+        let disc = frost_walker_disc(Vec3::new(0.5, 64., 0.5), 1);
+        // Everything closer than three blocks, row by row.
+        assert_eq!(disc.len(), 25);
+        assert_eq!((disc[0], disc[24]), ((-2, 63, -2), (2, 63, 2)));
+        assert_eq!(disc[1], (-1, 63, -2));
+        assert_eq!(frost_walker_disc(Vec3::new(0.5, 64., 0.5), 2).len(), 45);
+        assert!(frost_walker_disc(Vec3::new(-0.9, 63.5, 0.1), 1).iter().all(|at| at.1 == 62));
     }
 
     #[test]

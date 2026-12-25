@@ -13,6 +13,7 @@ server does for `survival_combat.4`, how it was checked, and what it leaves out.
 | Damage | Resistance, Fire Resistance, Strength, Weakness, absorption hearts, a changed maximum health, and the three effects of a totem | `src/main_player_damage.rs`, `src/main_player_attack.rs` |
 | Digging | Haste, Conduit Power, Mining Fatigue and the mining attributes | `src/main_block_break.rs` |
 | Movement | Speed, Slowness, Jump Boost, Levitation, Slow Falling, Dolphin's Grace, gravity, step height and safe fall distance | `src/main_player_motion.rs`, `src/player_body.rs` |
+| Boots | Soul Speed with its speed, particles, sound and wear; Frost Walker with ice that ages, melts and survives a restart | `src/combat/location_effects.rs`, `src/main_location_effects.rs`, `src/blocks/frosted_ice.rs` |
 | Reach and luck | `block_interaction_range` and `entity_interaction_range` for blocks, players and menus; `luck` for loot | `src/main.rs`, `src/main_container_loot.rs` |
 | Items | Drinkable potions with custom effects, milk, honey, suspicious stew, ominous bottles, food effects and the turtle helmet | `src/main_item_use.rs`, `src/item_use.rs` |
 | Commands | `/effect give` and `clear`, every form of `/attribute` | `src/main_effect_command.rs`, `src/commands` |
@@ -78,14 +79,17 @@ graphical-client check or a claim of complete vanilla parity.
 - **Missing sources:** splash and lingering potions, tipped arrows, beacons,
   conduits, wither roses and mobs. The brewing recipes are not used by a brewing
   stand yet. A water bottle does not turn dirt into mud.
-- Soul Speed, Frost Walker and other enchantments that act on a location or in
-  every tick have no owner. `/attribute` stores `scale`, but the hitbox stays.
+- Frost Walker freezes the water right after the tick or packet of the player, not
+  in the middle of it. Blocks whose surroundings are not loaded stay water. Soul
+  sand cannot be placed yet, so Soul Speed needs soul soil.
+- `/attribute` stores `scale`, but the hitbox stays.
 - Elytra, climbing, vehicles and spectators have no movement owner.
 - Both commands take one online name. Selectors are refused, so the feedback for
   several targets cannot appear.
 - Two effects that act in the same tick run in registry order here and in a random
   order in the original.
-- Putting on armor makes no sound.
+- Armor and offhand stacks make their equip sound when a menu click or a creative
+  slot puts them on. A right click with armor in the hand does not put it on yet.
 - The bottle of a potion that kills its drinker can be among the drops.
 - Advancement criteria about effects and used items have no listeners.
 - Players without a native body keep their effects, which do not tick.

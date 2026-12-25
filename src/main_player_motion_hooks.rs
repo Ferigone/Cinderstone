@@ -931,6 +931,7 @@ impl Server {
             },
             &self.entity_events,
         );
+        self.freeze_discs_locked(&mut world, &mut players, game_time, border);
         // A lethal fall is found by the packet that lands.
         self.process_deaths_locked(&mut world, &mut players, game_time, border);
         result

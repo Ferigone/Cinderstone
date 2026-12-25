@@ -1412,7 +1412,7 @@ mod tests {
     fn clicks_report_the_stacks_they_equip() {
         use crate::loot::enchant::new_stack;
         let mut menu = PlayerContainer::new();
-        let mut put = |menu: &mut PlayerContainer, slot: usize, item: &str| {
+        let put = |menu: &mut PlayerContainer, slot: usize, item: &str| {
             menu.set_inventory_slot(slot, new_stack(item).unwrap()).unwrap();
         };
         let slots = |outcome: ClickOutcome| {

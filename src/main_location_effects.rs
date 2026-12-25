@@ -54,19 +54,23 @@ impl LivePlayers {
             on_soul_block: location_effects::is_soul_speed_block(world.block(block.0, block.1, block.2)?),
         })
     }
-    fn boots_soul_speed(&self, id: i32) -> Result<i32> {
-        let boots = self.containers.get(&id).context("location effect inventory missing")?
-            .read(|menu| menu.inventory.slot(FEET_SLOT).cloned())?.context("feet slot missing")?;
-        soul_speed_level(&boots, EquipmentSlot::Feet)
+    fn boots(&self, id: i32) -> Result<ItemStack> {
+        self.containers.get(&id).context("location effect inventory missing")?
+            .read(|menu| menu.inventory.slot(FEET_SLOT).cloned())?.context("feet slot missing")
     }
 
     /// `EnchantmentHelper.runLocationChangedEffects` for the worn boots.
     fn run_boots(&mut self, id: i32, world: &mut WorldBackend, body: &EntityPhysicalState,
         events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
-        let level = self.boots_soul_speed(id)?;
-        if level == 0 { return Ok(()); }
+        let boots = self.boots(id)?;
+        if boots.is_empty() { return Ok(()); }
+        let frost_walker = item_enchantment_level(&boots, "minecraft:frost_walker")?;
+        let level = soul_speed_level(&boots, EquipmentSlot::Feet)?;
+        if (frost_walker, level) == (0, 0) { return Ok(()); }
         let at = self.standing(world, body)?;
         let PlayerEffects { attributes, location, .. } = self.player_effects.get_mut(&id).context("location effect owner missing")?;
+        if frost_walker > 0 && at.on_ground { location.discs.push((body.position_vec(), frost_walker)); }
+        if level == 0 { return Ok(()); }
         let roll = self.item_runtime.world_random_mut().next_f32();
         if location.run_soul_speed(level, at, roll, attributes) {
             self.wear_item(id, FEET_SLOT, 1, FEET_BROKEN, events)?;
@@ -119,7 +123,7 @@ impl LivePlayers {
     pub(super) fn tick_location_effects(&mut self, id: i32, world: &mut WorldBackend, motion: &PlayerMotion,
         events: &broadcast::Sender<PlayerEvent>) {
         logged((|| {
-            if self.boots_soul_speed(id)? == 0 { return Ok(()); }
+            if soul_speed_level(&self.boots(id)?, EquipmentSlot::Feet)? == 0 { return Ok(()); }
             let body = &motion.physical;
             let at = self.standing(world, body)?;
             let shown = location_effects::soul_speed_tick(at, body.tick_count, motion.known_movement);
@@ -139,6 +143,36 @@ impl LivePlayers {
             Ok(())
         })());
     }
+}
+
+impl Server {
+    /// The `ReplaceDisk` of Frost Walker for the steps of this packet or tick.
+    /// It edits the level, so it waits until the body of the player is back.
+    pub(super) fn freeze_discs_locked(&self, world: &mut WorldBackend, players: &mut LivePlayers, now: i64, border: CollisionBorder) {
+        let discs = players.player_effects.values_mut()
+            .flat_map(|effects| std::mem::take(&mut effects.location.discs)).collect::<Vec<_>>();
+        if discs.is_empty() { return; }
+        logged((|| {
+            let ice = placement::block_named("minecraft:frosted_ice")?;
+            for (position, level) in discs {
+                for at in location_effects::frost_walker_disc(position, level) {
+                    let chunk = (at.0.div_euclid(16), at.2.div_euclid(16));
+                    if can_freeze(world, at)? && main_block_ticks::MainBlockRuntime::halo_ready(&players.chunk_runtime, chunk) && main_world_interactions::unobstructed_by_native_entities(players, ice, at)? {
+                        players.freeze_water(world, at, now, border, &self.entity_events)?;
+                    }
+                }
+            }
+            Ok(())
+        })());
+        logged(self.finish_block_phase(world, players, now, border));
+    }
+}
+/// A water source with air above it.
+fn can_freeze(world: &mut WorldBackend, at: (i32, i32, i32)) -> Result<bool> {
+    if !(world::MIN_Y..world::MAX_Y).contains(&at.1) { return Ok(false); }
+    let above = world.block(at.0, at.1 + 1, at.2)?;
+    Ok(world.block(at.0, at.1, at.2)? == placement::block_named("minecraft:water")?
+        && entity_move::block_facts(above)?.air())
 }
 
 #[cfg(test)]
@@ -256,6 +290,95 @@ mod tests {
         assert_eq!((sound.i32()?, sound.i32()?, sound.i32()?), (4, 512, 4));
         assert_eq!((sound.f32()?, sound.f32()?, sound.i64()?), (1., 1., LegacyRandomSource::new(9).next_i64()));
         assert!(sent.try_recv().is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn frost_walker_acts_only_on_the_ground() -> Result<()> {
+        let (events, _sent) = broadcast::channel(64);
+        let mut players = standing_player(&events).await?;
+        let mut world = soul_soil_at_origin()?;
+        let mut body = players.player_motion_runtime.physical(ID).unwrap().clone();
+        let mut boots = new_stack("minecraft:diamond_boots")?;
+        enchant(&mut boots, "minecraft:frost_walker", 2)?;
+        players.containers[&ID].transact(|menu| Ok((menu.set_inventory_slot(FEET_SLOT, boots)?, vec![])))?;
+        body.set_on_ground(false);
+        players.enter_block(ID, &mut world, &body, &events);
+        assert_eq!(players.player_effects[&ID].location.discs, []);
+        body.set_on_ground(true);
+        body.set_position(Vec3::new(1.5, 64., 0.5));
+        players.enter_block(ID, &mut world, &body, &events);
+        players.enter_block(ID, &mut world, &body, &events);
+        assert_eq!(players.player_effects[&ID].location.discs, [(Vec3::new(1.5, 64., 0.5), 2)]);
+        Ok(())
+    }
+
+    /// Frosted ice from the step of a player until it is water again.
+    #[tokio::test]
+    async fn frosted_ice_ages_melts_and_survives_a_save() -> Result<()> {
+        use crate::persistence_smoke::{join, scratch, test_server};
+        use main_world_interactions::MainInteractionResult;
+        use mc121_rust::world_interactions;
+        let folder = scratch("frost-walker");
+        let server = test_server(&folder).await;
+        join(&server, 1, "Walker");
+        let spawn = server.world_spawn()?;
+        server.set_default_spawn(&mut server.players.write().unwrap(), spawn)?;
+        server.execute_gamerule_command("gamerule spawnChunkRadius 4", None, 4)?;
+        server.poll_chunk_runtime().await?;
+        let (ice, water) = (block_named("minecraft:frosted_ice")?, block_named("minecraft:water")?);
+        let border = CollisionBorder { min_x: -1e7, min_z: -1e7, max_x: 1e7, max_z: 1e7 };
+        // A basin of three by three sources in the floor.
+        let basin = (7..10).flat_map(|x| (7..10).map(move |z| (x, 63, z))).collect::<Vec<_>>();
+        let count = |world: &mut WorldBackend, name: &str| -> usize {
+            basin.iter().filter(|at| placement::placement_block_name(world.block(at.0, at.1, at.2).unwrap()).unwrap() == name).count()
+        };
+        {
+            let mut world = server.world.write().await;
+            let mut players = server.players.write().unwrap();
+            let events = basin.iter().map(|&position| world_interactions::InteractionEvent::Write {
+                position, old_state: 9, state: water, flags: 2 }).collect();
+            let plan = world_interactions::InteractionPlan { events,
+                read_set: basin.iter().map(|at| (*at, 9)).collect(), changed_positions: basin.iter().copied().collect() };
+            assert_eq!(server.commit_world_interaction(&mut world, &mut players, -1, plan)?, MainInteractionResult::Applied);
+            players.player_effects.insert(1, Default::default());
+            players.player_effects.get_mut(&1).unwrap().location.discs.push((Vec3::new(8.5, 64., 8.5), 1));
+            let now = server.clock.read().unwrap().game_time;
+            server.freeze_discs_locked(&mut world, &mut players, now, border);
+            for at in &basin { assert_eq!(world.block(at.0, at.1, at.2)?, ice); }
+            assert_eq!(world.block(6, 63, 8)?, 9);
+            assert_eq!(players.block_runtime.pending_count(), 9);
+            players.registry.remove(1);
+        }
+        // The save keeps the ice and the ticks that wait for it.
+        server.save().await?;
+        let saved: SavedWorld = serde_json::from_slice(&std::fs::read(folder.join("world.json"))?)?;
+        assert_eq!(saved.changes.iter().filter(|block| block.state == ice).count(), 9);
+        {
+            let mut players = server.players.write().unwrap();
+            let mut loaded = main_block_ticks::MainBlockRuntime::from_checkpoint(saved.block_ticks.unwrap(), true)?;
+            assert_eq!(loaded.pending_count(), 9);
+            loaded.install_falling_owner(main_falling_block_damage::NativeFallingDamageTypes::capture(&server.fixtures)?)?;
+            loaded.install_concrete_powder_owner(main_falling_block_powder::NativeConcretePowderOwner::capture(&server.fixtures)?)?;
+            players.block_runtime = loaded;
+        }
+        // No ice acts in the first three seconds.
+        let mut left = vec![];
+        for tick in 1..4000 {
+            server.clock.write().unwrap().advance();
+            server.tick_block_world().await?;
+            server.drain_world_interaction_phase().await?;
+            server.tick_fluid_world().await?;
+            server.drain_world_interaction_phase().await?;
+            let mut world = server.world.write().await;
+            if tick < 60 { for at in &basin { assert_eq!(world.block(at.0, at.1, at.2)?, ice, "{tick}"); } }
+            left.push(count(&mut world, "minecraft:frosted_ice"));
+            if left.last() == Some(&0) { break; }
+        }
+        assert_eq!(left.last(), Some(&0), "ice is left");
+        assert!(left.is_sorted_by(|before, after| before >= after), "{left:?}");
+        assert_eq!(count(&mut *server.world.write().await, "minecraft:water"), 9);
+        std::fs::remove_dir_all(folder)?;
         Ok(())
     }
 }

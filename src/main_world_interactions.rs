@@ -311,7 +311,7 @@ impl LivePlayers {
 /// to exclude and no same-vehicle comparison to fabricate for this call.
 /// Evidence: pinned direct javap of CollisionGetter (dcg), mapped31–32, and
 /// EntityGetter (dcn), mapped37–48; the same source-lock applies to this stage.
-fn unobstructed_by_native_entities(
+pub(super) fn unobstructed_by_native_entities(
     players: &mut LivePlayers,
     state: u32,
     at: (i32, i32, i32),

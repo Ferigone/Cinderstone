@@ -1812,6 +1812,7 @@ impl Server {
                     players.update_equipment_attributes(id);
                     players.admit_respawned_body(id, &world)?;
                 }
+                self.freeze_discs_locked(&mut world, &mut players, game_time, border);
                 self.process_deaths_locked(&mut world, &mut players, game_time, border);
                 if let Some(gate)=players.creative_drop.get_mut(&id){gate.tick();}
                 continue;
