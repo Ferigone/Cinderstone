@@ -1,6 +1,7 @@
 //! Packet-facing staged building operations. Main owns registration and effect
 //! dispatch; pending work is retained explicitly instead of being discarded.
 use super::*;
+use mc121_rust::components::text::Component;
 use mc121_rust::placement::PlacementWorld;
 use mc121_rust::world_interactions::{
     self, InteractionEvent, InteractionPlan, InteractionResult, RuntimeInteractionWorld,
@@ -486,6 +487,13 @@ fn placement_keeps_components(stack: &ItemStack, plan: &InteractionPlan) -> Resu
         if container_kind(entity.state).is_none() && furnace_kind(entity.state).is_none())))
 }
 
+/// The item of `wasBlockPlacementAttempt`: a BlockItem, or a bucket other than milk.
+/// None of them has a cooldown.
+fn places_blocks(stack: &ItemStack) -> bool {
+    !stack.is_empty() && (placement::item_placing_state(stack.item_id).is_some()
+        || inventory::item_name(stack.item_id).is_some_and(|name| name.ends_with("bucket") && name != "milk_bucket"))
+}
+
 /// Name a missing effect in the log the first time it is skipped. Skipping one
 /// effect must not end the level tick, and repeating the line would flood the log.
 pub(super) fn report_once(event: &'static str, name: &str) {
@@ -556,11 +564,37 @@ impl Server {
         if result == MainInteractionResult::Rejected
             && attempt.placing.is_some_and(|stack| stack.effective_component_bytes(20).is_some())
         {
-            self.request_food_drink_use(id, hand).await?;
+            if self.request_food_drink_use(id, hand).await? == MainInteractionResult::Rejected {
+                self.report_failed_top_placement(id, hand, target, direction)?;
+            }
             return Ok(result);
         }
         self.resync_used_hand(id, hand, result)?;
+        // An unsupported use says nothing about what the original would answer.
+        if result != MainInteractionResult::Unsupported {
+            self.report_failed_top_placement(id, hand, target, direction)?;
+        }
         Ok(result)
+    }
+
+    /// `handleUseItemOn`: nothing was placed on top of the highest block.
+    fn report_failed_top_placement(&self, id: i32, hand: i32, target: (i32, i32, i32), direction: geometry::Direction) -> Result<()> {
+        if direction != geometry::Direction::Up || target.1 < world::MAX_Y { return Ok(()); }
+        let held = {
+            let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
+            let Some(container) = players.containers.get(&id) else { return Ok(()) };
+            container.read(|menu| menu.inventory.selected_stack(hand).cloned())??
+        };
+        if places_blocks(&held) { self.report_build_height(id)?; }
+        Ok(())
+    }
+
+    /// The `build.tooHigh` line above the hotbar. Hidden chat does not hide it.
+    pub(super) fn report_build_height(&self, id: i32) -> Result<()> {
+        let message = Component::from_json(&json!({"translate":"build.tooHigh","with":[world::MAX_Y],"color":"red"}))?;
+        let _ = self.entity_events.send(PlayerEvent::WorldAudience {
+            recipients: Arc::new(vec![id]), packets: Arc::new(vec![main_player_damage::system_chat(&message, true)?]) });
+        Ok(())
     }
 
     /// The `Level.mayInteract` check of `handleUseItemOn`. A refusal repeats the
@@ -660,7 +694,7 @@ impl Server {
         }
         attempt.mutating = false;
         let powder_owner = players.block_runtime.concrete_powder_owner()?.clone();
-        let powder_operation = if player.gamemode <= 1 && !stack.is_empty() {
+        let powder_operation = if player.gamemode <= 2 && !stack.is_empty() {
             Some(main_concrete_powder_placement::prepare_player_operation(
                 &world, players.entity_source.as_ref().context("native placement source is absent")?,
                 &players.registry, id, hand, &stack,
@@ -699,9 +733,10 @@ impl Server {
                 if stack.is_empty() {
                     return Ok(MainInteractionResult::Pass);
                 }
-                // ItemStack.useOn: without mayBuild only can_place_on admits a
-                // use; that predicate has no evaluator here, so it never does.
-                if player.gamemode == 2 {
+                // ItemStack.useOn: without mayBuild only can_place_on admits a use.
+                if player.gamemode == 2
+                    && !mc121_rust::blocks::breaking::tool::can_place_on_in_adventure(&stack, query.block(target)?)?
+                {
                     return Ok(MainInteractionResult::Pass);
                 }
                 let own_block = inventory::item_default_block_state(stack.item_id);
@@ -919,6 +954,114 @@ mod tests {
         let used = used(0, &stone(2), 0);
         assert_eq!(mc121_rust::player_stats::stat_names(used.used), Some(("minecraft:used", "minecraft:stone")));
     }
+    /// A server with one builder at the given height, who holds a stack.
+    async fn builder(folder: &Path, gamemode: i32, y: f64, held: ItemStack) -> Arc<Server> {
+        let server = crate::persistence_smoke::test_server(folder).await;
+        crate::persistence_smoke::join(&server, 1, "Builder");
+        let mut players = server.players.write().unwrap();
+        let mut player = players.registry.get(1).unwrap().clone();
+        player.gamemode = gamemode;
+        player.position.y = y;
+        players.player_lifecycle.insert(player.profile.uuid, PlayerLifecycle::new("minecraft:overworld", gamemode).unwrap());
+        players.gameplay.register_player(1, player.profile.uuid).unwrap();
+        players.player_random.insert(1, LegacyRandomSource::new(90));
+        players.gameplay.install_player_stats(player.profile.uuid, PlayerStats::default()).unwrap();
+        players.registry.replace(player).unwrap();
+        let mut menu = PlayerContainer::new();
+        menu.set_hand_stack(0, held).unwrap();
+        players.containers.insert(1, SharedContainer::from_container(menu).0);
+        drop(players);
+        server.poll_chunk_runtime().await.unwrap();
+        server
+    }
+    /// Put a block without a player into the world.
+    async fn put(server: &Server, at: (i32, i32, i32), state: u32) {
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        let old_state = world.block(at.0, at.1, at.2).unwrap();
+        let plan = InteractionPlan { events: vec![InteractionEvent::Write { position: at, old_state, state, flags: 3 }],
+            read_set: BTreeMap::from([(at, old_state)]), changed_positions: BTreeSet::from([at]) };
+        assert_eq!(server.commit_world_interaction(&mut world, &mut players, -1, plan).unwrap(), MainInteractionResult::Applied);
+    }
+    fn count(server: &Server) -> i32 {
+        server.players.read().unwrap().containers[&1].read(|menu| menu.inventory.selected_stack(0).unwrap().count).unwrap()
+    }
+    /// `can_place_on` for one block: one predicate with a direct holder set.
+    fn placeable_on(mut stack: ItemStack, block: &str) -> ItemStack {
+        let id = mc121_rust::loot::facts::facts().registries.block.iter().position(|name| name == block).unwrap();
+        let mut value = Writer::new();
+        value.varint(1).bool(true).varint(2).varint(id as i32).bool(false).bool(false).bool(true);
+        mc121_rust::loot::enchant::set_component(&mut stack, 10, value.into_inner());
+        stack
+    }
+
+    #[tokio::test]
+    async fn an_adventure_player_places_only_on_the_listed_block() {
+        for (held, placed) in [
+            (stone(3), false),
+            (placeable_on(stone(3), "minecraft:dirt"), false),
+            (placeable_on(stone(3), "minecraft:grass_block"), true),
+            (placeable_on(ItemStack::new(item("white_concrete_powder"), 3).unwrap(), "minecraft:grass_block"), true),
+        ] {
+            let folder = crate::persistence_smoke::scratch("adventure-placement");
+            let server = builder(&folder, 2, 64., held.clone()).await;
+            let result = server.interact_world_block(1, 0, (10, 63, 8), geometry::Direction::Up, Vec3::new(10.5, 64., 8.5)).await.unwrap();
+            assert_eq!(result == MainInteractionResult::Applied, placed, "{held:?}");
+            assert_eq!(server.world.write().await.block(10, 64, 8).unwrap() != 0, placed);
+            assert_eq!(count(&server), if placed { 2 } else { 3 });
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn an_adventure_player_empties_a_bucket_only_on_the_listed_block() {
+        let water = ItemStack::new(item("water_bucket"), 1).unwrap();
+        for (held, emptied) in [
+            (water.clone(), false),
+            (placeable_on(water.clone(), "minecraft:dirt"), false),
+            (placeable_on(water, "minecraft:grass_block"), true),
+        ] {
+            let folder = crate::persistence_smoke::scratch("adventure-bucket");
+            let server = builder(&folder, 2, 64., held.clone()).await;
+            {
+                let mut players = server.players.write().unwrap();
+                let mut player = players.registry.get(1).unwrap().clone();
+                player.position.pitch = 90.;
+                players.registry.replace(player).unwrap();
+            }
+            let result = server.use_bucket_item(1, 0).await.unwrap();
+            assert_eq!(result, if emptied { MainInteractionResult::Applied } else { MainInteractionResult::Rejected }, "{held:?}");
+            assert_eq!(server.world.write().await.block(8, 64, 8).unwrap() != 0, emptied);
+            let left = server.players.read().unwrap().containers[&1]
+                .read(|menu| menu.inventory.selected_stack(0).unwrap().item_id).unwrap();
+            assert_eq!(left, item(if emptied { "bucket" } else { "water_bucket" }));
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn a_block_on_the_highest_block_reports_the_limit() {
+        for (held, direction, y, told) in [
+            (stone(1), geometry::Direction::Up, world::MAX_Y, true),
+            (ItemStack::new(item("lava_bucket"), 1).unwrap(), geometry::Direction::Up, world::MAX_Y, true),
+            (ItemStack::new(item("milk_bucket"), 1).unwrap(), geometry::Direction::Up, world::MAX_Y, false),
+            (ItemStack::empty(), geometry::Direction::Up, world::MAX_Y, false),
+            // Placed beside the highest block, and refused below the limit.
+            (stone(1), geometry::Direction::East, world::MAX_Y, false),
+            (placeable_on(stone(1), "minecraft:dirt"), geometry::Direction::Up, world::MAX_Y - 1, false),
+        ] {
+            let folder = crate::persistence_smoke::scratch("too-high");
+            let server = builder(&folder, 2, f64::from(y), held.clone()).await;
+            put(&server, (10, y, 8), 1).await;
+            let mut events = server.entity_events.subscribe();
+            server.interact_world_block(1, 0, (10, y, 8), direction, Vec3::new(10.5, f64::from(y) + 0.5, 8.5)).await.unwrap();
+            let lines = crate::persistence_smoke::received(&mut events).into_iter()
+                .filter(|(_, packets)| packets[0].id == 0x6c).collect::<Vec<_>>();
+            assert_eq!(lines.len(), usize::from(told), "{held:?} {direction:?} {y}");
+            // An overlay message.
+            if told { assert_eq!((&lines[0].0, lines[0].1[0].payload.last()), (&vec![1], Some(&1))); }
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+    fn item(name: &str) -> i32 { (0..2000).find(|id| inventory::item_name(*id) == Some(name)).unwrap() }
     #[test]
     fn refused_placement_changes_neither_stack_nor_world() {
         let (mut world, used) = (world(), used(0, &stone(3), 0));

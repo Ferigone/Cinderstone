@@ -91,9 +91,15 @@ pub(super) async fn test_server(directory: &Path) -> Arc<Server> {
         events.clone(),
     );
     players.entity_source = Some(source);
+    players.level_random_position_value = Some(1);
     let actual_fixtures = fixtures(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json"),
     ).await.unwrap();
+    players.block_runtime.install_falling_owner(
+        main_falling_block_damage::NativeFallingDamageTypes::capture(&actual_fixtures).unwrap()).unwrap();
+    players.block_runtime.install_concrete_powder_owner(
+        main_falling_block_powder::NativeConcretePowderOwner::capture(&actual_fixtures).unwrap()).unwrap();
+    players.world_interactions.block_ticks = Some(main_block_ticks::EditBlockTicks::installed(&players.block_runtime).unwrap());
     Arc::new(Server {
         spawn_protection: 0,
         options,

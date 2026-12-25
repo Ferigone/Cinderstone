@@ -3,7 +3,7 @@
 //! | Module | Original | Contents |
 //! | --- | --- | --- |
 //! | [`facts`] | `BlockBehaviour.Properties`, `Block` | hardness, drop tool, loot table, experience |
-//! | [`tool`] | `Tool`, `AdventureModePredicate` | tool rules and `can_break` |
+//! | [`tool`] | `Tool`, `AdventureModePredicate` | tool rules, `can_break` and `can_place_on` |
 //! | [`mining`] | `Player.getDestroySpeed`, `getDestroyProgress` | speed and progress per tick |
 //! | [`session`] | `ServerPlayerGameMode` | start, stop, abort and delayed destruction |
 //! | [`harvest`] | `ItemStack.mineBlock`, `Block.playerDestroy` | wear, statistics, loot, experience |
