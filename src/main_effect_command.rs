@@ -16,7 +16,7 @@ use mc121_rust::{
 type Feedback = (Component, bool, i32);
 
 impl Server {
-    fn effect_target_missing(&self, source: Option<i32>, named: bool) -> Result<()> {
+    pub(super) fn effect_target_missing(&self, source: Option<i32>, named: bool) -> Result<()> {
         let key = if named { "argument.entity.notfound.entity" } else { "permissions.requires.entity" };
         self.gamemode_failure(source, Component::from_json(&json!({"translate":key}))?)
     }

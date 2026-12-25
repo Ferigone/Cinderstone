@@ -325,7 +325,7 @@ pub fn administration_command_tree(permission_level: u8) -> Result<Packet> {
     administration_tree(permission_level).packet()
 }
 
-/// `/effect` and `/attribute`, for permission level 2.
+/// `/effect`, `/enchant` and `/attribute`, for permission level 2.
 fn add_effect_and_attribute(tree: &mut Tree) {
     let effect = tree.literal(0, "effect", false);
     let clear = tree.literal(effect, "clear", true);
@@ -341,6 +341,12 @@ fn add_effect_and_attribute(tree: &mut Tree) {
         let amplifier = tree.argument(duration, "amplifier", Parser::Integer(0, 255), false);
         tree.argument(amplifier, "hideParticles", Parser::Bool, false);
     }
+
+    let enchant = tree.literal(0, "enchant", false);
+    let targets = tree.argument(enchant, "targets", Parser::Entities, false);
+    tree.nodes[targets].executable = false;
+    let enchantment = tree.argument(targets, "enchantment", Parser::Resource("minecraft:enchantment"), false);
+    tree.argument(enchantment, "level", Parser::NonnegativeInteger, false);
 
     let root = tree.literal(0, "attribute", false);
     let target = tree.argument(root, "target", Parser::SingleEntity, false);
@@ -496,6 +502,9 @@ pub fn native_command_suggestions(
     }
     if input == "effect" || input.starts_with("effect ") {
         return effect_suggestions(request,permission_level,context.online_player_names);
+    }
+    if input == "enchant" || input.starts_with("enchant ") {
+        return enchant_suggestions(request,permission_level,context.online_player_names);
     }
     if input == "attribute" || input.starts_with("attribute ") {
         return attribute_suggestions(request,permission_level,context.online_player_names);
@@ -754,7 +763,7 @@ fn administration_suggestions_with_time(
         && "worldborder".starts_with(&lowered) && remaining!="worldborder" {matches.push("worldborder".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none()
         && "setworldspawn".starts_with(&lowered) && remaining!="setworldspawn" {matches.push("setworldspawn".to_owned());}
-    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["attribute","effect","experience","gamemode","gamerule","kill","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
+    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["attribute","effect","enchant","experience","gamemode","gamerule","kill","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
     if include_time && permission_level>=2 && last_separator.is_none() && "recipe".starts_with(&lowered) && remaining!="recipe" {matches.push("recipe".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none() && "say".starts_with(&lowered) && remaining!="say" {matches.push("say".to_owned());}
     if include_time && last_separator.is_none() {for name in ["msg","tell","w"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
@@ -874,7 +883,7 @@ mod native_weather_tests {
                 (start, length, texts.iter().map(|text| text.to_string()).collect()), "{command}");
         };
         expect("/e", 1, 0, 0, &[]);
-        expect("/e", 2, 1, 1, &["effect", "experience"]);
+        expect("/e", 2, 1, 1, &["effect", "enchant", "experience"]);
         expect("/a", 1, 0, 0, &[]);
         expect("/a", 2, 1, 1, &["attribute"]);
         expect("/effect give b", 2, 13, 1, &["Bob"]);
@@ -882,6 +891,10 @@ mod native_weather_tests {
         expect("effect give Bob speed in", 2, 22, 2, &["infinite"]);
         expect("/effect give Bob ", 1, 0, 0, &[]);
         assert_eq!(completion("/effect give Bob ", 2, &names).2.len(), 39);
+        expect("/enchant b", 2, 9, 1, &["Bob"]);
+        expect("/enchant Bob fort", 2, 13, 4, &["minecraft:fortune"]);
+        expect("/enchant Bob ", 1, 0, 0, &[]);
+        assert_eq!(completion("/enchant Bob ", 2, &names).2.len(), 42);
         expect("/attribute b", 2, 11, 1, &["Bob"]);
         expect("/attribute Bob arm", 2, 15, 3, &["minecraft:generic.armor", "minecraft:generic.armor_toughness"]);
         expect("/attribute Bob generic.armor base ", 2, 34, 0, &["get", "set"]);
@@ -907,7 +920,10 @@ mod native_weather_tests {
                 match parser {
                     0 | 35 => {}
                     2 | 6 => { body.u8(reader.u8().unwrap()); }
-                    3 => { body.raw(reader.bytes(9).unwrap()); }
+                    3 => {
+                        let bounds = reader.u8().unwrap();
+                        body.u8(bounds).raw(reader.bytes(4 * bounds.count_ones() as usize).unwrap());
+                    }
                     45 => { body.string(&reader.string(32767).unwrap()); }
                     other => panic!("parser {other}"),
                 }
@@ -934,8 +950,9 @@ mod native_weather_tests {
         add_effect_and_attribute(&mut tree);
         let mut expected = outline(&bytes(crate::commands::effect_command::VANILLA_TREE));
         assert_eq!(expected.len(), 13);
+        expected.extend(outline(&bytes(crate::commands::enchant_command::VANILLA_TREE)));
         expected.extend(outline(&bytes(crate::commands::attribute_command::VANILLA_TREE)));
-        assert_eq!(expected.len(), 13 + 23);
+        assert_eq!(expected.len(), 13 + 4 + 23);
         assert_eq!(outline(&tree.packet().unwrap().payload), expected);
 
         // Both roots and the new parsers reach only permission level 2 and above.
@@ -1000,6 +1017,13 @@ pub fn kill_suggestions(request:&SuggestionRequest,permission:u8,names:&[String]
 pub fn effect_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
     let leading=usize::from(request.command.starts_with('/'));
     let s=crate::commands::effect_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn enchant_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::enchant_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
     let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
     let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
 }

@@ -19,6 +19,7 @@ pub mod dispatcher;
 pub mod exception;
 pub mod java_text;
 pub mod idle_command;
+pub mod enchant_command;
 pub mod list_command;
 pub mod operation;
 pub mod pardon_ip_command;

@@ -100,6 +100,7 @@ mod main_item_use;
 mod main_player_body;
 mod main_kill_command;
 mod main_effect_command;
+mod main_enchant_command;
 mod main_player_attack;
 mod main_player_damage;
 mod main_player_death;
