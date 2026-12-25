@@ -57,24 +57,9 @@ impl Server {
         border: CollisionBorder,
     ) -> Result<()> {
         if !players.looms.has_open(id) { return Ok(()); }
-        if let Err(error) = self.loom_action_locked(
+        self.loom_action_locked(
             world, players, id, LoomRequest::Broadcast, now, border,
-        ) {
-            if error.downcast_ref::<super::main_loom_dispatch::UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.looms.window_id(id)
-                .context("unsupported loom profile lost its actual menu")?;
-            ensure!(self.close_loom_with_context_locked(
-                world, players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported loom profile changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"loom", "entity_id":id,
-                "native_limit":"unsupported_block_interaction_range", "reason":error.to_string(),
-            }));
-            return Ok(());
-        }
+        )?;
         let Some(open) = players.looms.menus.get(&id) else { return Ok(()); };
         let window = open.menu.window_id();
         let position = open.position;

@@ -104,6 +104,8 @@ pub mod player_body;
 pub mod player_body_world;
 pub mod player_food;
 pub mod player_damage;
+pub mod player_attributes;
+pub mod player_effects;
 pub mod server_recipe_book;
 pub mod simulation;
 pub mod smelting;

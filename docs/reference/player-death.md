@@ -67,8 +67,8 @@ graphical-client check or a comparison of complete worlds.
 - Beds and respawn anchors do not set a respawn point. Everyone returns to the
   world spawn. There is only the Overworld.
 - Hardcore worlds and spectator mode are not supported.
-- Status effects do not exist (#56). A totem saves its holder without its three
-  effects, and Thorns, shields and the smash of a mace do nothing.
+- Thorns, shields and the smash of a mace do nothing. Status effects and their
+  limits have [their own page](player-effects.md).
 - Entities on shoulders and the advancement criteria of damage and death are absent.
 - A menu closes at the death, not when the body vanishes 20 ticks later.
 - Drops of a death outside the build height are lost at once.

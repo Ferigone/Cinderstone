@@ -9,11 +9,6 @@ use mc121_rust::workstations::menu::{WorkstationAccess, WorkstationKind};
 
 pub(super) const LOOM_TITLE: &str = "container.loom";
 pub(super) const LOOM_INTERACTION_STAT: &str = "minecraft:interact_with_loom";
-pub(super) use crate::main_stonecutter_dispatch::UnsupportedMenuReach;
-
-pub(super) fn require_loom_reach_profile(players: &LivePlayers, id: i32) -> Result<()> {
-    crate::main_stonecutter_dispatch::require_stonecutter_reach_profile(players, id)
-}
 
 fn is_loom(state: u32) -> Result<bool> {
     Ok(placement::placement_block_name(state)? == "minecraft:loom")
@@ -27,7 +22,7 @@ pub(super) struct ActualLoomAccess {
     position: (i32, i32, i32),
     feet: Vec3,
     pose: u8,
-    gamemode: i32,
+    range: f64,
 }
 
 impl WorkstationAccess for ActualLoomAccess {
@@ -39,13 +34,8 @@ impl WorkstationAccess for ActualLoomAccess {
     fn player_can_interact_with_block(&self, additional_range: f64) -> Result<bool> {
         let eye = player_physics::player_dimensions(self.pose, 1.)?.eye_height;
         let eyes = geometry::player_eye_position(self.feet, eye);
-        let range = if self.gamemode == 1 {
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-        } else {
-            geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-        };
         Ok(geometry::can_interact_with_block(
-            eyes, self.position, range, additional_range,
+            eyes, self.position, self.range, additional_range,
         ))
     }
 }
@@ -60,7 +50,7 @@ pub(super) fn loom_access(
         position,
         feet: Vec3::new(player.position.x, player.position.y, player.position.z),
         pose: player.metadata.pose,
-        gamemode: player.gamemode,
+        range: player.block_interaction_range,
     })
 }
 
@@ -149,11 +139,8 @@ impl Server {
             self.epoch.elapsed().as_millis() as i64;
         let Some(window) = players.looms.window_id(id) else { return Ok(false); };
         if window != click.window_id { return Ok(true); }
-        if let Err(error) = self.loom_action_locked(&mut world, &mut players, id,
-            LoomRequest::Click(click), now, border) {
-            self.retire_unsupported_loom_reach_locked(&mut world, &mut players, id,
-                error, now, border, "container_click")?;
-        }
+        self.loom_action_locked(&mut world, &mut players, id,
+            LoomRequest::Click(click), now, border)?;
         Ok(true)
     }
 
@@ -166,11 +153,8 @@ impl Server {
         *players.player_last_actions.get_mut(&id).context("loom button last-action owner missing")? =
             self.epoch.elapsed().as_millis() as i64;
         if players.looms.window_id(id).map(i32::from) != Some(window) { return Ok(false); }
-        if let Err(error) = self.loom_action_locked(&mut world, &mut players, id,
-            LoomRequest::Button(button), now, border) {
-            self.retire_unsupported_loom_reach_locked(&mut world, &mut players, id,
-                error, now, border, "container_button")?;
-        }
+        self.loom_action_locked(&mut world, &mut players, id,
+            LoomRequest::Button(button), now, border)?;
         Ok(true)
     }
 
@@ -180,10 +164,7 @@ impl Server {
         &self, world: &mut WorldBackend, players: &mut LivePlayers, id: i32,
         now: i64, border: CollisionBorder,
     ) -> Result<()> {
-        if let Err(error) = self.loom_action_locked(world, players, id, LoomRequest::Resync, now, border) {
-            self.retire_unsupported_loom_reach_locked(world, players, id,
-                error, now, border, "component_refusal_resync")?;
-        }
+        self.loom_action_locked(world, players, id, LoomRequest::Resync, now, border)?;
         Ok(())
     }
 
@@ -196,22 +177,6 @@ impl Server {
         if !players.looms.has_open(id) { return Ok(false); }
         self.resync_native_loom_locked(&mut world, &mut players, id, now, border)?;
         Ok(true)
-    }
-
-    fn retire_unsupported_loom_reach_locked(
-        &self, world: &mut WorldBackend, players: &mut LivePlayers, id: i32,
-        error: anyhow::Error, now: i64, border: CollisionBorder, trigger: &str,
-    ) -> Result<()> {
-        if error.downcast_ref::<UnsupportedMenuReach>().is_none() { return Err(error); }
-        let window = players.looms.window_id(id).context("unsupported loom profile lost its actual menu")?;
-        ensure!(self.close_loom_with_context_locked(world, players, id, window, true,
-            now, border, MenuCloseContext::AliveConnected)?, "unsupported loom profile changed its actual menu");
-        eprintln!("{}", json!({
-            "event":"native_menu_profile_retired", "menu":"loom", "entity_id":id,
-            "native_limit":"unsupported_block_interaction_range", "trigger":trigger,
-            "reason":error.to_string(),
-        }));
-        Ok(())
     }
 
     /// Caller holds chat_dispatch -> world -> players. Resolve all admission
@@ -235,8 +200,7 @@ impl Server {
             return Ok(LoomUseAdmission::Pass);
         }
         ensure!((0..=1).contains(&hand), "invalid loom interaction hand");
-        require_loom_reach_profile(players, id)?;
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(LoomUseAdmission::ConsumeWithoutOpening);
         }
         let shared = players.containers.get(&id)

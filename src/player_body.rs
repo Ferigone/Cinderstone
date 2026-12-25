@@ -1,6 +1,5 @@
 //! Native unmounted Player.tick / LivingEntity.aiStep pipeline.
-//! World effects and phases are mandatory host callbacks. Active effects,
-//! vehicles, elytra, climbing and powder-snow behavior remain explicit errors.
+//! World effects and phases are mandatory host callbacks. Vehicles, elytra, climbing and powder-snow behavior remain explicit errors.
 use crate::{
     entity_base::{self, BaseDamage},
     entity_move::{self, EntityMoveContext, EntityMoveWorld, MovementEmission, MoverType},
@@ -101,9 +100,10 @@ impl PlayerBodyState {
             last_main_hand: crate::inventory::ItemStack::empty(),
         })
     }
-    pub fn swing(&mut self, hand: u8) -> Result<bool> {
+    /// `duration` is `LivingEntity.getCurrentSwingDuration`.
+    pub fn swing(&mut self, hand: u8, duration: i32) -> Result<bool> {
         ensure!(hand < 2, "invalid swing hand");
-        if !self.swinging || self.swing_time >= 3 || self.swing_time < 0 {
+        if !self.swinging || self.swing_time >= duration / 2 || self.swing_time < 0 {
             self.swing_time = -1;
             self.swinging = true;
             self.swinging_hand = hand;
@@ -118,7 +118,11 @@ pub enum PlayerBodyPhase {
     /// `LivingEntity.baseTick` between the inherited tick and breathing:
     /// suffocation, or else damage outside the world border.
     WallAndBorder,
+    /// `tickEffects`, the end of `LivingEntity.baseTick`.
+    Effects,
     ItemUse,
+    /// `LivingEntity.detectEquipmentUpdates`.
+    Equipment,
     PeacefulFood,
     InventoryTick,
     PushEntities,
@@ -172,12 +176,21 @@ fn move_body<H: PlayerBodyHooks>(
     )?;
     Ok(())
 }
-fn fluid_falling(m: &PlayerMotion, v: Vec3, falling: bool) -> Vec3 {
-    let g = if m.physical.no_gravity {
+/// The gravity of `LivingEntity.travel`, which Slow Falling limits.
+fn travel_gravity(m: &PlayerMotion, falling: bool) -> f64 {
+    let gravity = if m.physical.no_gravity {
         0.
     } else {
         m.attributes.gravity
     };
+    if falling && m.controls.slow_falling {
+        gravity.min(0.01)
+    } else {
+        gravity
+    }
+}
+fn fluid_falling(m: &PlayerMotion, v: Vec3, falling: bool) -> Vec3 {
+    let g = travel_gravity(m, falling);
     if g == 0. || m.controls.sprinting {
         return v;
     }
@@ -214,25 +227,32 @@ pub fn travel<H: PlayerBodyHooks>(
     ensure!(
         m.physical.vehicle.is_none()
             && !m.controls.fall_flying
-            && !m.controls.levitating
             && !m.controls.auto_spin_attack,
         "unported special Player travel"
     );
     let was_flying = m.controls.flying;
     let previous_y = m.physical.velocity.y;
     let falling = previous_y <= 0.;
-    let g = if m.physical.no_gravity {
-        0.
-    } else {
-        m.attributes.gravity
-    };
+    let g = travel_gravity(m, falling);
     let old_y = m.physical.position.y;
     if m.physical.was_touching_water && !was_flying {
-        let drag = if m.controls.sprinting { 0.9f32 } else { 0.8f32 };
+        let mut drag = if m.controls.sprinting { 0.9f32 } else { 0.8f32 };
+        let mut speed = 0.02f32;
+        let mut efficiency = m.attributes.water_movement_efficiency;
+        if !m.physical.on_ground() {
+            efficiency *= 0.5;
+        }
+        if efficiency > 0. {
+            drag += (0.54600006 - drag) * efficiency;
+            speed += (w.host.body_movement_speed()? - speed) * efficiency;
+        }
+        if m.controls.dolphins_grace {
+            drag = 0.96;
+        }
         move_relative(
             &mut m.physical.velocity,
             input,
-            0.02,
+            speed,
             m.physical.position.yaw,
         );
         move_body(m, w)?;
@@ -289,9 +309,13 @@ pub fn travel<H: PlayerBodyHooks>(
         w.body_on_climbable(&m.physical)?;
         move_body(m, w)?;
         let v = m.physical.velocity;
+        let rise = match m.controls.levitation {
+            Some(amplifier) => v.y + (0.05 * f64::from(amplifier + 1) - v.y) * 0.2,
+            None => v.y - g,
+        };
         m.physical.velocity = Vec3::new(
             v.x * f64::from(drag),
-            (v.y - g) * 0.9800000190734863,
+            rise * 0.9800000190734863,
             v.z * f64::from(drag),
         );
     }
@@ -307,7 +331,7 @@ pub fn travel<H: PlayerBodyHooks>(
 fn breathe<H: PlayerBodyHooks>(m: &mut PlayerMotion, w: &mut PlayerMoveWorld<'_, H>) -> Result<()> {
     let s = &mut m.physical;
     if s.fluid_on_eyes & 1 != 0 && !w.body_bubble_column_at_eyes(s)? {
-        if m.controls.invulnerable {
+        if m.controls.invulnerable || m.controls.water_breathing {
             return Ok(());
         }
         // decreaseAirSupply draws only with an oxygen bonus.
@@ -377,6 +401,7 @@ pub fn tick<H: PlayerBodyHooks>(
         .phase(PlayerBodyPhase::WallAndBorder, m, w.world, body)?;
     breathe(m, &mut w)?;
     extinguish(m, &mut w)?;
+    w.host.phase(PlayerBodyPhase::Effects, m, w.world, body)?;
     w.host.phase(PlayerBodyPhase::ItemUse, m, w.world, body)?;
     body.old_swim_amount = body.swim_amount;
     body.swim_amount = if m.physical.is_swimming() {
@@ -384,9 +409,10 @@ pub fn tick<H: PlayerBodyHooks>(
     } else {
         (body.swim_amount - 0.09).max(0.)
     };
+    w.host.phase(PlayerBodyPhase::Equipment, m, w.world, body)?;
     if body.swinging {
         body.swing_time += 1;
-        if body.swing_time >= 6 {
+        if body.swing_time >= 6 + m.controls.extra_swing_ticks {
             body.swing_time = 0;
             body.swinging = false;
         }
@@ -418,6 +444,9 @@ pub fn tick<H: PlayerBodyHooks>(
         f64::from(body.yya),
         f64::from(body.zza),
     );
+    if m.controls.slow_falling || m.controls.levitation.is_some() {
+        w.reset_fall_distance(&mut m.physical)?;
+    }
     travel(m, input, &mut w)?;
     m.physical
         .set_ticks_frozen((m.physical.ticks_frozen - 2).max(0));

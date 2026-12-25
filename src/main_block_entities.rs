@@ -127,11 +127,7 @@ fn still_valid(world: &mut WorldBackend, player: &PlayerState, key: &ContainerKe
         Vec3::new(player.position.x, player.position.y, player.position.z),
         eye,
     );
-    let range = if player.gamemode == 1 {
-        geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-    } else {
-        geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-    };
+    let range = player.block_interaction_range;
     let WorldBackend::Fixture(flat) = world else {
         return Ok(false);
     };
@@ -338,7 +334,7 @@ impl Server {
         let Some(kind) = native_block_entities::container_kind(state) else {
             return Ok(false);
         };
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(true);
         }
         ensure!((0..=1).contains(&hand), "invalid interaction hand");

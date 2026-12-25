@@ -29,44 +29,104 @@ use std::{convert::Infallible, sync::Arc};
 
 const ATTRIBUTE_MODIFIERS: i32 = 12;
 
-/// The attributes that `Player.hurt` and `Player.attack` read.
+/// The attributes of `Player.createAttributes`, numbered as in the registry.
+/// Flying speed, follow range and spawn reinforcements belong to mobs.
+#[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerAttribute {
-    Armor,
-    ArmorToughness,
-    AttackDamage,
-    AttackKnockback,
-    AttackSpeed,
-    KnockbackResistance,
-    SweepingDamageRatio,
-    BurningTime,
+    Armor = 0,
+    ArmorToughness = 1,
+    AttackDamage = 2,
+    AttackKnockback = 3,
+    AttackSpeed = 4,
+    BlockBreakSpeed = 5,
+    BlockInteractionRange = 6,
+    BurningTime = 7,
+    ExplosionKnockbackResistance = 8,
+    EntityInteractionRange = 9,
+    FallDamageMultiplier = 10,
+    Gravity = 13,
+    JumpStrength = 14,
+    KnockbackResistance = 15,
+    Luck = 16,
+    MaxAbsorption = 17,
+    MaxHealth = 18,
+    MiningEfficiency = 19,
+    MovementEfficiency = 20,
+    MovementSpeed = 21,
+    OxygenBonus = 22,
+    SafeFallDistance = 23,
+    Scale = 24,
+    SneakingSpeed = 25,
+    StepHeight = 27,
+    SubmergedMiningSpeed = 28,
+    SweepingDamageRatio = 29,
+    WaterMovementEfficiency = 30,
 }
 
 impl PlayerAttribute {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Armor => "minecraft:generic.armor",
-            Self::ArmorToughness => "minecraft:generic.armor_toughness",
-            Self::AttackDamage => "minecraft:generic.attack_damage",
-            Self::AttackKnockback => "minecraft:generic.attack_knockback",
-            Self::AttackSpeed => "minecraft:generic.attack_speed",
-            Self::KnockbackResistance => "minecraft:generic.knockback_resistance",
-            Self::SweepingDamageRatio => "minecraft:player.sweeping_damage_ratio",
-            Self::BurningTime => "minecraft:generic.burning_time",
-        }
+    pub const ALL: [Self; 28] = [
+        Self::Armor,
+        Self::ArmorToughness,
+        Self::AttackDamage,
+        Self::AttackKnockback,
+        Self::AttackSpeed,
+        Self::BlockBreakSpeed,
+        Self::BlockInteractionRange,
+        Self::BurningTime,
+        Self::ExplosionKnockbackResistance,
+        Self::EntityInteractionRange,
+        Self::FallDamageMultiplier,
+        Self::Gravity,
+        Self::JumpStrength,
+        Self::KnockbackResistance,
+        Self::Luck,
+        Self::MaxAbsorption,
+        Self::MaxHealth,
+        Self::MiningEfficiency,
+        Self::MovementEfficiency,
+        Self::MovementSpeed,
+        Self::OxygenBonus,
+        Self::SafeFallDistance,
+        Self::Scale,
+        Self::SneakingSpeed,
+        Self::StepHeight,
+        Self::SubmergedMiningSpeed,
+        Self::SweepingDamageRatio,
+        Self::WaterMovementEfficiency,
+    ];
+    pub fn from_id(id: i32) -> Option<Self> {
+        Self::ALL.into_iter().find(|attribute| attribute.id() == id)
+    }
+    pub fn id(self) -> i32 {
+        self as i32
+    }
+    pub fn spec(self) -> &'static AttributeSpec {
+        &BUILTIN_ATTRIBUTE_SPECS[self as usize]
     }
 
-    /// `Player.createAttributes`: only attack damage differs from the default.
-    fn base_value(self, spec: &AttributeSpec) -> f64 {
+    /// The base value from `Player.createAttributes`.
+    pub fn base_value(self) -> f64 {
         match self {
             Self::AttackDamage => 1.0,
-            _ => spec.default_value,
+            Self::MovementSpeed => f64::from(0.1_f32),
+            _ => self.spec().default_value,
         }
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct Key(String);
+/// `ResourceLocation` of a modifier, always with its namespace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key(String);
+
+impl Key {
+    pub fn new(id: &str) -> Self {
+        Self(canonical(id))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl ResourceLocationKey for Key {
     fn java_hash_code(&self) -> i32 {
@@ -76,7 +136,7 @@ impl ResourceLocationKey for Key {
 }
 
 /// `RangedAttribute`.
-struct Definition(&'static AttributeSpec);
+pub(crate) struct Definition(pub(crate) &'static AttributeSpec);
 
 impl AttributeDefinition for Definition {
     type Key = str;
@@ -95,7 +155,7 @@ impl AttributeDefinition for Definition {
     }
 }
 
-struct Listener;
+pub(crate) struct Listener;
 
 impl DirtyListener<Definition, Key> for Listener {
     type Error = Infallible;
@@ -107,15 +167,13 @@ impl DirtyListener<Definition, Key> for Listener {
 /// `LivingEntity.getAttributeValue` of a player without effects that wears and
 /// holds `equipment`.
 pub fn player_attribute(equipment: &PlayerEquipment, attribute: PlayerAttribute) -> Result<f64> {
-    let id = BUILTIN_ATTRIBUTE_SPECS
-        .iter()
-        .position(|spec| spec.name == attribute.name())
-        .context("attribute is not registered")?;
-    let spec = &BUILTIN_ATTRIBUTE_SPECS[id];
-    let mut instance = AttributeInstance::new(Arc::new(Definition(spec)));
-    let Ok(()) = instance.set_base_value(attribute.base_value(spec), &mut Listener);
+    let mut instance = AttributeInstance::new(Arc::new(Definition(attribute.spec())));
+    let Ok(()) = instance.set_base_value(attribute.base_value(), &mut Listener);
     for slot in EquipmentSlot::ALL {
-        for modifier in stack_modifiers(equipment.get(slot), slot, id as i32, attribute)? {
+        for (id, modifier) in stack_attribute_modifiers(equipment.get(slot), slot)? {
+            if id != attribute.id() {
+                continue;
+            }
             let Ok(_) = instance.remove_modifier_by_id(modifier.id(), &mut Listener);
             instance
                 .add_transient_modifier(Arc::new(modifier), &mut Listener)
@@ -125,13 +183,11 @@ pub fn player_attribute(equipment: &PlayerEquipment, attribute: PlayerAttribute)
     Ok(instance.value())
 }
 
-/// `ItemStack.forEachModifier(EquipmentSlot, ..)` for one attribute.
-fn stack_modifiers(
+/// `ItemStack.forEachModifier(EquipmentSlot, ..)` with registry attribute IDs.
+pub fn stack_attribute_modifiers(
     stack: &ItemStack,
     slot: EquipmentSlot,
-    attribute_id: i32,
-    attribute: PlayerAttribute,
-) -> Result<Vec<Modifier<Key>>> {
+) -> Result<Vec<(i32, Modifier<Key>)>> {
     let mut modifiers = Vec::new();
     if stack.is_empty() {
         return Ok(modifiers);
@@ -142,7 +198,7 @@ fn stack_modifiers(
         own_entries = reader.varint()?;
         for _ in 0..own_entries {
             let kind = reader.varint()?;
-            let id = Key(canonical(&reader.string(32767)?));
+            let id = Key::new(&reader.string(32767)?);
             let amount = reader.f64()?;
             // Both `ByIdMap`s use the ZERO strategy for unknown IDs.
             let operation = match reader.varint()? {
@@ -154,65 +210,77 @@ fn stack_modifiers(
                 .ok()
                 .and_then(|index| SLOT_GROUPS.get(index))
                 .unwrap_or(&SLOT_GROUPS[0]);
-            if kind == attribute_id && slot_group_contains(group, loot_slot(slot)) {
-                modifiers.push(Modifier::new(id, amount, operation));
+            if slot_group_contains(group, loot_slot(slot)) {
+                modifiers.push((kind, Modifier::new(id, amount, operation)));
             }
         }
     }
     // An absent or empty component falls back to `Item.getDefaultAttributeModifiers`.
     if own_entries <= 0 {
-        modifiers.extend(default_armor_modifier(&stack_item_id(stack), slot, attribute));
+        default_armor_modifiers(&stack_item_id(stack), slot, &mut modifiers);
     }
     for (enchantment, level) in item_enchantments(stack, false)? {
         if !enchantment_applies(&enchantment, slot) {
             continue;
         }
-        let Some((id, amount, operation)) = enchantment_modifier(&enchantment, level, attribute)
-        else {
+        let Some((attribute, amount, operation)) = enchantment_modifier(&enchantment, level) else {
             continue;
         };
-        let id = Key(format!("minecraft:enchantment.{id}/{}", slot_name(slot)));
-        modifiers.push(Modifier::new(id, f64::from(amount), operation));
+        let name = enchantment.trim_start_matches("minecraft:");
+        let id = Key(format!("minecraft:enchantment.{name}/{}", slot_name(slot)));
+        modifiers.push((attribute.id(), Modifier::new(id, f64::from(amount), operation)));
     }
     Ok(modifiers)
 }
 
-/// `EnchantmentEffectComponents.ATTRIBUTES` entries of the vanilla enchantments
-/// that touch a `PlayerAttribute`: (ID suffix, amount, operation).
-fn enchantment_modifier(
-    enchantment: &str,
-    level: i32,
-    attribute: PlayerAttribute,
-) -> Option<(&'static str, f32, Operation)> {
-    match (enchantment, attribute) {
-        ("minecraft:fire_protection", PlayerAttribute::BurningTime) => {
-            Some(("fire_protection", linear(-0.15, -0.15, level), Operation::AddMultipliedBase))
+/// `EnchantmentEffectComponents.ATTRIBUTES` of the vanilla enchantments. Soul
+/// Speed changes attributes too, but as a location effect.
+fn enchantment_modifier(enchantment: &str, level: i32) -> Option<(PlayerAttribute, f32, Operation)> {
+    use Operation::{AddMultipliedBase, AddMultipliedTotal, AddValue};
+    use PlayerAttribute as A;
+    let level_f = level as f32;
+    Some(match enchantment.strip_prefix("minecraft:")? {
+        "aqua_affinity" => (A::SubmergedMiningSpeed, linear(4.0, 4.0, level), AddMultipliedTotal),
+        "blast_protection" => {
+            (A::ExplosionKnockbackResistance, linear(0.15, 0.15, level), AddValue)
         }
-        ("minecraft:sweeping_edge", PlayerAttribute::SweepingDamageRatio) => {
+        "depth_strider" => {
+            (A::WaterMovementEfficiency, linear(0.33333334, 0.33333334, level), AddValue)
+        }
+        // `LevelBasedValue.LevelsSquared`.
+        "efficiency" => (A::MiningEfficiency, level_f * level_f + 1.0, AddValue),
+        "fire_protection" => (A::BurningTime, linear(-0.15, -0.15, level), AddMultipliedBase),
+        "respiration" => (A::OxygenBonus, linear(1.0, 1.0, level), AddValue),
+        "sweeping_edge" => {
             let denominator = linear(2.0, 1.0, level);
             let ratio =
                 if denominator == 0.0 { 0.0 } else { linear(1.0, 1.0, level) / denominator };
-            Some(("sweeping_edge", ratio, Operation::AddValue))
+            (A::SweepingDamageRatio, ratio, AddValue)
         }
-        _ => None,
-    }
+        "swift_sneak" => (A::SneakingSpeed, linear(0.15, 0.15, level), AddValue),
+        _ => return None,
+    })
 }
 
 /// `ArmorItem.getDefaultAttributeModifiers`. The defaults are not part of the
 /// component prototype, whose modifier list is empty for armor. Animal armor
 /// only applies to the body slot, which a player does not have.
-fn default_armor_modifier(
+fn default_armor_modifiers(
     item: &str,
     slot: EquipmentSlot,
-    attribute: PlayerAttribute,
-) -> Option<Modifier<Key>> {
-    let (material, kind) = item.strip_prefix("minecraft:")?.rsplit_once('_')?;
+    modifiers: &mut Vec<(i32, Modifier<Key>)>,
+) {
+    let Some((material, kind)) =
+        item.strip_prefix("minecraft:").and_then(|path| path.rsplit_once('_'))
+    else {
+        return;
+    };
     let piece = match (kind, slot) {
         ("boots", EquipmentSlot::Feet) => 0,
         ("leggings", EquipmentSlot::Legs) => 1,
         ("chestplate", EquipmentSlot::Chest) => 2,
         ("helmet", EquipmentSlot::Head) => 3,
-        _ => return None,
+        _ => return,
     };
     // `ArmorMaterials`: defense per piece, toughness, knockback resistance.
     let (defense, toughness, knockback_resistance) = match material {
@@ -222,17 +290,17 @@ fn default_armor_modifier(
         "golden" => ([1, 3, 5, 2], 0.0, 0.0),
         "diamond" => ([3, 6, 8, 3], 2.0, 0.0),
         "netherite" => ([3, 6, 8, 3], 3.0, 0.1),
-        _ => return None,
+        _ => return,
     };
-    let amount = match attribute {
-        PlayerAttribute::Armor => f64::from(defense[piece]),
-        PlayerAttribute::ArmorToughness => f64::from(toughness),
-        PlayerAttribute::KnockbackResistance if knockback_resistance > 0.0 => {
-            f64::from(knockback_resistance)
-        }
-        _ => return None,
+    let mut add = |attribute: PlayerAttribute, amount: f64| {
+        let id = Key(format!("minecraft:armor.{kind}"));
+        modifiers.push((attribute.id(), Modifier::new(id, amount, Operation::AddValue)));
     };
-    Some(Modifier::new(Key(format!("minecraft:armor.{kind}")), amount, Operation::AddValue))
+    add(PlayerAttribute::Armor, f64::from(defense[piece]));
+    add(PlayerAttribute::ArmorToughness, f64::from(toughness));
+    if knockback_resistance > 0.0 {
+        add(PlayerAttribute::KnockbackResistance, f64::from(knockback_resistance));
+    }
 }
 
 /// `LevelBasedValue.Linear.calculate`.

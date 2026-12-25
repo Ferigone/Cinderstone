@@ -5,11 +5,11 @@
 
 The pinned 1.21 server jar and its official mappings are downloaded with SHA-1 and size
 verification (tools/bootstrap_oracle.py), the server classes are renamed to their official
-names with tools/loot_remap.java, and tools/loot_oracle.java and tools/block_break_oracle.java
-are compiled against the result. Everything is written below --oracle-dir; none of it may be
-committed (proprietary Java binaries). Requires a JDK 21 on PATH. The directory then holds
-`cp.txt` and the compiled classes that tools/loot_generate.py and tools/block_break_generate.py
-consume.
+names with tools/loot_remap.java, and tools/loot_oracle.java, tools/block_break_oracle.java and
+tools/effect_trace_oracle.java are compiled against the result. Everything is written below
+--oracle-dir; none of it may be committed (proprietary Java binaries). Requires a JDK 21 on PATH.
+The directory then holds `cp.txt` and the compiled classes that tools/loot_generate.py,
+tools/block_break_generate.py and tools/effect_trace_generate.py consume.
 """
 import argparse
 import subprocess
@@ -46,7 +46,8 @@ def main():
     subprocess.run(
         ["javac", "-proc:none", "--add-exports", "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
          "-cp", classpath, "-d", str(directory),
-         str(ROOT / "tools/loot_oracle.java"), str(ROOT / "tools/block_break_oracle.java")],
+         str(ROOT / "tools/loot_oracle.java"), str(ROOT / "tools/block_break_oracle.java"),
+         str(ROOT / "tools/effect_trace_oracle.java")],
         check=True,
     )
     print(f"oracle ready in {directory}")

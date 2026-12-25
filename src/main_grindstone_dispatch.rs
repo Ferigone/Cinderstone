@@ -12,11 +12,6 @@ pub(super) const GRINDSTONE_INTERACTION_STAT: &str = "minecraft:interact_with_gr
 // The existing admitted workstation reach contract is shared unchanged. Its
 // typed boundary and actual equipped-slot applicability must not drift between
 // providers, or acquire another invented attribute-composition fallback.
-pub(super) use crate::main_stonecutter_dispatch::UnsupportedMenuReach;
-
-pub(super) fn require_grindstone_reach_profile(players: &LivePlayers, id: i32) -> Result<()> {
-    crate::main_stonecutter_dispatch::require_stonecutter_reach_profile(players, id)
-}
 
 fn is_grindstone(state: u32) -> Result<bool> {
     Ok(placement::placement_block_name(state)? == "minecraft:grindstone")
@@ -29,7 +24,7 @@ pub(super) struct ActualGrindstoneAccess {
     position: (i32, i32, i32),
     feet: Vec3,
     pose: u8,
-    gamemode: i32,
+    range: f64,
 }
 
 impl WorkstationAccess for ActualGrindstoneAccess {
@@ -41,13 +36,8 @@ impl WorkstationAccess for ActualGrindstoneAccess {
     fn player_can_interact_with_block(&self, additional_range: f64) -> Result<bool> {
         let eye = player_physics::player_dimensions(self.pose, 1.)?.eye_height;
         let eyes = geometry::player_eye_position(self.feet, eye);
-        let range = if self.gamemode == 1 {
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-        } else {
-            geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-        };
         Ok(geometry::can_interact_with_block(
-            eyes, self.position, range, additional_range,
+            eyes, self.position, self.range, additional_range,
         ))
     }
 }
@@ -62,7 +52,7 @@ pub(super) fn grindstone_access(
         position,
         feet: Vec3::new(player.position.x, player.position.y, player.position.z),
         pose: player.metadata.pose,
-        gamemode: player.gamemode,
+        range: player.block_interaction_range,
     })
 }
 
@@ -147,20 +137,14 @@ impl Server {
         // An active current menu consumes a wrong-window request. It must not
         // fall through to the inactive retained InventoryMenu in Main.
         if current_window != click.window_id { return Ok(true); }
-        if let Err(error) = self.grindstone_action_locked(&mut world, &mut players, id,
-            GrindstoneRequest::Click(click), now, border) {
-            self.retire_unsupported_grindstone_reach_locked(&mut world, &mut players, id, error,
-                now, border, "container_click")?;
-        }
+        self.grindstone_action_locked(&mut world, &mut players, id,
+            GrindstoneRequest::Click(click), now, border)?;
         Ok(true)
     }
 
     pub(super) fn resync_native_grindstone_locked(&self, world: &mut WorldBackend, players: &mut LivePlayers,
         id: i32, now: i64, border: CollisionBorder) -> Result<()> {
-        if let Err(error) = self.grindstone_action_locked(world, players, id, GrindstoneRequest::Resync, now, border) {
-            self.retire_unsupported_grindstone_reach_locked(world, players, id, error,
-                now, border, "component_refusal_resync")?;
-        }
+        self.grindstone_action_locked(world, players, id, GrindstoneRequest::Resync, now, border)?;
         Ok(())
     }
 
@@ -173,19 +157,6 @@ impl Server {
         if !players.grindstones.has_open(id) { return Ok(false); }
         self.resync_native_grindstone_locked(&mut world, &mut players, id, now, border)?;
         Ok(true)
-    }
-
-    fn retire_unsupported_grindstone_reach_locked(&self, world: &mut WorldBackend, players: &mut LivePlayers,
-        id: i32, error: anyhow::Error, now: i64, border: CollisionBorder, trigger: &str) -> Result<()> {
-        if error.downcast_ref::<UnsupportedMenuReach>().is_none() { return Err(error); }
-        let window = players.grindstones.window_id(id).context("unsupported grindstone profile lost its actual menu")?;
-        let close_context = crate::main_grindstone_lifecycle::connected_grindstone_close_context(players, id)?;
-        ensure!(self.close_grindstone_with_context_locked(world, players, id, window, true,
-            now, border, close_context)?, "unsupported grindstone profile changed its actual menu");
-        eprintln!("{}", json!({ "event":"native_menu_profile_retired", "menu":"grindstone",
-            "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-            "trigger":trigger, "reason":error.to_string() }));
-        Ok(())
     }
 
     /// Caller holds chat_dispatch -> world -> players. This performs the source
@@ -209,8 +180,7 @@ impl Server {
             return Ok(GrindstoneUseAdmission::Pass);
         }
         ensure!((0..=1).contains(&hand), "invalid grindstone interaction hand");
-        require_grindstone_reach_profile(players, id)?;
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(GrindstoneUseAdmission::ConsumeWithoutOpening);
         }
         let shared = players.containers.get(&id)

@@ -25,6 +25,7 @@ use mc121_rust::{
         server_player_death::{self, DeathMessageVisibility, ResetStatistic, ServerPlayerDeathHost},
     },
     player_data::LastDeathLocation,
+    player_effects,
     scoreboard::{hooks, names::player_holder, Visibility},
 };
 
@@ -332,6 +333,7 @@ impl DeathTickHost for BodyDecay<'_> {
         player.removed = true;
         let event = self.players.registry.replace(player)?;
         self.players.publish(event, self.events);
+        self.players.with_registered_effects(self.id, self.events, |host| player_effects::on_killed(host));
         let _ = self.events.send(PlayerEvent::LeftLevel { recipient: self.id, packets: Arc::default() });
         Ok(())
     }
@@ -342,6 +344,9 @@ impl LivePlayers {
         let uuid = self.registry.get(id).context("dead player missing")?.profile.uuid;
         if !self.combat(id)?.removed {
             tick_death(&mut BodyDecay { id, uuid, players: self, events })?;
+            self.with_registered_effects(id, events, |host| player_effects::tick_effects(host));
+            self.update_equipment_attributes(id);
+            self.with_registered_effects(id, events, |host| player_effects::refresh_dirty_attributes(host));
         }
         self.send_player_health(id, events)
     }

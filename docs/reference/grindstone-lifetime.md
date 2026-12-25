@@ -36,6 +36,11 @@ short-circuiting block identity before reach, then closes if invalid. It does
 not construct a fake Host merely to supply a validity bool or read a stale
 pickup access sample.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 Only typed UnsupportedMenuReach is handled as an explicit bounded native
 profile retirement. The actual menu is closed through its real ordered owner,
 contents conserved and limitation logged. Other failures propagate. This does

@@ -41,6 +41,11 @@ server-side Close if invalid. It never uses the retained pickup context's old
 access/time as a fresh validity observation. Block identity failure short-circuits
 reach, including replacement and ordinary block removal.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 Only typed `main_loom_dispatch::UnsupportedMenuReach` is retired as a bounded
 native profile transition. An applicable equipped interaction-range modifier
 can appear after opening. The helper conserves the actual cursor/inputs through

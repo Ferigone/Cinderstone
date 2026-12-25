@@ -124,6 +124,11 @@ not a substitute for that API.
 
 ## Unsupported reach-profile transition
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 Only the typed `main_smithing_dispatch::UnsupportedMenuReach` result is handled
 as a bounded native profile transition during Broadcast. That error denotes an
 applicable equipped block-interaction-range modifier without an actual native

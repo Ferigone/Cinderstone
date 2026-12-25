@@ -3,11 +3,29 @@
 Cinderstone targets Minecraft Java 1.21, protocol 767 and DataVersion 3953. It is
 an experimental native Rust implementation. Full vanilla compatibility is not
 complete. The current supported player profile is an unmounted survival, creative or
-adventure player in the native flat world, without active status effects.
+adventure player in the native flat world.
 
 The project is built, run and verified locally. Railway is no longer used since
 24 December 2026 and there is no public endpoint. Entries below that leave hosted
 checks to #19 or describe hosted releases are historical; they are not open work.
+
+## Status effects, attributes and potions — `survival_combat.4` closed
+
+Players have all effects and attributes of Java 1.21. Effects act on health, food,
+damage, digging, movement, reach and loot, are shown to other players, and survive
+a restart. Potions, milk, honey, stews, ominous bottles and food give or remove
+them, and a totem gives its three. `/effect` and `/attribute` work on one online
+player. A reach modifier no longer closes a workstation menu.
+
+The same 20 stages were recorded on the original server and on this one, and the
+packets of the player and a bystander are equal under the rules named in the
+reference page. The comparison also found and fixed older faults: a food with
+fractional values restored wrong saturation, changed health was sent twice, and
+the sounds of eating were sent to the eater.
+
+[Behaviour, evidence and limits](reference/player-effects.md) (#56). Omens, thrown
+potions, brewing and mobs have no owner yet. The checklist is **62/100 code**,
+**58/100 Main** at `scope_version: 1`.
 
 ## Damage, death and respawn — `survival_combat.3` and `survival_combat.2` closed
 
@@ -25,8 +43,8 @@ disconnected, damage did not reach the health bar, and a respawned player lost t
 outer layers of the skin.
 
 [Behaviour, evidence and limits](reference/player-death.md) (#54). Lightning,
-explosions, projectiles, mobs, beds and status effects have no owner yet. The
-checklist is **61/100 code**, **57/100 Main** at `scope_version: 1`.
+explosions, projectiles, mobs and beds have no owner yet. The checklist was
+**61/100 code**, **57/100 Main** after this stage.
 
 ## Survival breaking, drops and tools — `block_interactions.4` and `commands_data.5` closed
 
@@ -1041,15 +1059,14 @@ external status/pong probe failed DNS resolution from the development runtime.
 
 ## Remaining scope and checklist
 
-Unsupported areas still include active effects, vehicles, elytra, mobs/AI, complete generation, remaining workstations and
+Unsupported areas still include vehicles, elytra, mobs/AI, complete generation, remaining workstations and
 block entities, complete redstone, TNT/explosions, commands/datapacks and full
 Java-world interoperability. Unsupported owners and callbacks remain explicit
 errors.
 
-The fixed 100-item planning checklist records **61/100 code deliveries** and
-**57/100 main-server integrations** at `scope_version: 1`. The existing
-`survival_combat.3` delivery is now implemented and called by Main, as is
-`survival_combat.2`; the denominator and
+The fixed 100-item planning checklist records **62/100 code deliveries** and
+**58/100 main-server integrations** at `scope_version: 1`. The existing
+`survival_combat.4` delivery is now implemented and called by Main; the denominator and
 definitions are unchanged. These are checklist
 indicators, not measures of functional compatibility, engineering effort or
 remaining time. The broader inventory and simulation deliveries still require

@@ -66,7 +66,6 @@ pub(super) fn require_smithing_actor(players: &LivePlayers, id: i32) -> Result<(
     let lifecycle = players.player_lifecycle.get(&player.profile.uuid)
         .context("smithing player lifecycle missing")?;
     ensure!(lifecycle.dimension == "minecraft:overworld", "smithing level/dimension profile unavailable");
-    main_smithing_dispatch::require_smithing_reach_profile(players, id)?;
     if player.gamemode != 3 {
         main_player_motion_hooks::require_native_profile(player, lifecycle)?;
         let physical = players.player_motion_runtime.physical(id)
@@ -207,22 +206,7 @@ impl Server {
         now: i64,
         border: CollisionBorder,
     ) -> Result<()> {
-        match self.smithing_action_locked(world, players, id, SmithingRequest::Resync, now, border) {
-            Err(error) if error.downcast_ref::<main_smithing_dispatch::UnsupportedMenuReach>().is_some() => {
-                let window = players.smithing_tables.window_id(id)
-                    .context("unsupported smithing resync profile lost its actual menu")?;
-                ensure!(self.close_smithing_with_context_locked(
-                    world, players, id, window, true, now, border, MenuCloseContext::AliveConnected,
-                )?, "unsupported smithing resync profile changed its captured menu");
-                eprintln!("{}", json!({
-                    "event":"native_menu_profile_retired", "menu":"smithing",
-                    "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                    "trigger":"component_refusal_resync", "reason":error.to_string(),
-                }));
-                Ok(())
-            }
-            result => result,
-        }
+        self.smithing_action_locked(world, players, id, SmithingRequest::Resync, now, border)
     }
 
     pub(super) fn smithing_action_locked(

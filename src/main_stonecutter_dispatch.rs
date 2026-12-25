@@ -2,17 +2,6 @@
 //! The retained InventoryMenu keeps its own cursor and 2x2 crafting inputs.
 use super::*;
 
-/// A native profile boundary, distinct from malformed data or an internal
-/// transaction failure. The player phase can retire its real menu safely.
-#[derive(Debug)]
-pub(super) struct UnsupportedMenuReach;
-
-impl std::fmt::Display for UnsupportedMenuReach {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("native workstation reach requires the actual equipped attribute owner")
-    }
-}
-impl std::error::Error for UnsupportedMenuReach {}
 use crate::main_stonecutter::{OpenStonecutter, StonecutterRequest};
 use mc121_rust::{
     container::MenuCloseContext,
@@ -24,47 +13,13 @@ fn is_stonecutter(state: u32) -> Result<bool> {
     Ok(mc121_rust::placement::placement_block_name(state)? == "minecraft:stonecutter")
 }
 
-/// Default reach is supported only when the actual equipped slot has no
-/// applicable block-interaction-range modifier. Do not invent its resulting
-/// attribute value or reject an inactive modifier in another slot group.
-pub(super) fn require_stonecutter_reach_profile(players: &LivePlayers, id: i32) -> Result<()> {
-    use mc121_rust::equipment::EquipmentSlot;
-    players.containers.get(&id).context("stonecutter reach inventory missing")?
-        .read(|menu| -> Result<()> {
-            let equipment = PlayerEquipment::from_inventory(&menu.inventory)?;
-            for slot in EquipmentSlot::ALL {
-                let stack = equipment.get(slot);
-                if stack.is_empty() { continue; }
-                let Some(component) = stack.component_value(12)? else { continue; };
-                for modifier in component["attributes"].as_array().context("invalid equipped attributes")? {
-                    if modifier["typeId"].as_u64().context("invalid equipped attribute ID")? != 6 { continue; }
-                    let applies = match modifier["slot"].as_str().context("invalid equipment slot group")? {
-                        "any" => true,
-                        "main_hand" => slot == EquipmentSlot::MainHand,
-                        "off_hand" => slot == EquipmentSlot::OffHand,
-                        "hand" => matches!(slot, EquipmentSlot::MainHand | EquipmentSlot::OffHand),
-                        "feet" => slot == EquipmentSlot::Feet,
-                        "legs" => slot == EquipmentSlot::Legs,
-                        "chest" => slot == EquipmentSlot::Chest,
-                        "head" => slot == EquipmentSlot::Head,
-                        "armor" => matches!(slot, EquipmentSlot::Feet | EquipmentSlot::Legs | EquipmentSlot::Chest | EquipmentSlot::Head | EquipmentSlot::Body),
-                        "body" => slot == EquipmentSlot::Body,
-                        _ => bail!("unknown equipment slot group"),
-                    };
-                    if applies { return Err(UnsupportedMenuReach.into()); }
-                }
-            }
-            Ok(())
-        })?
-}
-
 /// A read-only snapshot captured while the actual level/player locks are held.
 pub(super) struct ActualStonecutterAccess {
     stonecutter_block: bool,
     position: (i32, i32, i32),
     feet: Vec3,
     pose: u8,
-    gamemode: i32,
+    range: f64,
 }
 
 impl WorkstationAccess for ActualStonecutterAccess {
@@ -76,13 +31,8 @@ impl WorkstationAccess for ActualStonecutterAccess {
     fn player_can_interact_with_block(&self, additional_range: f64) -> Result<bool> {
         let eye = player_physics::player_dimensions(self.pose, 1.)?.eye_height;
         let eyes = geometry::player_eye_position(self.feet, eye);
-        let range = if self.gamemode == 1 {
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-        } else {
-            geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-        };
         Ok(geometry::can_interact_with_block(
-            eyes, self.position, range, additional_range,
+            eyes, self.position, self.range, additional_range,
         ))
     }
 }
@@ -100,7 +50,7 @@ pub(super) fn stonecutter_access(
         position,
         feet: Vec3::new(player.position.x, player.position.y, player.position.z),
         pose: player.metadata.pose,
-        gamemode: player.gamemode,
+        range: player.block_interaction_range,
     })
 }
 
@@ -145,8 +95,7 @@ impl Server {
             return Ok(false);
         }
         ensure!((0..=1).contains(&hand), "invalid stonecutter interaction hand");
-        require_stonecutter_reach_profile(&players, id)?;
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(true);
         }
         let shared = players.containers.get(&id)
@@ -297,24 +246,9 @@ impl Server {
             .context("stonecutter click last-action owner missing")? = self.epoch.elapsed().as_millis() as i64;
         let Some(window) = players.stonecutters.window_id(id) else { return Ok(false); };
         if window != click.window_id { return Ok(true); }
-        if let Err(error) = self.stonecutter_action_locked(
+        self.stonecutter_action_locked(
             &mut world, &mut players, id, StonecutterRequest::Click(click), now, border,
-        ) {
-            if error.downcast_ref::<UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.stonecutters.window_id(id)
-                .context("unsupported stonecutter click lost its actual menu")?;
-            ensure!(self.close_stonecutter_with_context_locked(
-                &mut world, &mut players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported stonecutter click changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"stonecutter",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "trigger":"container_click", "reason":error.to_string(),
-            }));
-        }
+        )?;
         Ok(true)
     }
 
@@ -334,24 +268,9 @@ impl Server {
         if !players.stonecutters.window_id(id).is_some_and(|current| i32::from(current) == window) {
             return Ok(false);
         }
-        if let Err(error) = self.stonecutter_action_locked(
+        self.stonecutter_action_locked(
             &mut world, &mut players, id, StonecutterRequest::Button(button), now, border,
-        ) {
-            if error.downcast_ref::<UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.stonecutters.window_id(id)
-                .context("unsupported stonecutter button lost its actual menu")?;
-            ensure!(self.close_stonecutter_with_context_locked(
-                &mut world, &mut players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported stonecutter button changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"stonecutter",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "trigger":"container_button", "reason":error.to_string(),
-            }));
-        }
+        )?;
         Ok(true)
     }
 }

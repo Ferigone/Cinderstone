@@ -50,6 +50,11 @@ proprietary Java artifacts remain private.
   `WorkstationAccess` using the actual captured block and actor. Eye/range
   evaluation remains lazy so a replaced block short-circuits first.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 The actual equipped `block_interaction_range` modifier (attribute 6) is an
 explicit unsupported context until its attribute composition owner exists.
 `require_smithing_reach_profile` checks canonical equipment and actual component

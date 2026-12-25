@@ -10,6 +10,7 @@
 //! yet, so everyone returns to the world spawn.
 use super::*;
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
     main_player_motion::PlayerMotion,
     player_data::LastDeathLocation,
     player_movement::TeleportCause,
@@ -94,11 +95,16 @@ impl Server {
         lifecycle.java_stats_json = previous.java_stats_json.clone();
         lifecycle.advancements_json = previous.advancements_json.clone();
 
+        // ServerPlayer.restoreFrom: base values stay, effects do not.
+        let effects = players.player_effects.get(&id).context("respawning effect owner missing")?.respawned();
+        player.attributes = Default::default();
+        player.entity_data.set(9, MetadataValue::Float(effects.attributes.value(PlayerAttribute::MaxHealth) as f32), false)?;
         let math = players.math_random.as_ref().context("actual global Math.random owner missing")?;
         let constructor_math = [math.next_f64()?, math.next_f64()?, math.next_f64()?];
         let mut listener = players.player_motion_runtime.players.remove(&id).context("respawning motion missing")?.motion.listener;
-        players.player_motion_runtime.register_native(&player, &lifecycle, Vec3::ZERO, constructor_math)?;
+        players.player_motion_runtime.register_native(&player, &lifecycle, &effects, Vec3::ZERO, constructor_math)?;
         let motion = &mut players.player_motion_runtime.players.get_mut(&id).context("respawned motion missing")?.motion;
+        players.player_effects.insert(id, effects);
         listener.reset_position(position_vec(position));
         listener.client_is_floating = false;
         listener.above_ground_ticks = 0;
@@ -114,7 +120,6 @@ impl Server {
         players.native_body_ready.remove(&id);
         players.flying.remove(&id);
         players.dig_sessions.remove(&id);
-        players.mining_attributes.remove(&id);
         players.pending_metadata.remove(&id);
         players.motion.insert(id, PlayerMotionTracker::new(id, position)?);
 

@@ -87,30 +87,14 @@ impl Server {
         if !players.smithing_tables.has_open(id) {
             return Ok(());
         }
-        if let Err(error) = self.smithing_action_locked(
+        self.smithing_action_locked(
             world,
             players,
             id,
             SmithingRequest::Broadcast,
             now,
             border,
-        ) {
-            if error.downcast_ref::<super::main_smithing_dispatch::UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.smithing_tables.window_id(id)
-                .context("unsupported smithing profile lost its actual menu")?;
-            ensure!(self.close_smithing_with_context_locked(
-                world, players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported smithing profile changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"smithing",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "reason":error.to_string(),
-            }));
-            return Ok(());
-        }
+        )?;
         let Some(open) = players.smithing_tables.menus.get(&id) else {
             return Ok(());
         };

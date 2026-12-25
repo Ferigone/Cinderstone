@@ -82,6 +82,11 @@ the shared modules are composed.
 
 ## Unsupported equipped-reach transitions
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 The actual applicable equipped attribute-6 modifier is outside the captured
 default-range capability. Its guard returns the typed `UnsupportedMenuReach`
 boundary, distinct from malformed state or other transaction failures. Both the

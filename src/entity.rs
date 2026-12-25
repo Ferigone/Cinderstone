@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use anyhow::{bail, ensure, Result, Context};
 use serde::{Deserialize, Serialize};
 
+use crate::player_attributes::{update_attributes_packet, AttributeSnapshot};
 use crate::protocol::{Packet, Writer};
 
 pub const PLAYER_ENTITY_TYPE: i32 = 128;
@@ -230,6 +231,15 @@ pub struct PlayerState {
     pub entity_data: crate::metadata::PlayerEntityData,
     #[serde(default)]
     pub equipment: Box<crate::equipment::PlayerEquipment>,
+    /// The syncable attributes that exist, as of the last tick.
+    #[serde(skip)]
+    pub attributes: std::sync::Arc<Vec<AttributeSnapshot>>,
+    /// `Player.blockInteractionRange`, as of the last tick.
+    #[serde(skip, default = "default_block_interaction_range")]
+    pub block_interaction_range: f64,
+}
+fn default_block_interaction_range() -> f64 {
+    crate::geometry::DEFAULT_BLOCK_INTERACTION_RANGE
 }
 
 impl PlayerState {
@@ -249,6 +259,8 @@ impl PlayerState {
             metadata: PlayerMetadata::default(),
             entity_data: crate::metadata::PlayerEntityData::new_player(),
             equipment: Box::default(),
+            attributes: Default::default(),
+            block_interaction_range: default_block_interaction_range(),
         };
         value.validate()?;
         Ok(value)
@@ -307,6 +319,12 @@ pub enum EntityEvent {
         data: crate::metadata::PlayerEntityData,
         packet: Packet,
     },
+    Attributes {
+        entity_id: i32,
+        /// All of them; the packet has only the changed ones.
+        attributes: std::sync::Arc<Vec<AttributeSnapshot>>,
+        packet: Packet,
+    },
     Remove {
         entity_id: i32,
         uuid: [u8; 16],
@@ -323,6 +341,7 @@ impl EntityEvent {
             | Self::Animation { entity_id, .. }
             | Self::Metadata { entity_id, .. }
             | Self::EntityData { entity_id, .. }
+            | Self::Attributes { entity_id, .. }
             | Self::Equipment { entity_id, .. }
             | Self::Remove { entity_id, .. } => *entity_id,
         }
@@ -332,7 +351,7 @@ impl EntityEvent {
     /// player. Send self tab-list updates separately with player_info_update.
     pub fn packets_for(&self, observer_entity_id: i32) -> Result<Vec<Packet>> {
         if self.entity_id() == observer_entity_id
-            && !matches!(self, Self::Metadata { .. } | Self::EntityData { .. } | Self::ChatSession { .. } | Self::GameMode { .. })
+            && !matches!(self, Self::Metadata { .. } | Self::EntityData { .. } | Self::Attributes { .. } | Self::ChatSession { .. } | Self::GameMode { .. })
         {
             return Ok(Vec::new());
         }
@@ -353,7 +372,7 @@ impl EntityEvent {
                 entity_id,
                 metadata,
             } => Ok(vec![metadata_complete_packet(*entity_id, *metadata)?]),
-            Self::EntityData { packet, .. } => Ok(vec![packet.clone()]),
+            Self::EntityData { packet, .. } | Self::Attributes { packet, .. } => Ok(vec![packet.clone()]),
             Self::Equipment { packets, .. } => Ok(packets.clone()),
             Self::Remove { entity_id, uuid } => Ok(vec![
                 destroy_entities(&[*entity_id])?,
@@ -574,6 +593,32 @@ impl EntityRegistry {
         }))
     }
 
+    /// Store the attributes of this tick. `changed` is what
+    /// `ServerEntity.sendDirtyEntityData` sends.
+    pub fn update_attributes(
+        &mut self,
+        id: i32,
+        all: Vec<AttributeSnapshot>,
+        changed: &[AttributeSnapshot],
+    ) -> Result<EntityEvent> {
+        let player = self
+            .players
+            .get_mut(&id)
+            .ok_or_else(|| anyhow::anyhow!("unknown player entity ID"))?;
+        player.attributes = std::sync::Arc::new(all);
+        Ok(EntityEvent::Attributes {
+            entity_id: id,
+            attributes: player.attributes.clone(),
+            packet: update_attributes_packet(id, changed),
+        })
+    }
+
+    pub fn set_block_interaction_range(&mut self, id: i32, range: f64) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.block_interaction_range = range;
+        }
+    }
+
     pub fn animation(&self, id: i32, hand: i32) -> Result<EntityEvent> {
         ensure!(self.players.contains_key(&id), "unknown player entity ID");
         let animation = match hand {
@@ -702,6 +747,9 @@ pub fn spawn_packets(player: &PlayerState) -> Result<Vec<Packet>> {
     apply_metadata(&mut data, player.metadata)?;
     if let Some(packet) = data.packet_non_defaults(player.entity_id)? {
         packets.push(packet);
+    }
+    if !player.attributes.is_empty() {
+        packets.push(update_attributes_packet(player.entity_id, &player.attributes));
     }
     if let Some(packet) = player.equipment.initial_packet(player.entity_id)? {
         packets.push(packet);
@@ -892,6 +940,12 @@ impl PlayerMotionTracker {
             on_ground: self.was_on_ground,
             ..self.position_base
         }
+    }
+
+    /// Whether `ServerEntity.sendChanges` reaches `sendDirtyEntityData` in
+    /// this tick. Ask before `tick` advances the tracking clock.
+    pub fn sends_changes(&self, metadata_dirty: bool) -> bool {
+        self.tick_count % self.options.update_interval == 0 || metadata_dirty
     }
 
     pub fn tick(&mut self, current: Position, force_update: bool) -> Result<Vec<Packet>> {

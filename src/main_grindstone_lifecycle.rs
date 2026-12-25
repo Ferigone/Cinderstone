@@ -66,23 +66,9 @@ impl Server {
         id: i32, now: i64, border: CollisionBorder,
     ) -> Result<()> {
         if !players.grindstones.has_open(id) { return Ok(()); }
-        if let Err(error) = self.grindstone_action_locked(
+        self.grindstone_action_locked(
             world, players, id, GrindstoneRequest::Broadcast, now, border,
-        ) {
-            if error.downcast_ref::<super::main_grindstone_dispatch::UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.grindstones.window_id(id)
-                .context("unsupported grindstone profile lost its actual menu")?;
-            let context = connected_grindstone_close_context(players, id)?;
-            ensure!(self.close_grindstone_with_context_locked(
-                world, players, id, window, true, now, border, context,
-            )?, "unsupported grindstone profile changed its captured menu");
-            eprintln!("{}", json!({"event":"native_menu_profile_retired", "menu":"grindstone",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "reason":error.to_string()}));
-            return Ok(());
-        }
+        )?;
         let Some(open) = players.grindstones.menus.get(&id) else { return Ok(()); };
         let position = open.position;
         let window = open.menu.window_id();

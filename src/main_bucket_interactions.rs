@@ -1,6 +1,6 @@
 //! Native BucketItem endpoint. World, menu and statistic changes are
 //! prepared before the shared menu transaction publishes any packets.
-use super::main_world_interactions::{block_interaction_range, MainInteractionResult};
+use super::main_world_interactions::MainInteractionResult;
 use super::*;
 use mc121_rust::{
     bucket_interactions::{self, BucketAction, BucketKind, BucketResult, BucketWorld},
@@ -262,7 +262,7 @@ impl Server {
             eyes,
             player.position.pitch,
             player.position.yaw,
-            block_interaction_range(player.gamemode),
+            player.block_interaction_range,
         )?;
         let ultrawarm = players.world_context.dimension.ultrawarm;
         let mut query = BucketQuery {

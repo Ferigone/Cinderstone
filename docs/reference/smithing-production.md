@@ -61,6 +61,11 @@ awards its actual interaction statistic, reads post-use world state and calls
 the existing default block-use criterion owner. Spectator provider handling
 precedes those ordinary effects.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 Reach uses the actual eyes/pose, captured block AABB, default interaction range
 and source verification buffer. Applicable equipped block-interaction-range
 modifiers require an unavailable attribute-composition owner. Typed

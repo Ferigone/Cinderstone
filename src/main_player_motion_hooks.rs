@@ -1,16 +1,16 @@
 //! Native creative packet motion and its real binary-side service boundaries.
 //!
-//! Main owns this persistent map. The source profile is the native player
-//! constructor with no active-effect producer; imported player state cannot
-//! acquire it from missing effect particles. Equipment is checked on every
-//! operation. Network-listener bookkeeping remains a separate capability from
+//! Main owns this persistent map. The attributes and effects that change the
+//! movement come from `LivePlayers::player_effects` on every operation.
+//! Network-listener bookkeeping remains a separate capability from
 //! body simulation; the production connection phase composes the real native
 //! body through main_player_body::BodyHooks rather than an empty callback here.
 use super::*;
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
     entity_move::{BlockPos, ProfileEvent},
     entity_state::{java_floor, EntityPhysicalState},
-    equipment::{EquipmentSlot, PlayerEquipment},
+    equipment::EquipmentSlot,
     game_event_context::{self, GameEventPost},
     item_host::RuntimeGameplayHooks,
     main_player_motion::{
@@ -21,6 +21,7 @@ use mc121_rust::{
         FloatingTickContext, GameMode, MovePacket, MovementEnvironment, PreMove, TeleportCause,
         TeleportCommand,
     },
+    player_effects::PlayerEffects,
     player_stats::StatKey,
 };
 #[path = "main_player_motion_effects.rs"]
@@ -64,10 +65,10 @@ impl MainPlayerMotionRuntime {
         self.players.contains_key(&id)
     }
     pub fn swing(&mut self, id: i32, hand: u8) -> Result<bool> {
-        let body = &mut self.players.get_mut(&id).ok_or(NativeMotionUnavailable)?.body;
+        let NativePlayerMotion { motion, body, .. } = self.players.get_mut(&id).ok_or(NativeMotionUnavailable)?;
         // ServerPlayer.swing, also for a swing that no one sees.
         body.attack_strength_ticker = 0;
-        body.swing(hand)
+        body.swing(hand, 6 + motion.controls.extra_swing_ticks)
     }
     pub fn velocity(&self, id: i32) -> Option<Vec3> {
         self.players
@@ -88,6 +89,7 @@ impl MainPlayerMotionRuntime {
         &mut self,
         player: &PlayerState,
         lifecycle: &PlayerLifecycle,
+        effects: &PlayerEffects,
         authoritative_velocity: Vec3,
         constructor_math: [f64; 3],
     ) -> Result<()> {
@@ -112,7 +114,7 @@ impl MainPlayerMotionRuntime {
         }
         motion.physical.fall_distance = lifecycle.fall_distance;
         motion.physical.remaining_fire_ticks = lifecycle.remaining_fire_ticks;
-        sync_presentation(&mut motion, player, lifecycle)?;
+        sync_presentation(&mut motion, player, lifecycle, effects)?;
         // Main sends this initial position packet only after its initial chunk
         // sequence. Reserving the matching state does not emit a second packet.
         let initial = motion
@@ -177,8 +179,7 @@ impl MainPlayerMotionRuntime {
 }
 
 /// The owned native profile: a survival, creative or adventure player in the
-/// overworld with exactly the abilities of that mode and no status effect. A
-/// spectator has no movement, pose or visibility owner yet.
+/// overworld with exactly the abilities of that mode. A spectator has no movement, pose or visibility owner yet.
 pub(super) fn require_native_profile(
     player: &PlayerState,
     lifecycle: &PlayerLifecycle,
@@ -194,20 +195,13 @@ pub(super) fn require_native_profile(
             && abilities.instant_build == creative,
         "native movement requires a survival, creative or adventure overworld profile"
     );
-    ensure!(
-        matches!(player.entity_data.get(10),Some(MetadataValue::Particles(p)) if p.is_empty())
-            && matches!(
-                player.entity_data.get(11),
-                Some(MetadataValue::Boolean(false))
-            ),
-        "native default-effect profile has changed"
-    );
     Ok(())
 }
 pub(super) fn sync_presentation(
     motion: &mut PlayerMotion,
     player: &PlayerState,
     lifecycle: &PlayerLifecycle,
+    effects: &PlayerEffects,
 ) -> Result<()> {
     require_native_profile(player, lifecycle)?;
     ensure!(
@@ -230,6 +224,7 @@ pub(super) fn sync_presentation(
     controls.auto_spin_attack =
         matches!(player.entity_data.get(8),Some(MetadataValue::Byte(v)) if v&4!=0);
     motion.set_controls(controls);
+    main_player_effects::apply_effects(motion, effects);
     motion.physical.invulnerable = lifecycle.abilities.invulnerable;
     motion.physical.shared_flags = player.metadata.flags;
     motion.physical.silent = matches!(
@@ -242,37 +237,6 @@ pub(super) fn sync_presentation(
     );
     Ok(())
 }
-/// The equipment of a movement or body tick. Enchantments never refuse it: most
-/// have no part here, and the movement and location effects of Soul Speed,
-/// Depth Strider, Frost Walker and Swift Sneak are missing without locking out
-/// the wearer. A custom attribute modifier on movement still has no owner.
-pub(super) fn require_equipment_defaults(
-    inventory: &inventory::PlayerInventory,
-) -> Result<PlayerEquipment> {
-    let equipment = PlayerEquipment::from_inventory(inventory)?;
-    for slot in EquipmentSlot::ALL {
-        let stack = equipment.get(slot);
-        if let Some(value) = stack.component_value(12)? {
-            for attribute in value["attributes"]
-                .as_array()
-                .context("invalid attribute component")?
-            {
-                let id = attribute["typeId"]
-                    .as_u64()
-                    .context("invalid equipment attribute ID")?;
-                let key = effects::ATTRIBUTE_KEYS
-                    .get(id as usize)
-                    .context("unknown equipment attribute")?;
-                ensure!(
-                    !matches!(id, 11 | 13 | 14 | 20 | 21 | 23 | 24 | 25 | 27 | 30),
-                    "movement attribute {key} requires actual modifier/effect composition"
-                );
-            }
-        }
-    }
-    Ok(equipment)
-}
-
 /// World/registry lock stays held for the whole frame, including these FIFO
 /// publications and the immutable final ObserverReconcile.
 pub(super) struct MainMotionHooks<'a> {
@@ -281,7 +245,7 @@ pub(super) struct MainMotionHooks<'a> {
     pub(super) registry: &'a EntityRegistry,
     pub(super) gameplay: &'a mut MainItemGameplay,
     pub(super) lifecycle: &'a mut PlayerLifecycle,
-    pub(super) inventory: &'a SharedContainer,
+    pub(super) effects: &'a PlayerEffects,
     pub(super) manager: &'a mc121_rust::runtime_chunk_manager::RuntimeChunkManager,
     pub(super) region: Option<main_chunk_runtime::CurrentChunkQueryRegion>,
     pub(super) fluid_shapes: &'a mut mc121_rust::fluid_physics::FluidShapeCache,
@@ -395,8 +359,7 @@ impl PlayerMoveHooks for MainMotionHooks<'_> {
             s.remaining_fire_ticks = s.remaining_fire_ticks.wrapping_add(1).min(limit);
             if s.remaining_fire_ticks == 0 {
                 // igniteForSeconds(8), shortened by Fire Protection.
-                let equipment = self.inventory.read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
-                let burning: f64 = mc121_rust::combat::attributes::player_attribute(&equipment, mc121_rust::combat::attributes::PlayerAttribute::BurningTime)?;
+                let burning = self.effects.attributes.value(PlayerAttribute::BurningTime);
                 s.remaining_fire_ticks = s.remaining_fire_ticks.max(((160. * burning).ceil() as i32).min(limit));
             }
             let soul = mc121_rust::placement::placement_block_name(block)? == "minecraft:soul_fire";
@@ -548,8 +511,14 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
                 .context("fall statistic missing")?;
             self.award_stat(self.id, key, centimetres)?;
         }
-        let damage =
-            mc121_rust::survival::calculate_fall_damage(fall_distance, 1., 3., 1., false);
+        let attributes = &self.effects.attributes;
+        let damage = mc121_rust::survival::calculate_fall_damage(
+            fall_distance,
+            1.,
+            attributes.value(PlayerAttribute::SafeFallDistance),
+            attributes.value(PlayerAttribute::FallDamageMultiplier),
+            false,
+        );
         if damage > 0 {
             self.queue_hit("fall", damage as f32)?;
         }
@@ -685,7 +654,8 @@ impl LivePlayers {
             .player_lifecycle
             .get(&player.profile.uuid)
             .context("motion lifecycle missing")?;
-        sync_presentation(&mut entry.motion, &player, lifecycle)?;
+        let effects = self.player_effects.get(&id).context("motion effect owner missing")?;
+        sync_presentation(&mut entry.motion, &player, lifecycle, effects)?;
         let frame = PlayerMotionFrame {
             game_time: context.game_time,
             environment: MovementEnvironment {
@@ -716,11 +686,7 @@ impl LivePlayers {
         }
         if matches!(prepared, Some(PreMove::Move(_))) {
             self.gameplay.require_supported_floor()?;
-            let equipment = self
-                .containers
-                .get(&id)
-                .context("motion menu missing")?
-                .read(|menu| require_equipment_defaults(&menu.inventory))??;
+            let equipment = self.player_equipment(id)?;
             entry.motion.controls.can_walk_on_powder_snow = {
                 let boots = equipment.get(EquipmentSlot::Feet);
                 !boots.is_empty() && inventory::item_name(boots.item_id) == Some("leather_boots")

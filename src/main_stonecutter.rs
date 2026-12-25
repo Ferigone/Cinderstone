@@ -61,9 +61,6 @@ pub(super) enum StonecutterRequest<'a> {
 /// Reuse the existing admitted native body contract for mutable workstation
 /// actions. Spectators only receive the source's read-only menu/resync path.
 pub(super) fn require_stonecutter_actor(players: &LivePlayers, id: i32) -> Result<()> {
-    // The captured reach calculation is valid only for the actual supported
-    // attribute profile; unrelated/inactive inventory modifiers are permitted.
-    main_stonecutter_dispatch::require_stonecutter_reach_profile(players, id)?;
     let player = players.registry.get(id).context("stonecutter actor missing")?;
     ensure!(matches!(player.entity_data.get(9), Some(MetadataValue::Float(health)) if health.is_finite() && *health > 0.),
         "stonecutter requires an actual alive player");
@@ -218,22 +215,7 @@ impl Server {
         now: i64,
         border: CollisionBorder,
     ) -> Result<()> {
-        match self.stonecutter_action_locked(world, players, id, StonecutterRequest::Resync, now, border) {
-            Err(error) if error.downcast_ref::<main_stonecutter_dispatch::UnsupportedMenuReach>().is_some() => {
-                let window = players.stonecutters.window_id(id)
-                    .context("unsupported stonecutter resync profile lost its actual menu")?;
-                ensure!(self.close_stonecutter_with_context_locked(
-                    world, players, id, window, true, now, border, MenuCloseContext::AliveConnected,
-                )?, "unsupported stonecutter resync profile changed its captured menu");
-                eprintln!("{}", json!({
-                    "event":"native_menu_profile_retired", "menu":"stonecutter",
-                    "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                    "trigger":"component_refusal_resync", "reason":error.to_string(),
-                }));
-                Ok(())
-            }
-            result => result,
-        }
+        self.stonecutter_action_locked(world, players, id, StonecutterRequest::Resync, now, border)
     }
 
     pub(super) fn stonecutter_action_locked(

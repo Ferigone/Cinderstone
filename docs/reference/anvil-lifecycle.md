@@ -72,6 +72,11 @@ predicate is caught here; arbitrary Broadcast/kernel/world errors still fail.
 Root's central game-mode/effect/mount/death seams must preserve their actual
 incoming owners and route their source close context before owner deletion.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 A typed `main_stonecutter_dispatch::UnsupportedMenuReach` from an anvil
 Broadcast identifies the existing bounded equipped-attribute profile boundary.
 The lifecycle retires that actual menu through its normal close transaction;

@@ -25,3 +25,5 @@ pub mod active_map;
 pub mod binding;
 pub mod default_attributes;
 pub mod location_map;
+pub mod mob_effects;
+pub mod potions;

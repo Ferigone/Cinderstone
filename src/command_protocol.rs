@@ -98,6 +98,7 @@ enum Parser {
     SignedInteger,
     Time(i32),
     BorderDouble,
+    Double,
     NonnegativeFloat,
     Vec2,
     BlockPos,
@@ -109,6 +110,9 @@ enum Parser {
     Players,
     SinglePlayer,
     Entities,
+    SingleEntity,
+    /// `ResourceArgument` of the named registry.
+    Resource(&'static str),
     Component,
     GameMode,
     Profiles,
@@ -222,6 +226,7 @@ impl Tree {
                         Parser::Integer(minimum,maximum) => {output.varint(3).u8(3).i32(*minimum).i32(*maximum);},
                         Parser::Time(minimum) => { output.varint(42).i32(*minimum); },
                         Parser::BorderDouble => {output.varint(2).u8(3).f64(-crate::border::MAX_SIZE).f64(crate::border::MAX_SIZE);},
+                        Parser::Double => {output.varint(2).u8(0);},
                         Parser::NonnegativeFloat => {output.varint(1).u8(1).f32(0.);},
                         Parser::Vec2 => {output.varint(11);},
                         Parser::BlockPos => {output.varint(8);},
@@ -234,6 +239,8 @@ impl Tree {
                         }
                         // EntityArgument.players(): not single, players only.
                         Parser::Entities => {output.varint(6).u8(0);},
+                        Parser::SingleEntity => {output.varint(6).u8(1);},
+                        Parser::Resource(registry) => {output.varint(45).string(registry);},
                         Parser::SinglePlayer => {output.varint(6).u8(3);},
                         Parser::Players => {
                             output.varint(6).u8(2);
@@ -318,6 +325,51 @@ pub fn administration_command_tree(permission_level: u8) -> Result<Packet> {
     administration_tree(permission_level).packet()
 }
 
+/// `/effect` and `/attribute`, for permission level 2.
+fn add_effect_and_attribute(tree: &mut Tree) {
+    let effect = tree.literal(0, "effect", false);
+    let clear = tree.literal(effect, "clear", true);
+    let targets = tree.argument(clear, "targets", Parser::Entities, false);
+    tree.argument(targets, "effect", Parser::Resource("minecraft:mob_effect"), false);
+    let give = tree.literal(effect, "give", false);
+    let targets = tree.argument(give, "targets", Parser::Entities, false);
+    tree.nodes[targets].executable = false;
+    let effect = tree.argument(targets, "effect", Parser::Resource("minecraft:mob_effect"), false);
+    let seconds = tree.argument(effect, "seconds", Parser::Integer(1, 1_000_000), false);
+    let infinite = tree.literal(effect, "infinite", true);
+    for duration in [seconds, infinite] {
+        let amplifier = tree.argument(duration, "amplifier", Parser::Integer(0, 255), false);
+        tree.argument(amplifier, "hideParticles", Parser::Bool, false);
+    }
+
+    let root = tree.literal(0, "attribute", false);
+    let target = tree.argument(root, "target", Parser::SingleEntity, false);
+    tree.nodes[target].executable = false;
+    let attribute = tree.argument(target, "attribute", Parser::Resource("minecraft:attribute"), false);
+    tree.nodes[attribute].executable = false;
+    let get = tree.literal(attribute, "get", true);
+    tree.argument(get, "scale", Parser::Double, false);
+    let base = tree.literal(attribute, "base", false);
+    let set = tree.literal(base, "set", false);
+    tree.argument(set, "value", Parser::Double, false);
+    let get = tree.literal(base, "get", true);
+    tree.argument(get, "scale", Parser::Double, false);
+    let modifier = tree.literal(attribute, "modifier", false);
+    let add = tree.literal(modifier, "add", false);
+    let id = tree.argument(add, "id", Parser::ResourceLocation, false);
+    let value = tree.argument(id, "value", Parser::Double, false);
+    for node in [id, value] { tree.nodes[node].executable = false; }
+    for operation in ["add_value", "add_multiplied_base", "add_multiplied_total"] {
+        tree.literal(value, operation, true);
+    }
+    let remove = tree.literal(modifier, "remove", false);
+    tree.argument(remove, "id", Parser::ResourceLocation, false);
+    let value = tree.literal(modifier, "value", false);
+    let get = tree.literal(value, "get", false);
+    let id = tree.argument(get, "id", Parser::ResourceLocation, false);
+    tree.argument(id, "scale", Parser::Double, false);
+}
+
 /// Scoreboard roots are usable in Main. Their full suggestion grammar belongs to WP-E3.
 pub fn native_command_tree(permission_level: u8) -> Result<Packet> {
     let mut tree=administration_tree(permission_level);
@@ -335,6 +387,7 @@ pub fn native_command_tree(permission_level: u8) -> Result<Packet> {
     if permission_level>=2 {
         let gamemode=tree.literal(0,"gamemode",false);let mode=tree.argument(gamemode,"gamemode",Parser::GameMode,false);tree.argument(mode,"target",Parser::Players,false);
         let kill=tree.literal(0,"kill",true);tree.argument(kill,"targets",Parser::Entities,false);
+        add_effect_and_attribute(&mut tree);
         let gamerule=tree.literal(0,"gamerule",false);
         for (name,value) in crate::world_rules::WorldRules::default().iter() {
             let rule=tree.literal(gamerule,name,true);
@@ -440,6 +493,12 @@ pub fn native_command_suggestions(
     let input = &request.command[leading..];
     if input == "kill" || input.starts_with("kill ") {
         return kill_suggestions(request,permission_level,context.online_player_names);
+    }
+    if input == "effect" || input.starts_with("effect ") {
+        return effect_suggestions(request,permission_level,context.online_player_names);
+    }
+    if input == "attribute" || input.starts_with("attribute ") {
+        return attribute_suggestions(request,permission_level,context.online_player_names);
     }
     if input == "gamerule" || input.starts_with("gamerule ") {
         return gamerule_suggestions(request,permission_level);
@@ -695,7 +754,7 @@ fn administration_suggestions_with_time(
         && "worldborder".starts_with(&lowered) && remaining!="worldborder" {matches.push("worldborder".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none()
         && "setworldspawn".starts_with(&lowered) && remaining!="setworldspawn" {matches.push("setworldspawn".to_owned());}
-    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["experience","gamemode","gamerule","kill","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
+    if include_time && permission_level>=2 && last_separator.is_none(){for name in ["attribute","effect","experience","gamemode","gamerule","kill","xp","tellraw","title"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
     if include_time && permission_level>=2 && last_separator.is_none() && "recipe".starts_with(&lowered) && remaining!="recipe" {matches.push("recipe".to_owned());}
     if include_time && permission_level>=2 && last_separator.is_none() && "say".starts_with(&lowered) && remaining!="say" {matches.push("say".to_owned());}
     if include_time && last_separator.is_none() {for name in ["msg","tell","w"]{if name.starts_with(&lowered)&&remaining!=name{matches.push(name.to_owned());}}}
@@ -808,6 +867,91 @@ mod native_weather_tests {
     }
 
     #[test]
+    fn effect_and_attribute_complete_roots_and_arguments() {
+        let names = ["Ann".to_owned(), "Bob".to_owned()];
+        let expect = |command, permission, start, length, texts: &[&str]| {
+            assert_eq!(completion(command, permission, &names),
+                (start, length, texts.iter().map(|text| text.to_string()).collect()), "{command}");
+        };
+        expect("/e", 1, 0, 0, &[]);
+        expect("/e", 2, 1, 1, &["effect", "experience"]);
+        expect("/a", 1, 0, 0, &[]);
+        expect("/a", 2, 1, 1, &["attribute"]);
+        expect("/effect give b", 2, 13, 1, &["Bob"]);
+        expect("/effect give Bob boost", 2, 17, 5, &["minecraft:health_boost", "minecraft:jump_boost"]);
+        expect("effect give Bob speed in", 2, 22, 2, &["infinite"]);
+        expect("/effect give Bob ", 1, 0, 0, &[]);
+        assert_eq!(completion("/effect give Bob ", 2, &names).2.len(), 39);
+        expect("/attribute b", 2, 11, 1, &["Bob"]);
+        expect("/attribute Bob arm", 2, 15, 3, &["minecraft:generic.armor", "minecraft:generic.armor_toughness"]);
+        expect("/attribute Bob generic.armor base ", 2, 34, 0, &["get", "set"]);
+        expect("/attribute Bob ", 1, 0, 0, &[]);
+        assert_eq!(completion("/attribute Bob ", 2, &names).2.len(), 31);
+    }
+
+    /// One line per node below `packet`'s root, in depth-first order: the depth,
+    /// the flags and the bytes of the name and the parser. Node numbers differ
+    /// between the breadth-first original, which shares equal nodes, and this graph.
+    fn outline(payload: &[u8]) -> Vec<(usize, u8, Vec<u8>)> {
+        let mut reader = Reader::new(payload);
+        let mut nodes = Vec::new();
+        for _ in 0..reader.varint().unwrap() {
+            let flags = reader.u8().unwrap();
+            let count = reader.varint().unwrap();
+            let children: Vec<usize> = (0..count).map(|_| reader.varint().unwrap() as usize).collect();
+            let mut body = Writer::new();
+            if flags & 3 != 0 { body.string(&reader.string(32767).unwrap()); }
+            if flags & 3 == 2 {
+                let parser = reader.varint().unwrap();
+                body.varint(parser);
+                match parser {
+                    0 | 35 => {}
+                    2 | 6 => { body.u8(reader.u8().unwrap()); }
+                    3 => { body.raw(reader.bytes(9).unwrap()); }
+                    45 => { body.string(&reader.string(32767).unwrap()); }
+                    other => panic!("parser {other}"),
+                }
+            }
+            nodes.push((flags, children, body.into_inner()));
+        }
+        assert_eq!(reader.varint().unwrap(), 0);
+        reader.finish().unwrap();
+        let mut lines = Vec::new();
+        let mut stack: Vec<(usize, usize)> = nodes[0].1.iter().rev().map(|child| (1, *child)).collect();
+        while let Some((depth, index)) = stack.pop() {
+            let (flags, children, body) = &nodes[index];
+            lines.push((depth, *flags, body.clone()));
+            stack.extend(children.iter().rev().map(|child| (depth + 1, *child)));
+        }
+        lines
+    }
+
+    #[test]
+    fn effect_and_attribute_nodes_equal_the_original_tree() {
+        let bytes = |hex: &str| (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect::<Vec<_>>();
+        let mut tree = Tree::new();
+        add_effect_and_attribute(&mut tree);
+        let mut expected = outline(&bytes(crate::commands::effect_command::VANILLA_TREE));
+        assert_eq!(expected.len(), 13);
+        expected.extend(outline(&bytes(crate::commands::attribute_command::VANILLA_TREE)));
+        assert_eq!(expected.len(), 13 + 23);
+        assert_eq!(outline(&tree.packet().unwrap().payload), expected);
+
+        // Both roots and the new parsers reach only permission level 2 and above.
+        for (needle, count) in [
+            (&b"\x06effect\x2d\x14minecraft:mob_effect"[..], 2),
+            (b"\x06target\x06\x01", 1),
+            (b"\x09attribute\x2d\x13minecraft:attribute", 1),
+            (b"\x06\x00\x05scale\x02\x00", 3),
+        ] {
+            let find = |permission| native_command_tree(permission).unwrap().payload
+                .windows(needle.len()).filter(|part| *part == needle).count();
+            assert_eq!((find(1), find(2), find(4)), (0, count, count));
+        }
+    }
+
+    #[test]
     fn weather_root_completion_keeps_existing_whitelist_and_permissions() {
         for (permission, expected) in [
             (1, vec![]), (2, vec!["weather", "worldborder"]), (3, vec!["weather", "whitelist", "worldborder"]),
@@ -849,6 +993,20 @@ pub fn gamemode_suggestions(request:&SuggestionRequest,permission:u8,names:&[Str
 pub fn kill_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
     let leading=usize::from(request.command.starts_with('/'));
     let s=crate::commands::kill_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn effect_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::effect_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
+    let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
+    let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
+}
+
+pub fn attribute_suggestions(request:&SuggestionRequest,permission:u8,names:&[String])->Result<Packet>{
+    let leading=usize::from(request.command.starts_with('/'));
+    let s=crate::commands::attribute_command::suggestions(&request.command[leading..],permission,names).map_err(|e|anyhow::anyhow!("command suggestions: {e:?}"))?;
     let matches=s.list().iter().map(|v|v.text().to_owned()).collect::<Vec<_>>();if matches.is_empty(){return encode_suggestions(request.id,0,0,&[]);}
     let r=s.range();encode_suggestions(request.id,r.start()+leading,r.end()-r.start(),&matches)
 }

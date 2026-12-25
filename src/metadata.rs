@@ -510,6 +510,13 @@ impl PlayerEntityData {
                 .filter_map(|(id, (a, b))| (a != b).then_some(id as u8)),
         )
     }
+    /// Take back the fields that wait for the next `pack_dirty`: a snapshot
+    /// must not send them ahead of the packet that announces them.
+    pub fn without_pending(&mut self, pending: &Self, previous: &Self) {
+        for &id in &pending.dirty {
+            self.values[usize::from(id)] = previous.values[usize::from(id)].clone();
+        }
+    }
     pub fn get(&self, id: u8) -> Option<&MetadataValue> {
         self.values.get(usize::from(id))
     }
