@@ -49,6 +49,12 @@ the new position are loaded, the server ignores movement.
   `keepInventory`, a sword fight to the death, a restart while one player is dead,
   death in lava, a fall into shallow water, burning with Fire Protection, cramming,
   and rules that outlive a restart ([recorded report](../validation/survival-death-flow.json)).
+- `tools/melee_enchantment_oracle.java` runs the original `Player.attack` between
+  two players with a third one near them. 73 hits with Thorns, Fire Aspect,
+  a sword sweep, a mace, Density and Breach end in the same health, velocities, wear,
+  sounds and next random numbers here (`fixtures/melee-enchantment-vectors.json`).
+  The file also holds the protection from all 47 damage types, the weapon values
+  against seven kinds of victims and falls after a smash.
 - Library tests cover the damage type table, attributes, enchantment effects,
   death messages, the respawn search and both commands.
 
@@ -68,8 +74,10 @@ graphical-client check or a comparison of complete worlds.
 - Beds and respawn anchors do not set a respawn point. Everyone returns to the
   world spawn. There is only the Overworld.
 - Hardcore worlds and spectator mode are not supported.
-- Thorns, shields and the smash of a mace do nothing. Status effects and their
+- Shields and the Wind Burst enchantment do nothing. Status effects and their
   limits have [their own page](player-effects.md).
+- An attacker killed by Thorns dies at the end of the hit, not inside it. The
+  drops are the same.
 - Entities on shoulders and the advancement criteria of damage and death are absent.
 - A menu closes at the death, not when the body vanishes 20 ticks later.
 - `/kill` takes one online name that has finished joining. Selectors and other

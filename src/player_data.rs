@@ -110,6 +110,21 @@ pub struct LastDeathLocation {
     pub position: [i32; 3],
 }
 
+/// `Player.currentImpulseImpactPos` with its companions, set by the smash of a mace.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedImpulse {
+    pub impact_position: Option<Vec3>,
+    pub ignore_fall_damage: bool,
+    pub reset_grace_time: i32,
+    pub extra_fall_particles: bool,
+}
+impl SavedImpulse {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerLifecycle {
@@ -151,6 +166,8 @@ pub struct PlayerLifecycle {
     pub active_effects: Vec<crate::player_effects::SavedEffect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<crate::player_attributes::SavedAttribute>,
+    #[serde(default, skip_serializing_if = "SavedImpulse::is_default")]
+    pub impulse: SavedImpulse,
 }
 impl PlayerLifecycle {
     /// Explicit new-player state; do not use this to replace an existing save.
@@ -176,6 +193,7 @@ impl PlayerLifecycle {
             advancements_json: None,
             active_effects: Vec::new(),
             attributes: Vec::new(),
+            impulse: SavedImpulse::default(),
         };
         value.validate()?;
         Ok(value)
@@ -222,6 +240,9 @@ impl PlayerLifecycle {
                 && self.sleep_timer >= 0,
             "invalid saved lifecycle counter"
         );
+        if let Some(at) = self.impulse.impact_position {
+            ensure!(at.x.is_finite() && at.y.is_finite() && at.z.is_finite(), "invalid saved impulse position");
+        }
         for effect in &self.active_effects {
             effect.validate()?;
         }
@@ -588,6 +609,12 @@ mod tests {
         stats.set(StatKey::new(4, 1).unwrap(), 29).unwrap();
         let mut lifecycle = PlayerLifecycle::new("minecraft:overworld", 0).unwrap();
         lifecycle.food.level = 9;
+        lifecycle.impulse = SavedImpulse {
+            impact_position: Some(Vec3::new(1.5, 80.25, -3.)),
+            ignore_fall_damage: true,
+            reset_grace_time: 12,
+            extra_fall_particles: true,
+        };
         let data = PlayerData::capture(&player, &inventory, &stats, lifecycle).unwrap();
         // Health above the maximum that worn items gave is not kept.
         let (mut above, mut joined) = (data.clone(), player.clone());
@@ -608,6 +635,7 @@ mod tests {
         assert_eq!(restored.inventory.selected_hotbar(), 8);
         assert_eq!(restored.stats.values(), stats.values());
         assert_eq!(restored.lifecycle.food.level, 9);
+        assert_eq!(restored.lifecycle.impulse, data.lifecycle.impulse);
         let mut login = PlayerState::new(
             99,
             player.profile.clone(),

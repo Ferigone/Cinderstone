@@ -23,6 +23,7 @@ use crate::{
         PlayerSnapshot, PostMove, PreMove, Rotation, TeleportAck, TeleportCause, TeleportCommand,
         Transform,
     },
+    player_data::SavedImpulse,
     player_physics,
     player_stats::{self, StatKey},
     protocol::Packet,
@@ -119,7 +120,12 @@ pub trait PlayerMotionHooks: PlayerMoveHooks {
     fn food_exhaustion(&mut self, state: &EntityPhysicalState, amount: f32) -> Result<()>;
     /// `Block.fallOn` of a block without an override, which calls
     /// `Player.causeFallDamage(fall_distance, 1, fall)`.
-    fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32) -> Result<()>;
+    fn fall_on(
+        &mut self,
+        state: &EntityPhysicalState,
+        fall_distance: f32,
+        impulse: &mut PlayerImpulseContext,
+    ) -> Result<()>;
     fn hit_ground(&mut self, state: &EntityPhysicalState, affected_block: u32) -> Result<()>;
     /// ServerPlayer.onChangedBlock delegates to the actual location-based
     /// enchantment effects for a nonspectator player, before landing particles.
@@ -166,6 +172,36 @@ pub struct PlayerImpulseContext {
     pub explosion_cause: Option<i32>,
     pub impact_position: Option<Vec3>,
     pub ignore_fall_damage: bool,
+}
+impl PlayerImpulseContext {
+    /// `Player.tryResetCurrentImpulseContext`.
+    fn try_reset(&mut self) {
+        if self.reset_grace_time == 0 {
+            *self = Self::default();
+        }
+    }
+    /// `Player.causeFallDamage` for a landing at `y`. During an impulse only the
+    /// part of the fall below its start counts. `damage` turns a distance into
+    /// the damage; a landing that hurts ends the impulse.
+    pub fn cause_fall_damage(
+        &mut self,
+        y: f64,
+        mut fall_distance: f32,
+        damage: impl FnOnce(f32) -> i32,
+    ) -> i32 {
+        if let Some(impact) = self.impact_position.filter(|_| self.ignore_fall_damage) {
+            self.try_reset();
+            if impact.y < y {
+                return 0;
+            }
+            fall_distance = fall_distance.min((impact.y - y) as f32);
+        }
+        let damage = damage(fall_distance);
+        if damage > 0 {
+            *self = Self::default();
+        }
+        damage
+    }
 }
 pub struct PlayerMotion {
     pub physical: EntityPhysicalState,
@@ -252,9 +288,34 @@ impl PlayerMotion {
         self.impulse.reset_grace_time = if ignore { 40 } else { 0 };
     }
     pub fn reset_current_impulse_context_if_required(&mut self) {
-        if self.impulse.reset_grace_time == 0 {
-            self.impulse = PlayerImpulseContext::default();
+        self.impulse.try_reset();
+    }
+    /// The impulse part of `MaceItem.hurtEnemy`: a chain of smashes counts from
+    /// its lowest hit.
+    pub fn start_smash_impulse(&mut self) {
+        let here = self.physical.position_vec();
+        let start = &mut self.impulse.impact_position;
+        if !self.impulse.ignore_fall_damage || start.is_none_or(|start| start.y > here.y) {
+            *start = Some(here);
         }
+        self.set_ignore_fall_damage_from_impulse(true);
+    }
+    pub fn save_impulse(&self) -> SavedImpulse {
+        SavedImpulse {
+            impact_position: self.impulse.impact_position,
+            ignore_fall_damage: self.impulse.ignore_fall_damage,
+            reset_grace_time: self.impulse.reset_grace_time,
+            extra_fall_particles: self.spawn_extra_particles_on_fall,
+        }
+    }
+    pub fn load_impulse(&mut self, saved: &SavedImpulse) {
+        self.impulse = PlayerImpulseContext {
+            reset_grace_time: saved.reset_grace_time,
+            explosion_cause: None,
+            impact_position: saved.impact_position,
+            ignore_fall_damage: saved.ignore_fall_damage,
+        };
+        self.spawn_extra_particles_on_fall = saved.extra_fall_particles;
     }
     fn flags(&self) -> PlayerFlags {
         PlayerFlags {
@@ -487,7 +548,7 @@ impl PlayerMotion {
                         },
                     )?;
                 }
-                provider.host.fall_on(&self.physical, fall)?;
+                provider.host.fall_on(&self.physical, fall, &mut self.impulse)?;
                 let affected = if let Some(support) = self.physical.supporting_block {
                     provider.block_state(support)?
                 } else {
@@ -882,4 +943,33 @@ fn jump_factor(block: u32) -> Result<f32> {
             1.
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_landing_after_an_impulse_hurts_like_the_original() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/melee-enchantment-vectors.json")).unwrap();
+        for row in vectors["fall"].as_array().unwrap() {
+            let input = &row["in"];
+            let mut impulse = PlayerImpulseContext {
+                reset_grace_time: input["grace"].as_i64().unwrap() as i32,
+                impact_position: input["impact"].as_f64().map(|y| Vec3::new(0., y, 0.)),
+                ignore_fall_damage: input["ignore"].as_bool().unwrap(),
+                ..Default::default()
+            };
+            let distance = input["distance"].as_f64().unwrap() as f32;
+            let damage = impulse.cause_fall_damage(input["y"].as_f64().unwrap(), distance, |distance| {
+                crate::survival::calculate_fall_damage(distance, 1., 3., 1., false)
+            });
+            let height = impulse.impact_position.map(|at| (at.y.to_bits() as i64).to_string());
+            let actual = json!([damage > 0, (damage.max(0) as f32).to_bits(),
+                [height, impulse.ignore_fall_damage, impulse.reset_grace_time, false]]);
+            assert_eq!(actual, row["out"], "{input}");
+        }
+    }
 }

@@ -7,7 +7,7 @@ use crate::{
     entity::Position, entity_state::java_floor, geometry::Vec3,
     inventory::{ItemStack, PlayerInventory}, item_nbt,
     metadata::{MetadataValue, PlayerEntityData}, nbt::{NbtRoot, Tag},
-    player_data::{AbilitiesData, ExperienceData, FoodData, PlayerData, PlayerLifecycle, LastDeathLocation},
+    player_data::{AbilitiesData, ExperienceData, FoodData, PlayerData, PlayerLifecycle, LastDeathLocation, SavedImpulse},
     player_enchantment_seed::{read_xp_seed_value, PlayerEnchantmentSeed},
     player_stats::{stat_key, PlayerStats},
 };
@@ -102,6 +102,12 @@ impl JavaPlayerSource{
             let Some(Tag::IntArray(position))=location.get("pos") else{return None;};
             Some(LastDeathLocation{dimension:resource(text(location.get("dimension")?).ok()?).ok()?,position:position.as_slice().try_into().ok()?})
         });
+        lifecycle.impulse=SavedImpulse{
+            impact_position:tag.get("current_explosion_impact_pos").and_then(|at|vector(at,3).ok()).filter(|at|at.iter().all(|v|v.is_finite())).map(|at|Vec3::new(at[0],at[1],at[2])),
+            ignore_fall_damage:boolean(tag.get("ignore_fall_damage_from_current_explosion"),false)?,
+            reset_grace_time:int_field(tag,"current_impulse_context_reset_grace_time",0)?,
+            extra_fall_particles:boolean(tag.get("spawn_extra_particles_on_fall"),false)?,
+        };
         if let Some(abilities)=tag.get("abilities"){
             compound(abilities)?;
             lifecycle.abilities=AbilitiesData{
@@ -208,6 +214,10 @@ fn write_player(tag:&mut Tag,data:&PlayerData)->Result<()>{
         let mut value=empty();value.insert("dimension",Tag::String(resource(&location.dimension)?.into()))?;
         value.insert("pos",Tag::IntArray(location.position.to_vec()))?;tag.insert("LastDeathLocation",value)?;
     }
+    if let Some(at)=&l.impulse.impact_position{tag.insert("current_explosion_impact_pos",list_tag(6,vec![Tag::Double(at.x),Tag::Double(at.y),Tag::Double(at.z)]))?;}
+    else{remove(tag,"current_explosion_impact_pos");}
+    for (key,value) in [("ignore_fall_damage_from_current_explosion",l.impulse.ignore_fall_damage),("spawn_extra_particles_on_fall",l.impulse.extra_fall_particles)]{tag.insert(key,Tag::Byte(i8::from(value)))?;}
+    tag.insert("current_impulse_context_reset_grace_time",Tag::Int(l.impulse.reset_grace_time))?;
     for (key,value) in [("foodLevel",l.food.level),("foodTickTimer",l.food.tick_timer),("XpLevel",l.experience.level),("XpTotal",l.experience.total)]{tag.insert(key,Tag::Int(value))?;}
     // A known native field, including zero, supersedes preserved source NBT.
     // Unknown legacy state does not manufacture or overwrite a Java seed.
@@ -347,6 +357,25 @@ mod tests {
         assert_eq!((inner.id.as_str(),inner.amplifier,inner.duration),("minecraft:speed",0,3600));
         effect.validate().unwrap();
         assert_eq!(write_effect(&effect).unwrap(),outer);
+    }
+    #[test]
+    fn an_impulse_uses_the_keys_of_the_original() {
+        let player=crate::entity::PlayerState::new(4,crate::entity::PlayerProfile::offline("Smasher").unwrap(),
+            Position{x:0.,y:70.,z:0.,yaw:0.,pitch:0.,on_ground:false}).unwrap();
+        let mut lifecycle=PlayerLifecycle::new("minecraft:overworld",0).unwrap();
+        lifecycle.motion_velocity=Some(Vec3::ZERO);
+        lifecycle.impulse=SavedImpulse{impact_position:Some(Vec3::new(1.5,80.25,-3.)),ignore_fall_damage:true,reset_grace_time:12,extra_fall_particles:true};
+        let mut data=PlayerData::capture(&player,&PlayerInventory::new(),&PlayerStats::default(),lifecycle).unwrap();
+        let source=JavaPlayerSource::from_player_data(&data).unwrap();
+        assert_eq!(source.root().get("current_explosion_impact_pos"),Some(&list_tag(6,vec![Tag::Double(1.5),Tag::Double(80.25),Tag::Double(-3.)])));
+        assert_eq!(source.root().get("ignore_fall_damage_from_current_explosion"),Some(&Tag::Byte(1)));
+        assert_eq!(source.root().get("current_impulse_context_reset_grace_time"),Some(&Tag::Int(12)));
+        assert_eq!(source.root().get("spawn_extra_particles_on_fall"),Some(&Tag::Byte(1)));
+        assert_eq!(source.import(data.uuid,None).unwrap().lifecycle.impulse,data.lifecycle.impulse);
+        data.lifecycle.impulse=SavedImpulse::default();
+        let landed=JavaPlayerSource::from_gzip(&source.export(&data).unwrap()).unwrap();
+        assert_eq!(landed.root().get("current_explosion_impact_pos"),None);
+        assert_eq!(landed.import(data.uuid,None).unwrap().lifecycle.impulse,SavedImpulse::default());
     }
     #[test]
     fn a_modifier_id_may_have_an_empty_path() {

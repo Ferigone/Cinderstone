@@ -14,7 +14,7 @@ use mc121_rust::{
     game_event_context::{self, GameEventPost},
     item_host::RuntimeGameplayHooks,
     main_player_motion::{
-        FallParticles, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks, PlayerMotionOutcome,
+        FallParticles, PlayerImpulseContext, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks, PlayerMotionOutcome,
         PlayerMoveHooks, PlayerTeleportRequest,
     },
     player_movement::{
@@ -114,6 +114,7 @@ impl MainPlayerMotionRuntime {
         }
         motion.physical.fall_distance = lifecycle.fall_distance;
         motion.physical.remaining_fire_ticks = lifecycle.remaining_fire_ticks;
+        motion.load_impulse(&lifecycle.impulse);
         sync_presentation(&mut motion, player, lifecycle, effects)?;
         // Main sends this initial position packet only after its initial chunk
         // sequence. Reserving the matching state does not emit a second packet.
@@ -499,7 +500,7 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         super::main_player_food::cause_exhaustion(self.lifecycle, amount);
         Ok(())
     }
-    fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
+    fn fall_on(&mut self, state: &EntityPhysicalState, fall_distance: f32, impulse: &mut PlayerImpulseContext) -> Result<()> {
         self.validate(state)?;
         // Player.causeFallDamage
         if self.lifecycle.abilities.may_fly {
@@ -512,13 +513,15 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
             self.award_stat(self.id, key, centimetres)?;
         }
         let attributes = &self.effects.attributes;
-        let damage = mc121_rust::survival::calculate_fall_damage(
-            fall_distance,
-            1.,
-            attributes.value(PlayerAttribute::SafeFallDistance),
-            attributes.value(PlayerAttribute::FallDamageMultiplier),
-            false,
-        );
+        let damage = impulse.cause_fall_damage(state.position.y, fall_distance, |distance| {
+            mc121_rust::survival::calculate_fall_damage(
+                distance,
+                1.,
+                attributes.value(PlayerAttribute::SafeFallDistance),
+                attributes.value(PlayerAttribute::FallDamageMultiplier),
+                false,
+            )
+        });
         if damage > 0 {
             self.queue_hit("fall", damage as f32)?;
         }
