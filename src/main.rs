@@ -1635,10 +1635,6 @@ impl Server {
             |_| {
                 let readiness = (|| {
                     ensure!(rain_available, "item rain exposure provider unavailable");
-                    ensure!(
-                        (f64::from(mc121_rust::world::MIN_Y)..=f64::from(mc121_rust::world::MAX_Y)).contains(&position.y),
-                        "drop is outside the build height"
-                    );
                     chunk_runtime.certify_current_query_region(
                         &mut world,
                         chunk_transports,

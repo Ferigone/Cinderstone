@@ -214,10 +214,6 @@ impl LivePlayers {
             matches!(facts.rain, RainAvailability::NotRaining) || self.rain_context.is_some(),
             "item rain exposure provider unavailable"
         );
-        ensure!(
-            (f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y),
-            "drop is outside the build height"
-        );
         let chunk = |value: f64| mc121_rust::entity_state::java_floor(value).div_euclid(16);
         self.chunk_runtime.certify_current_query_region(
             world,

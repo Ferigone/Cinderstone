@@ -2,11 +2,9 @@
 //! `ServerPlayer.die`: the death message, the drops, statistics and scores, the
 //! open menus, and the 20 ticks until the body disappears.
 //!
-//! `living_entities::server_player_death::die` owns the order. Two things
-//! differ from the original server. Open menus close here and not when the body
-//! disappears, so their contents fall 20 ticks earlier. And a death out of the
-//! build height loses its drops at once instead of letting them fall into the
-//! void.
+//! `living_entities::server_player_death::die` owns the order. One thing
+//! differs from the original server. Open menus close here and not when the body
+//! disappears, so their contents fall 20 ticks earlier.
 use super::*;
 use crate::{
     main_block_break::StagedDrops,
@@ -128,9 +126,7 @@ impl DeathHost<'_> {
             Ok(((), vec![]))
         });
         let position = self.player.position;
-        if (stacks.is_empty() && experience == 0) || !(f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y) {
-            return clear();
-        }
+        if stacks.is_empty() && experience == 0 { return clear(); }
         let mut drop = self.players.certify_player_drop(self.world, self.player.profile.uuid, position,
             self.player.metadata.pose, self.now, self.border, &self.server.entity_events)?;
         drop.around = true;

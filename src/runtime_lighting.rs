@@ -366,10 +366,11 @@ impl NativeRuntimeLighting {
             Self::snapshot(world)?;
             return Ok((if self.sky_enabled { 15 } else { 0 }, 0));
         }
-        ensure!(
-            (MIN_Y - 16..=MAX_Y + 16).contains(&position.1),
-            "light query outside computed section padding"
-        );
+        if position.1 < MIN_Y - 16 {
+            // Below the sections the sky storage reads the lowest layer it finds.
+            let (sky, _) = self.light(world, (position.0, MIN_Y - 16, position.2))?;
+            return Ok((sky, 0));
+        }
         let chunk = (position.0.div_euclid(16), position.2.div_euclid(16));
         self.ensure_chunk(world, chunk)?;
         let index = (position.1 - (MIN_Y - 16)) as usize;

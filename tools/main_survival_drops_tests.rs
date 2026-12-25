@@ -196,3 +196,70 @@ async fn throwing_furnace_output_awards_its_experience_before_the_item() {
     assert_eq!(stats.get(StatKey::new(1, ingot).unwrap()), 10);
     assert_eq!(stats.get(StatKey::new(ITEM_DROPPED, ingot).unwrap()), 10);
 }
+
+#[tokio::test]
+async fn drops_outside_the_build_height_fall_like_any_other() {
+    for rain_level in [0., 1.] {
+        let test = TestServer::new("height-drops").await;
+        test.join(PLAYER, 1, (8.5, 64., 8.5)).await;
+        test.join(8, 0, (8.5, 340., 8.5)).await;
+        test.join(9, 0, (12.5, -100., 8.5)).await;
+        let server = test.server.clone();
+        *server.players.write().unwrap().world_context.weather_mut() =
+            WeatherState { old_rain_level: rain_level, rain_level, ..WeatherState::default() };
+        let (now, border) = server.dig_context().unwrap();
+
+        // Q with a full hand.
+        test.give(8, stack("stone", 3));
+        let container = server.players.read().unwrap().containers[&8].clone();
+        server.execute_menu_action(8, &container, |menu| menu.drop_selected(false), None).await.unwrap();
+        let thrown = test.items();
+        assert_eq!(thrown.iter().map(|item| item.stack.count).collect::<Vec<_>>(), [1]);
+        assert!(thrown[0].position.y > 341.);
+
+        for id in [8, 9] {
+            let mut world = server.world.write().await;
+            let mut players = server.players.write().unwrap();
+            let uuid = players.registry.get(id).unwrap().profile.uuid;
+            players.player_lifecycle.get_mut(&uuid).unwrap().experience.level = 2;
+            players.containers[&id].transact(|menu| { menu.set_hand_stack(0, stack("dirt", id))?; Ok(((), vec![])) }).unwrap();
+            let kill = main_player_damage::DamageSource::new("generic_kill").unwrap();
+            players.hurt_registered_player(id, kill, f32::MAX, &server.entity_events);
+            server.process_deaths_locked(&mut world, &mut players, now, border);
+        }
+        let mut counts = test.items().iter().map(|item| item.stack.count).collect::<Vec<_>>();
+        counts.sort();
+        assert_eq!(counts, [1, 8, 9]);
+        assert_eq!(test.orbs().iter().map(|orb| orb.value * orb.count).sum::<i32>(), 28);
+        for id in [8, 9] {
+            let empty = server.players.read().unwrap().containers[&id]
+                .read(|menu| menu.inventory.selected_stack(0).unwrap().is_empty()).unwrap();
+            assert!(empty);
+        }
+
+        // A burning entity asks for rain, also far outside the light sections.
+        {
+            let mut world = server.world.write().await;
+            let mut players = server.players.write().unwrap();
+            let LivePlayers { chunk_runtime, rain_context, .. } = &mut *players;
+            let (lighting, manager) = chunk_runtime.native_lighting_parts().unwrap();
+            let mut rain = mc121_rust::native_rain::NativeFlatPlainsRainFrame::new(
+                rain_context.as_mut().unwrap(), lighting, manager);
+            assert!(!rain.is_raining_at(&mut world, (8, -100, 8)).unwrap());
+            assert!(rain.is_raining_at(&mut world, (8, 70, 8)).unwrap());
+        }
+
+        for _ in 0..400 {
+            server.clock.write().unwrap().advance();
+            server.poll_chunk_runtime().await.unwrap();
+            server.tick_item_world().await.unwrap();
+        }
+        // The upper drops lie on the ground, the lower ones left the world.
+        let items = test.items();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|item| item.on_ground() && item.position.y == 64.));
+        let orbs = test.orbs();
+        assert_eq!(orbs.iter().map(|orb| orb.value * orb.count).sum::<i32>(), 14);
+        assert!(orbs.iter().all(|orb| (64. ..65.).contains(&orb.position.y)));
+    }
+}
