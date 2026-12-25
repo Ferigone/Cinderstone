@@ -220,7 +220,7 @@ impl ActualFallingBlockEditServices<'_> {
                     for direction in mc121_rust::redstone::NEIGHBOR_ORDER {
                         let p = mc121_rust::redstone::step(*position,direction);
                         let state = staged.block(p.0,p.1,p.2)?;
-                        ensure!(mc121_rust::redstone::block(state)?.neighbor == "dtb",
+                        ensure!(ignores_falling_neighbor(state)?,
                             "falling edit needs an active neighborChanged owner");
                     }
                     let mut query = RuntimeInteractionWorld::new(&mut staged,world::MIN_Y,
@@ -237,8 +237,12 @@ impl ActualFallingBlockEditServices<'_> {
     pub(super) fn set_block(&mut self, actor: &mut FallingBlockState,
         position: BlockPosition, state: u32, flags: i32) -> Result<bool> {
         self.preflight_tick(actor)?;
-        let plan = self.preflight_block_edit(position,state,flags)?;
-        self.commit_plan(plan)
+        // Nothing is changed yet, so a refusal is an edit that did not happen:
+        // the block drops as an item, as in Java.
+        match self.preflight_block_edit(position,state,flags) {
+            Ok(plan) => self.commit_plan(plan),
+            Err(reason) => { report_refused_edit(&reason); Ok(false) }
+        }
     }
 
     pub(super) fn commit_plan(&mut self, plan: InteractionPlan) -> Result<bool> {
@@ -287,6 +291,24 @@ impl ActualFallingBlockEditServices<'_> {
     }
 }
 
+/// The neighbour callback does nothing for an edit of a falling block. That of
+/// frosted ice looks at the changed block, which is never frosted ice here.
+pub(super) fn ignores_falling_neighbor(state: u32) -> Result<bool> {
+    Ok(mc121_rust::redstone::block(state)?.neighbor == "dtb"
+        || mc121_rust::blocks::frosted_ice::is_frosted_ice(state)?)
+}
+pub(super) fn report_refused_edit(reason: &anyhow::Error) {
+    main_world_interactions::report_once("falling_block_edit_refused", &format!("{reason:#}"));
+}
+/// A block cannot start to fall, because its removal needs a callback which has
+/// no owner. Nothing was changed.
+#[derive(Debug)]
+pub(super) struct RefusedFall(String);
+impl std::fmt::Display for RefusedFall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
+}
+impl std::error::Error for RefusedFall {}
+
 /// The scheduled block callback can retain the full real LivePlayers borrow;
 /// later entity ticks use the disjoint services above instead.
 struct NativeAnvilScheduledHost<'a> {
@@ -304,7 +326,8 @@ impl NativeAnvilScheduledHost<'_> {
         ensure!(id > 0 && id < i32::MAX,"shared falling entity counter exhausted");
         self.players.falling_blocks.preflight_registration(&self.players.item_runtime,id)?;
         let replacement = main_falling_block_world::original_fluid_replacement(state)?;
-        self.services().preflight_block_edit(position,replacement,3)?;
+        self.services().preflight_block_edit(position,replacement,3)
+            .map_err(|reason| anyhow::Error::new(RefusedFall(format!("{reason:#}"))))?;
         Ok(())
     }
     fn services(&mut self) -> ActualFallingBlockEditServices<'_> {

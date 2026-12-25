@@ -43,7 +43,7 @@ await compare('tools', [25767, 25768], async ({keeper, rival, stage, until, seen
 
   await stage('enchant command', async () => {
     const out = [];
-    const run = async command => { keeper.chat = []; await keeper.say(command); out.push([command, keeper.chat, keeper.stacks['0:36']]); };
+    const run = async command => { keeper.chat = []; await keeper.say(command); out.push([command, keeper.chat, keeper.stacks['0:36'] ?? 'empty']); };
     await clear(keeper); await keeper.select(0); await run('enchant Keeper sharpness');
     await keeper.give(36, 'diamond_sword');
     for (const rest of ['sharpness 3', 'sharpness 3', 'smite 1', 'unbreaking 9', 'efficiency', 'unbreaking 0', 'unbreaking 2', 'mending']) await run('enchant Keeper ' + rest);

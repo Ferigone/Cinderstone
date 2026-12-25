@@ -112,6 +112,9 @@ impl Server{
    else if mc121_rust::native_block_entities::container_kind(state).is_some(){self.tick_native_container_block_locked(&mut world,&mut players,p,state,now,border)}
    else if main_falling_block_redstone::pressure_plate_profile(state)?.is_some(){self.tick_native_pressure_plate_locked(&mut world,&mut players,p,now,border)}
    else{players.tick_redstone_block(&mut world,p,now,border,&self.entity_events)}})();
+   // Level.setBlock runs its callbacks at once, so none may wait for the next
+   // tick of this phase: a falling block requires that all of them ran.
+   let done=done.and_then(|()|self.finish_block_phase(&mut world,&mut players,now,border));
    std::mem::swap(queue,&mut players.block_runtime.queue);done
   });players.block_runtime.queue=queue;
   if players.block_runtime.was_used(){if let Some(source)=players.entity_source.as_mut(){source.observe_block_scheduler_use();}}

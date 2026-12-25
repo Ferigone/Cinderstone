@@ -4570,7 +4570,8 @@ async fn play(
                         if sequence < 0 || !(0..=6).contains(&action) || !(0..=5).contains(&face) { bail!("invalid creative digging request"); }
                         server.record_player_action(entity_id)?;
                         if action==6 {
-                            container.transact(|menu| Ok(((),menu.swap_hands()?)))?;
+                            let equipped=container.transact(|menu| {let worn=menu.worn_stacks();let packets=menu.swap_hands()?;Ok((menu.equipped_since(&worn)?,packets))})?;
+                            server.players.write().map_err(|_|anyhow!("player registry lock poisoned"))?.stacks_equipped(entity_id,&equipped,&server.entity_events);
                             server.release_item_use(entity_id).await?;
                             continue;
                         }

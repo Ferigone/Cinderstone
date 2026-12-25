@@ -96,10 +96,12 @@ impl LivePlayers{
   let sky_darken=block_runtime.sky_darken;block_runtime.mark_used();if let Some(source)=entity_source.as_mut(){source.observe_block_scheduler_use();}let exclude=if let Action::Use(_,_,id)=action{id}else{None};
   let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks),detached:Some(fluid_drops),loot:None,deferred:false};
   let actors=NativePlateQuery {registry,motion:player_motion_runtime,external:&external,trigger};
+  let ticked=if let Action::Tick(p)=action{Some((p,block_ticks::key(world.block(p.0,p.1,p.2)?)?))}else{None};
   let mut host=Host{world,fluid,queue:&mut block_runtime.queue,order:&mut fluid_runtime.sub_tick_order,sounds:item_runtime,now,actors,work:NeighborWork::new(redstone_runtime.limit),exclude,fluid_done:matches!(action,Action::Neighbors(..)),sky_darken};
   let result=match action{Action::Changed(p,a,b)=>redstone::on_changed_after_fluid(&mut host,p,a,b).map(|_|true),Action::Neighbors(p,s)=>host.notify(p,s,None).map(|_|true),Action::Tick(p)=>redstone::scheduled_tick(&mut redstone_runtime.engine,&mut host,p,now).map(|_|true),Action::Use(p,may_build,_)=>redstone::use_block(&mut host,p,may_build),Action::Inside(p)=>redstone::entity_inside(&mut host,p),Action::Placed(p,s)=>redstone::placed_by(&mut host,p,s).map(|_|true),Action::Freeze(p)=>host.freeze(p)};
-  // The edit waits for the chunks around it, so the tick comes back.
-  let result=result.and_then(|done|{if let Action::Tick(p)=action{if std::mem::take(&mut host.fluid.deferred){let state=host.world.block(p.0,p.1,p.2)?;host.schedule(p,state,20,TickPriority::Normal)?;}}Ok(done)});
+  // The edit waits for the chunks around it, so the tick comes back, unless the
+  // tick replaced its own block before.
+  let result=result.and_then(|done|{if let Some((p,ticked))=ticked{if std::mem::take(&mut host.fluid.deferred){let state=host.world.block(p.0,p.1,p.2)?;if block_ticks::key(state)?==ticked{host.schedule(p,state,20,TickPriority::Normal)?;}}}Ok(done)});
   if let Err(e)=&result{redstone_runtime.stopped=Some(format!("{e:#}"));}result
  }
  pub(super) fn observe_redstone_change(&mut self,w:&mut WorldBackend,p:P,old:u32,new:u32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Changed(p,old,new),None).map(|_|())}

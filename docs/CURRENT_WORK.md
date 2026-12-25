@@ -9,6 +9,25 @@ The project is built, run and verified locally. Railway is no longer used since
 24 December 2026 and there is no public endpoint. Entries below that leave hosted
 checks to #19 or describe hosted releases are historical; they are not open work.
 
+## Durability, enchantments and tools — `items.4` closed
+
+Thorns, the mace with Density, Soul Speed, Frost Walker, equip sounds and Silk Touch
+on infested blocks work for players. The anvil accepts and merges enchantments,
+knows the names of all items and repairs with every vanilla material. Drags over
+several slots work in the anvil, grindstone and loom, and `/enchant` exists.
+
+A falling block that started or landed beside a block with an active reaction, such
+as a redstone lamp, or in water beside grass, stopped the server. It now stays or
+becomes an item. The block should be placed there; that part is still open.
+
+Twelve stages were played on the original server and on this one and gave the same
+results ([report](validation/survival-tools-flow.json)).
+
+[State, evidence and limits](reference/item-enchantments.md) (#49). The effects of
+enchantments are not read from datapacks (#22). The enchanting table (#3), item use
+on blocks and shields (#48), ranged weapons (#50) and everything that needs mobs are
+not part of it. The checklist is **64/100 code**, **60/100 Main** at `scope_version: 1`.
+
 ## Experience, drops and survival rules — `survival_combat.5` closed
 
 Every one of the 51 game rules was checked against its readers in Java. Each rule
@@ -29,7 +48,7 @@ same results ([report](validation/survival-rules-flow.json)).
 [Every rule and its state](reference/game-rules.md) (#57). Rules of missing features
 stay without effect. Mob loot, mob experience and regional difficulty come with the
 mobs (#58, #61, #62), spreading vines with the block callbacks (#34) and climbing
-(#66). The checklist is **63/100 code**, **59/100 Main** at `scope_version: 1`.
+(#66).
 
 ## Status effects, attributes and potions — `survival_combat.4` closed
 
@@ -514,7 +533,7 @@ claimed. All current upstream controller/ore source remains preserved.
 [Production source and limits](reference/loom-production.md) document real
 configured HolderSet/template binding, default-listener phases, actual counter,
 indexed drops and independent sound RNG. Templates, custom/reentrant contexts,
-multi-target Slot-identity drag and unexercised pickup/recovery/audience paths
+and unexercised pickup/recovery/audience paths
 remain unsupported or unproven. PR81 merged as `26c4d2ec13b885e51025e105f1edeb0fe78f6309`. Railway `7e85486e-40a8-4fce-89e0-78b794fa815a` reached SUCCESS/native offline listening at `2026-11-02T00:03:45.613716489Z`, one running/zero crashed replica, retained volume/no pending work. Public PLAY remains unverified. Fixed scope1 stays56code/51Main.
 
 ## Native Smithing — merged and hosted

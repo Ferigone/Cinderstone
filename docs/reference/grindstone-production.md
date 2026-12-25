@@ -44,7 +44,7 @@ Pure validation of actual retained baselines, the incoming item and gameplay own
 ## Supported source profile and registry
 
 Mutable actions require the actual certified native flat-world source and
-existing alive, unmounted creative Overworld body/lifecycle profile. The
+existing alive, unmounted Overworld body/lifecycle profile that is not a spectator. The
 read-only spectator/full-state branch is wired in source but unexercised here.
 Applicable custom equipped interaction-range modifiers use a typed unsupported
 boundary that can retire the real menu; generic errors are not silently
@@ -53,10 +53,8 @@ arbitrary custom actor profiles remain outside this evidence.
 
 The actual gameplay owner certifies the native empty-criteria/nonreentrant
 floor. Unknown registered advancement rewards/predicates, statistic objectives
-or mutating item/container hooks are not ignored. Native equipment currently
-also requires no normal enchantments in the actually equipped slots because
-movement/location enchantment effects need their real owner. Enchanted items
-in inactive inventory are supported by this flow; equipping them is not.
+or mutating item/container hooks are not ignored. Enchanted items may be
+worn or held while the menu is open ([enchantments](item-enchantments.md)).
 
 `NativeGrindstoneEnchantments` binds the same actual configured enchantment
 registry, curse tag and feature packets sent by Main, matching the pinned

@@ -13,8 +13,8 @@
     "Tests deferred per user; no test-count-derived percentages"
   ],
   "baseline_commit": "643106e8eb60d970a8df67eb9acf0ab5f107c788",
-  "code_ported_points": 63,
-  "main_integrated_points": 59,
+  "code_ported_points": 64,
+  "main_integrated_points": 60,
   "note": "Public planning snapshot; the original named delivery definitions are preserved verbatim. Only the integration coordinator updates completion after actual source and Main evidence. Counts do not measure functional Minecraft compatibility.",
   "rows": [
     {
@@ -623,9 +623,9 @@
       "area": "items",
       "delivery": "Durability, enchantments i narzędzia",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false,
-      "verification": "final validation deferred"
+      "code_ported": true,
+      "main_integrated": true,
+      "verification": "twelve stages equal to the original server; Java vectors for anvil, /enchant, hits and falls (#49); effects are native code, not datapack data (#22); enchanting table, ranged weapons, item use on blocks and mob effects belong to other deliveries, see docs/reference/item-enchantments.md"
     },
     {
       "id": "items.5",

@@ -88,8 +88,8 @@ graphical-client check or a claim of complete vanilla parity.
   several targets cannot appear.
 - Two effects that act in the same tick run in registry order here and in a random
   order in the original.
-- Armor and offhand stacks make their equip sound when a menu click or a creative
-  slot puts them on. A right click with armor in the hand does not put it on yet.
+- Armor and offhand stacks make their equip sound when a menu click, the swap
+  key or a creative slot puts them on. A right click with armor in the hand does not put it on yet.
 - The bottle of a potion that kills its drinker can be among the drops.
 - Advancement criteria about effects and used items have no listeners.
 - Players without a native body keep their effects, which do not tick.

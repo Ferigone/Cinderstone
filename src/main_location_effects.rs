@@ -381,4 +381,154 @@ mod tests {
         std::fs::remove_dir_all(folder)?;
         Ok(())
     }
+
+    /// A server that ticks blocks, fluids and entities around the spawn.
+    async fn ticking_server(name: &str) -> Result<(PathBuf, Arc<Server>)> {
+        use crate::persistence_smoke::{join, scratch, test_server};
+        let folder = scratch(name);
+        let server = test_server(&folder).await;
+        join(&server, 1, "Walker");
+        let spawn = server.world_spawn()?;
+        server.set_default_spawn(&mut server.players.write().unwrap(), spawn)?;
+        server.execute_gamerule_command("gamerule spawnChunkRadius 4", None, 4)?;
+        server.poll_chunk_runtime().await?;
+        Ok((folder, server))
+    }
+    async fn put(server: &Server, blocks: &[((i32, i32, i32), &str)]) -> Result<()> {
+        use mc121_rust::world_interactions::{InteractionEvent, InteractionPlan};
+        use mc121_rust::placement::PlannedBlockTick;
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        for (position, name) in blocks {
+            let old_state = world.block(position.0, position.1, position.2)?;
+            let state = block_named(name)?;
+            let mut events = vec![InteractionEvent::Write { position: *position, old_state, state, flags: 2 }];
+            if *name == "minecraft:sand" {
+                events.push(InteractionEvent::ScheduleBlockTick(PlannedBlockTick { position: *position, state, delay: 2 }));
+            }
+            let plan = InteractionPlan { events,
+                read_set: [(*position, old_state)].into(), changed_positions: [*position].into() };
+            assert_eq!(server.commit_world_interaction(&mut world, &mut players, -1, plan)?, main_world_interactions::MainInteractionResult::Applied);
+        }
+        let now = server.clock.read().unwrap().game_time;
+        server.finish_block_phase(&mut world, &mut players, now, BORDER)?;
+        assert_eq!(players.world_interactions.pending_count(), 0);
+        Ok(())
+    }
+    const BORDER: CollisionBorder = CollisionBorder { min_x: -1e7, min_z: -1e7, max_x: 1e7, max_z: 1e7 };
+    async fn schedule(server: &Server, at: (i32, i32, i32), delay: i32) -> Result<()> {
+        let mut world = server.world.write().await;
+        let state = world.block(at.0, at.1, at.2)?;
+        let now = server.clock.read().unwrap().game_time;
+        let mut players = server.players.write().unwrap();
+        let LivePlayers { block_runtime, fluid_runtime, chunk_runtime, .. } = &mut *players;
+        block_runtime.prepare_halo(&world, chunk_runtime, (at.0.div_euclid(16), at.2.div_euclid(16)), now)?;
+        block_runtime.mark_used();
+        mc121_rust::block_ticks::schedule(&mut block_runtime.queue, at, state, now, delay,
+            mc121_rust::tick::TickPriority::Normal, &mut fluid_runtime.sub_tick_order)?;
+        Ok(())
+    }
+    async fn tick(server: &Server, count: usize) -> Result<()> {
+        for _ in 0..count {
+            server.clock.write().unwrap().advance();
+            server.tick_block_world().await?;
+            server.drain_world_interaction_phase().await?;
+            server.tick_fluid_world().await?;
+            server.drain_world_interaction_phase().await?;
+            server.tick_item_world().await?;
+        }
+        Ok(())
+    }
+    async fn freeze(server: &Server, at: (i32, i32, i32), level: i32) {
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        players.player_effects.entry(1).or_default();
+        players.player_effects.get_mut(&1).unwrap().location.discs
+            .push((Vec3::new(f64::from(at.0) + 0.5, f64::from(at.1) + 1., f64::from(at.2) + 0.5), level));
+        let now = server.clock.read().unwrap().game_time;
+        server.freeze_discs_locked(&mut world, &mut players, now, BORDER);
+    }
+    async fn name_at(server: &Server, at: (i32, i32, i32)) -> String {
+        let state = server.world.write().await.block(at.0, at.1, at.2).unwrap();
+        placement::placement_block_name(state).unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn ice_and_sand_tick_in_the_same_game_tick() -> Result<()> {
+        let (folder, server) = ticking_server("ice-and-sand").await?;
+        let basin = (7..10).flat_map(|x| (7..10).map(move |z| (x, 63, z))).collect::<Vec<_>>();
+        put(&server, &basin.iter().map(|at| (*at, "minecraft:water")).collect::<Vec<_>>()).await?;
+        put(&server, &[((6, 63, 8), "minecraft:sand"), ((8, 62, 8), "minecraft:sand")]).await?;
+        freeze(&server, (8, 63, 8), 1).await;
+        for at in &basin { assert_eq!(name_at(&server, *at).await, "minecraft:frosted_ice"); }
+        // The sand ticks in every game tick, after the ice that waited longer.
+        for round in 0..1500 {
+            schedule(&server, (6, 63, 8), 1).await?;
+            tick(&server, 1).await.with_context(|| format!("round {round}"))?;
+        }
+        for at in &basin { assert_eq!(name_at(&server, *at).await, "minecraft:water"); }
+        assert_eq!(name_at(&server, (6, 63, 8)).await, "minecraft:sand");
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sand_lands_on_and_beside_frosted_ice() -> Result<()> {
+        let (folder, server) = ticking_server("sand-on-ice").await?;
+        // Two pools: the sand falls on the ice of one and into the other.
+        put(&server, &[((8, 63, 8), "minecraft:water"), ((12, 63, 8), "minecraft:water"), ((13, 63, 8), "minecraft:water")]).await?;
+        freeze(&server, (8, 63, 8), 1).await;
+        freeze(&server, (12, 63, 8), 1).await;
+        put(&server, &[((13, 63, 8), "minecraft:water"), ((14, 63, 8), "minecraft:stone"),
+            ((13, 63, 7), "minecraft:stone"), ((13, 63, 9), "minecraft:stone")]).await?;
+        put(&server, &[((8, 66, 8), "minecraft:sand"), ((9, 66, 8), "minecraft:sand"), ((13, 66, 8), "minecraft:sand")]).await?;
+        for x in [8, 9, 13] { schedule(&server, (x, 66, 8), 1).await?; }
+        tick(&server, 40).await?;
+        assert_eq!(name_at(&server, (8, 64, 8)).await, "minecraft:sand");
+        assert_eq!(name_at(&server, (9, 64, 8)).await, "minecraft:sand");
+        assert_eq!(name_at(&server, (13, 63, 8)).await, "minecraft:sand");
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    /// An edit of a falling block next to a block whose callback it cannot run.
+    #[tokio::test]
+    async fn sand_beside_a_lamp_becomes_an_item_or_stays() -> Result<()> {
+        let (folder, server) = ticking_server("sand-by-lamp").await?;
+        put(&server, &[((9, 64, 8), "minecraft:redstone_lamp"), ((8, 66, 8), "minecraft:sand"),
+            ((12, 65, 8), "minecraft:sand"), ((13, 65, 8), "minecraft:redstone_lamp")]).await?;
+        schedule(&server, (8, 66, 8), 1).await?;
+        schedule(&server, (12, 65, 8), 1).await?;
+        tick(&server, 40).await?;
+        assert_eq!(name_at(&server, (8, 64, 8)).await, "minecraft:air");
+        assert_eq!(name_at(&server, (12, 65, 8)).await, "minecraft:sand");
+        assert_eq!(server.players.read().unwrap().item_runtime.item_states().filter(|item| !item.removed).count(), 1);
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn water_from_ice_never_waits_for_a_block_tick() -> Result<()> {
+        let (folder, server) = ticking_server("ice-at-the-edge").await?;
+        // The outermost chunk that has its surroundings, once the ice is placed
+        // and the loaded area is smaller.
+        let edge = |server: &Server| {
+            let players = server.players.read().unwrap();
+            (0..64).find(|x| !main_block_ticks::MainBlockRuntime::halo_ready(&players.chunk_runtime, (x + 1, 0))).unwrap()
+        };
+        let before = edge(&server);
+        let (inner, outer) = ((before * 16 - 1, 63, 8), (before * 16, 63, 8));
+        put(&server, &[(inner, "minecraft:frosted_ice"), (outer, "minecraft:frosted_ice")]).await?;
+        server.execute_gamerule_command("gamerule spawnChunkRadius 3", None, 4)?;
+        for _ in 0..40 { server.poll_chunk_runtime().await?; }
+        assert_eq!(edge(&server), before - 1);
+        for _ in 0..3000 {
+            if name_at(&server, inner).await == "minecraft:water" { break; }
+            tick(&server, 1).await?;
+        }
+        assert_eq!(name_at(&server, inner).await, "minecraft:water");
+        tick(&server, 30).await?;
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
 }
