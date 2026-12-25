@@ -69,7 +69,7 @@ graphical-client check or a claim of complete vanilla parity.
 
 ## Limits
 
-- A save keeps 64 hidden effects below one effect; the original keeps up to 255.
+- A save keeps 63 hidden effects below one effect; the original keeps up to 255.
 - **No outcome yet:** Bad Omen, Raid Omen, Trial Omen and Hero of the Village
   persist and expire, but there are no raids, trials or trades. Infested, Oozing,
   Weaving and Wind Charged create no mobs, cobwebs or bursts. Chorus fruit does not
