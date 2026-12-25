@@ -5,7 +5,7 @@ use super::*;
 use mc121_rust::{
     container_generic::GenericContainerMenu,
     inventory::PlayerInventory,
-    native_block_entities::{self, ContainerEffect, ContainerKey, ContainerKind},
+    native_block_entities::{self, ContainerEffect, ContainerKey, ContainerKind, ContainerOwnerKey, NativeBlockEntities},
 };
 use std::cell::RefCell;
 #[derive(Deserialize)]
@@ -23,8 +23,32 @@ fn native_container_facts() -> &'static NativeContainerFacts {
 #[derive(Clone, Debug)]
 struct OpenNativeContainer {
     key: ContainerKey,
+    /// The block entity of each position when the menu opened.
+    owners: Vec<ContainerOwnerKey>,
     menu: GenericContainerMenu,
     spectator: bool,
+}
+impl OpenNativeContainer {
+    fn is_attached(&self, index: usize, entities: &NativeBlockEntities) -> bool {
+        entities.entry(self.key.0[index]).is_ok_and(|entry| entry.owner_key() == self.owners[index])
+    }
+    /// The positions that still hold the block entity the menu shows.
+    fn attached(&self, entities: &NativeBlockEntities) -> ContainerKey {
+        ContainerKey((0..self.key.0.len()).filter(|&i| self.is_attached(i, entities)).map(|i| self.key.0[i]).collect())
+    }
+    /// The slots of the menu. A removed block entity has dropped all of its
+    /// stacks, and the menu still shows it until the next validity check.
+    fn slots(&self, entities: &NativeBlockEntities) -> Result<Vec<ItemStack>> {
+        let mut slots = Vec::new();
+        for (index, position) in self.key.0.iter().enumerate() {
+            if self.is_attached(index, entities) {
+                slots.extend(entities.entry(*position)?.image.slots.iter().cloned());
+            } else {
+                slots.extend(vec![ItemStack::empty(); 27]);
+            }
+        }
+        Ok(slots)
+    }
 }
 #[derive(Default)]
 pub(super) struct NativeContainerRuntime {
@@ -50,7 +74,7 @@ impl NativeContainerRuntime {
         let WorldBackend::Fixture(flat) = world else {
             bail!("native container pickup requires its actual block entity")
         };
-        let top = flat.native_block_entities().read_slots(&open.key)?;
+        let top = open.slots(flat.native_block_entities())?;
         main_workstation_components::require_supported_inventory(inventory)?;
         open.menu.preflight_broadcast_context(&top, inventory, main_workstation_components::require_supported_stack)?;
         main_workstation_components::require_supported_stack(candidate)?;
@@ -71,7 +95,7 @@ impl NativeContainerRuntime {
         let WorldBackend::Fixture(flat) = world else {
             bail!("native container pickup requires its actual block entity")
         };
-        let top = flat.native_block_entities().read_slots(&open.key)?;
+        let top = open.slots(flat.native_block_entities())?;
         let mut next = open.menu.clone();
         let packets = next.broadcast_changes_with_listener(&top, inventory, |_menu_slot, player_slot, stack| {
             if let Some(slot) = player_slot {
@@ -84,11 +108,6 @@ impl NativeContainerRuntime {
         })?;
         self.menus.get_mut(&id).expect("exclusive native container pickup owner").menu = next;
         Ok(packets)
-    }
-    /// Includes spectator menus, whose captured container does not increment
-    /// the block entity's opener counter but still retains its actual owner.
-    pub(super) fn has_menu_at(&self, position: (i32, i32, i32)) -> bool {
-        self.menus.values().any(|open| open.key.0.contains(&position))
     }
     pub fn pending_players(&self) -> Vec<i32> {
         self.menus.keys().copied().collect()
@@ -121,7 +140,7 @@ fn send_private(events: &broadcast::Sender<PlayerEvent>, id: i32, packets: Vec<P
         });
     }
 }
-fn still_valid(world: &mut WorldBackend, player: &PlayerState, key: &ContainerKey) -> Result<bool> {
+fn still_valid(world: &mut WorldBackend, player: &PlayerState, open: &OpenNativeContainer) -> Result<bool> {
     let eye = player_physics::player_dimensions(player.metadata.pose, 1.)?.eye_height;
     let eyes = geometry::player_eye_position(
         Vec3::new(player.position.x, player.position.y, player.position.z),
@@ -131,11 +150,12 @@ fn still_valid(world: &mut WorldBackend, player: &PlayerState, key: &ContainerKe
     let WorldBackend::Fixture(flat) = world else {
         return Ok(false);
     };
-    for p in &key.0 {
-        if flat
-            .native_block_entities()
-            .validate_at(*p, flat.block(p.0, p.1, p.2))
-            .is_err()
+    for (index, p) in open.key.0.iter().enumerate() {
+        if !open.is_attached(index, flat.native_block_entities())
+            || flat
+                .native_block_entities()
+                .validate_at(*p, flat.block(p.0, p.1, p.2))
+                .is_err()
             || !geometry::can_interact_with_block(eyes, *p, range, 4.)
         {
             return Ok(false);
@@ -162,7 +182,7 @@ impl Server {
         let WorldBackend::Fixture(flat) = &*world else {
             bail!("native container resync requires its actual block-entity owner")
         };
-        let top = flat.native_block_entities().read_slots(&open.key)?;
+        let top = open.slots(flat.native_block_entities())?;
         let packet = shared.read(|menu| open.menu.full_sync(&top, &menu.inventory))??;
         players.native_containers.menus.insert(id, open);
         send_private(&self.entity_events, id, vec![packet]);
@@ -489,10 +509,14 @@ impl Server {
         let effects =
             flat.native_block_entities_mut()
                 .start_open(&key, id, player.gamemode == 3, now)?;
+        let owners = key.0.iter()
+            .map(|p| Ok(flat.native_block_entities().entry(*p)?.owner_key()))
+            .collect::<Result<_>>()?;
         players.native_containers.menus.insert(
             id,
             OpenNativeContainer {
                 key,
+                owners,
                 menu,
                 spectator: player.gamemode == 3,
             },
@@ -619,24 +643,16 @@ impl Server {
             .get(id)
             .context("native container actor missing")?
             .clone();
-        if click.is_some() && !still_valid(world, &player, &open.key)? {
-            return self.native_menu_action_locked(
-                world,
-                players,
-                id,
-                None,
-                Some(open.menu.window_id),
-                true,
-                now,
-                border,
-            );
+        // The next tick closes an invalid menu; its clicks do nothing.
+        if click.is_some() && !still_valid(world, &player, &open)? {
+            return Ok(true);
         }
         players.require_current_native_source(world)?;
         let WorldBackend::Fixture(flat) = &*world else {
             bail!("native menu requires owned block entity backend")
         };
         let before = flat.native_block_entities().images();
-        let top = flat.native_block_entities().read_slots(&open.key)?;
+        let top = open.slots(flat.native_block_entities())?;
         let staged = RefCell::new((open, top));
         let world_slot = RefCell::new(world);
         let effects_slot = RefCell::new(Vec::new());
@@ -742,8 +758,11 @@ impl Server {
                     let WorldBackend::Fixture(flat) = &**w else {
                         bail!("native container backend changed")
                     };
-                    flat.native_block_entities()
-                        .preflight_write_slots(&s.0.key, &s.1)?;
+                    // Closing leaves the slots alone.
+                    if close.is_none() {
+                        flat.native_block_entities()
+                            .preflight_write_slots(&s.0.key, &s.1)?;
+                    }
                     let changes = m.take_local_slot_changes();
                     gameplay.prepare_menu_commit(
                         player.profile.uuid,
@@ -761,13 +780,16 @@ impl Server {
                     let WorldBackend::Fixture(flat) = &mut **w else {
                         unreachable!()
                     };
-                    flat.native_block_entities_mut()
-                        .write_slots(&s.0.key, &s.1)
-                        .expect("validated container slots under exclusive world lock");
+                    if close.is_none() {
+                        flat.native_block_entities_mut()
+                            .write_slots(&s.0.key, &s.1)
+                            .expect("validated container slots under exclusive world lock");
+                    }
                     if close.is_some() {
+                        let attached = s.0.attached(flat.native_block_entities());
                         *effects_slot.borrow_mut() = flat
                             .native_block_entities_mut()
-                            .stop_open(&s.0.key, id, s.0.spectator, now)
+                            .stop_open(&attached, id, s.0.spectator, now)
                             .expect("validated open-container owner");
                         native_containers.menus.remove(&id);
                     } else {
@@ -802,7 +824,7 @@ impl Server {
                 continue;
             };
             let open = players.native_containers.menus.get_mut(&id).unwrap();
-            let top = flat.native_block_entities().read_slots(&open.key)?;
+            let top = open.slots(flat.native_block_entities())?;
             let packets = shared.read(|m| open.menu.broadcast_changes(&top, &m.inventory))??;
             send_private(&self.entity_events, id, packets);
         }
@@ -1013,11 +1035,16 @@ impl Server {
         now: i64,
         border: CollisionBorder,
     ) -> Result<()> {
+        let owner = match &*world {
+            WorldBackend::Fixture(flat) => flat.native_block_entities().entry(p).ok().map(|entry| entry.owner_key()),
+            _ => None,
+        };
         let actual = players
             .native_containers
             .menus
             .iter()
-            .filter(|(id, m)| m.key.0.contains(&p) && players.registry.get(**id).is_some())
+            .filter(|(id, m)| m.key.0.iter().zip(&m.owners).any(|(at, key)| *at == p && Some(*key) == owner)
+                && players.registry.get(**id).is_some())
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
         let WorldBackend::Fixture(flat) = world else {
@@ -1041,12 +1068,14 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("players poisoned"))?;
+        // ServerPlayer.tick sends the changes of a menu before it checks the menu.
+        self.sync_native_containers_locked(&world, &mut players)?;
         for id in players.native_containers.pending_players() {
             if let (Some(player), Some(open)) = (
                 players.registry.get(id).cloned(),
                 players.native_containers.menus.get(&id).cloned(),
             ) {
-                if !still_valid(&mut world, &player, &open.key)? {
+                if !still_valid(&mut world, &player, &open)? {
                     self.native_menu_action_locked(
                         &mut world,
                         &mut players,
@@ -1060,6 +1089,6 @@ impl Server {
                 }
             }
         }
-        self.sync_native_containers_locked(&world, &mut players)
+        Ok(())
     }
 }

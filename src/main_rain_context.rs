@@ -50,7 +50,7 @@ impl LivePlayers {
         menu_tick: impl FnMut(&mut LivePlayers, &mut WorldBackend, i32) -> Result<()>,
     ) -> Result<()> {
         self.simulate_native_entities_with_player_menus(
-            world, game_time, border, events, None, menu_tick,
+            world, game_time, border, events, None, None, menu_tick,
             |_, _, _| bail!("falling level entry requires its actual world/edit owner"),
         )
     }
@@ -64,6 +64,7 @@ impl LivePlayers {
         border: CollisionBorder,
         events: &broadcast::Sender<PlayerEvent>,
         changes: Option<&WorldChanges>,
+        entity_counter: Option<&AtomicI32>,
         mut menu_tick: impl FnMut(&mut LivePlayers, &mut WorldBackend, i32) -> Result<()>,
         mut falling_tick: impl FnMut(
             &mut LivePlayers, &mut WorldBackend,
@@ -226,7 +227,8 @@ impl LivePlayers {
                         changes, events, external, query_region, now: game_time, border,
                     };
                     let mut host = RuntimeInventoryHost::new(registry, containers, &mut hooks)
-                        .with_world_callbacks(main_pressure_plate_entities::world_callbacks());
+                        .with_world_callbacks(main_pressure_plate_entities::world_callbacks())
+                        .with_entity_counter(entity_counter);
                     if external_menu { host = host.with_external_player_menu(handle.id); }
                     item_runtime.simulate_level_entry_with_context(
                         handle, world, facts, &colliders, None, None, &mut host,

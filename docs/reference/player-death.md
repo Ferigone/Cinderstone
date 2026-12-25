@@ -71,7 +71,6 @@ graphical-client check or a comparison of complete worlds.
   limits have [their own page](player-effects.md).
 - Entities on shoulders and the advancement criteria of damage and death are absent.
 - A menu closes at the death, not when the body vanishes 20 ticks later.
-- Drops of a death outside the build height are lost at once.
 - `/kill` takes one online name that has finished joining. Selectors and other
   entities are refused.
 - `doLimitedCrafting` reaches the client, but the server does not restrict recipes.

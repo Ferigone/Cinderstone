@@ -189,14 +189,36 @@ fn require_native_experience_world(world: &WorldBackend, players: &LivePlayers) 
     players.entity_source.as_ref().context("native XP source missing")?.require_owned_callback_world(world)
 }
 
+/// Where the player who takes the output gets its experience.
+fn furnace_award_position(world: &WorldBackend, players: &LivePlayers, id: i32) -> Result<Vec3> {
+    require_native_experience_world(world, players)?;
+    let player = players.registry.get(id).context("XP actor missing")?;
+    ensure!(players.native_body_ready.contains(&id), "XP actor body is not FULL-ready");
+    Ok(Vec3::new(player.position.x, player.position.y, player.position.z))
+}
+
+/// The awards of an output that is thrown at once, so that the item can follow
+/// them on the same level random. Returns the advanced `Math.random` as well.
+pub(super) fn stage_furnace_experience(
+    world: &WorldBackend, players: &mut LivePlayers, id: i32,
+    rewards: &[mc121_rust::furnace::FurnaceRecipeReward], entities: &AtomicI32,
+) -> Result<(main_block_break::StagedDrops, LegacyRandomSource)> {
+    let at = furnace_award_position(world, players, id)?;
+    let mut staged = main_block_break::StagedDrops::new(players, entities.load(Ordering::Acquire))?;
+    let mut math_random = players.math_random.as_ref().context("actual Math.random owner missing")?
+        .with_random(|r| Ok(r.clone()))?;
+    for reward in rewards {
+        let amount = experience::recipe_experience(reward.count, reward.experience, || Ok(math_random.next_f64()))?;
+        staged.award(players, at, amount)?;
+    }
+    Ok((staged, math_random))
+}
+
 pub(super) fn prepare_furnace_experience(
     world: &mut WorldBackend, players: &mut LivePlayers, id: i32,
     rewards: &[mc121_rust::furnace::FurnaceRecipeReward], entities: &AtomicI32,
 ) -> Result<PreparedFurnaceExperience> {
-    require_native_experience_world(world, players)?;
-    let player = players.registry.get(id).context("XP actor missing")?;
-    let at = Vec3::new(player.position.x, player.position.y, player.position.z);
-    ensure!(players.native_body_ready.contains(&id), "XP actor body is not FULL-ready");
+    let at = furnace_award_position(world, players, id)?;
     let index = players.item_runtime.prepare_experience_index()?;
     let level_random = players.item_runtime.world_random_mut().clone();
     let math_random = players.math_random.as_ref().context("actual Math.random owner missing")?

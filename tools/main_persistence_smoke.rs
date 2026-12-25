@@ -14,16 +14,9 @@ async fn wait_for_cleanup(server: &Arc<Server>, entity_id: i32) {
     panic!("player cleanup for entity {entity_id} did not finish");
 }
 
-#[tokio::test]
-async fn native_main_save_rejoin_and_stale_presence_smoke() {
-    let directory = std::env::temp_dir().join(format!(
-        "mc121-main-save-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+/// A server over a fresh native world, without a listener or a tick loop.
+pub(super) async fn native_server(directory: &Path) -> Arc<Server> {
+    let directory = directory.to_path_buf();
     let options = Options {
         difficulty: 1,
         max_chained_neighbor_updates: 1_000_000,
@@ -90,7 +83,7 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
     let actual_fixtures = fixtures(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json"),
     ).await.unwrap();
-    let server = Arc::new(Server {
+    Arc::new(Server {
         spawn_protection: 0,
         options,
         connection_settings,
@@ -126,7 +119,20 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         entity_store,
         shutting_down: AtomicBool::new(false),
         stop_requested: tokio::sync::Notify::new(),
-    });
+    })
+}
+
+#[tokio::test]
+async fn native_main_save_rejoin_and_stale_presence_smoke() {
+    let directory = std::env::temp_dir().join(format!(
+        "mc121-main-save-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let server = native_server(&directory).await;
     let before_seed_clock = *server.clock.read().unwrap();
     let before_seed_random = server.players.read().unwrap().item_runtime.world_random_state48();
     server.execute_seed_command("seed", None, 4).unwrap();

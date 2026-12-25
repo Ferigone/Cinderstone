@@ -1635,10 +1635,6 @@ impl Server {
             |_| {
                 let readiness = (|| {
                     ensure!(rain_available, "item rain exposure provider unavailable");
-                    ensure!(
-                        (f64::from(mc121_rust::world::MIN_Y)..=f64::from(mc121_rust::world::MAX_Y)).contains(&position.y),
-                        "drop is outside the build height"
-                    );
                     chunk_runtime.certify_current_query_region(
                         &mut world,
                         chunk_transports,
@@ -1739,7 +1735,7 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        players.simulate_native_entities_with_player_menus(&mut world, game_time, border, &self.entity_events, Some(&self.changes),
+        players.simulate_native_entities_with_player_menus(&mut world, game_time, border, &self.entity_events, Some(&self.changes), Some(&self.entities),
             |players, world, id| {
                 self.tick_native_furnace_menu_for_player_locked(world, players, id, game_time, border)?;
                 self.tick_native_stonecutter_menu_for_player_locked(world, players, id, game_time, border)?;

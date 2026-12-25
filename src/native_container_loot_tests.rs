@@ -110,20 +110,27 @@ fn an_unknown_table_is_empty_and_shuffles_the_slots_with_the_level_random() {
 }
 
 #[test]
-fn an_unsupported_table_leaves_everything_unchanged() {
-    for seed in [0, 12] {
-        let mut owner = unresolved("minecraft:chests/shipwreck_map", seed);
-        let before = image(&owner).clone();
-        let mut sequences = Some(RandomSequences::new(1));
-        let mut random = LegacyRandomSource::new(5);
-        let error = owner
-            .unpack_loot_table(AT, None, &mut sequences, &mut random)
-            .unwrap_err();
-        assert!(format!("{error:#}").contains("exploration_map"), "{error:#}");
-        assert_eq!(*image(&owner), before);
-        let sequences = sequences.unwrap();
-        assert!(!sequences.is_dirty() && sequences.state("minecraft:chests/shipwreck_map").is_none());
-        assert_eq!(random.next_i32(), LegacyRandomSource::new(5).next_i32());
+fn a_treasure_map_table_keeps_the_plain_map_without_structures() {
+    let map = new_stack("minecraft:map").unwrap().item_id;
+    let treasure_maps = |table: &str, seed| {
+        let mut owner = unresolved(table, seed);
+        assert!(owner.unpack_loot_table(AT, None, &mut None, &mut LegacyRandomSource::new(5)).unwrap());
+        assert!(image(&owner).loot_table.is_none() && owner.entry(AT).unwrap().has_items());
+        // The table names the map although it leads nowhere.
+        let name = wire(Tag::Compound(vec![
+            ("translate".into(), Tag::String("filled_map.buried_treasure".into())),
+        ]));
+        image(&owner).slots.iter()
+            .filter(|s| s.item_id == map && s.components.iter().any(|c| c.type_id == 6 && c.data == name))
+            .map(|s| s.count)
+            .sum::<i32>()
+    };
+    for seed in 1..=20 {
+        assert_eq!(treasure_maps("minecraft:chests/shipwreck_map", seed), 1);
+    }
+    for table in ["minecraft:chests/underwater_ruin_small", "minecraft:chests/underwater_ruin_big"] {
+        let found = (1..=20).map(|seed| treasure_maps(table, seed)).sum::<i32>();
+        assert!((1..=20).contains(&found), "{table}: {found}");
     }
 }
 

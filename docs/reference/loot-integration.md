@@ -52,7 +52,7 @@ before it runs respectively; they are Main's ordering to preserve.
 | `LootLevel::{game_time, day_time, is_raining, is_thundering, dimension}` | Level clock/weather | exists in the world modules; adapter missing |
 | `LootLevel::{is_loaded, block_state, biome, can_see_sky}` | chunk/biome access | block states yes; biomes not (worldgen team) |
 | `LootLevel::smelting_result` | recipe manager | **default implementation uses `src/smelting.rs`** (vanilla default recipes) |
-| `LootLevel::exploration_map` | structure search + map saved data | absent |
+| `LootLevel::exploration_map` | structure search + map saved data | absent; native containers answer "no structure" and keep the plain map |
 | `LootLevel::score`, `LootEntity::scoreboard_name` | scoreboard | absent (`commands_data.3`) |
 | `LootEntity` | entity runtime: type ID, fire state, equipment, slime size, variants | entity facts exist per module; no unified view |
 | `LootEntity::custom_name_nbt`, `LootEntity::player_profile`, `LootBlockEntity::nameable_custom_name_nbt` | `copy_name`, `fill_player_head`: the entity's or block entity's custom name and a player's `ResolvableProfile` network bytes | defaults answer `Unsupported` |

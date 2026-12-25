@@ -495,7 +495,7 @@ impl NativeEntitySource {
         token.before = before;
         Ok(token)
     }
-    /// Prepare a closed-viewer single-container onRemove transaction. The
+    /// Prepare a single-container onRemove transaction. The
     /// actual source retains its original full image; only a private staging
     /// owner is drained so ordered writes can remove that block entity.
     pub fn prepare_owned_container_removal_with_block_ticks(
