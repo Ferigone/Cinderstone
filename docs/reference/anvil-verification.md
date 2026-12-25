@@ -46,10 +46,10 @@ fixtures.
   or pickup mutation. A rejection must resync/retire the actual current Anvil,
   never fall through to hidden InventoryMenu state.
 
-The admitted source slice is real alive unmounted creative Overworld/default
+The admitted source slice is real alive unmounted Overworld/default
 configuration, finite source-proved item/name methods and no unresolved
-enchantment holders. Actual lifecycle XP is read; survival mutation/wear,
-tag-dependent repairs, nonliteral/unknown text, nonempty9/23 and unavailable
+enchantment holders. Actual lifecycle XP pays for a take outside creative mode, and the
+anvil wears; tag-dependent repairs, nonliteral/unknown text, nonempty9/23 and unavailable
 multi-slot encounter order remain explicit errors. Source callbacks/default
 criteria are certified from their actual owners. Independent readiness and
 process factory entropy acquisition are not falsely promised rollback; actual

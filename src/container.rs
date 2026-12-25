@@ -4,7 +4,7 @@
 //! Window 0 only. Block menus, recipe-book actions, bundles enabled by custom
 //! feature flags, advancement/stat side effects and item entities are separate.
 use crate::{
-    crafting::{CraftResult, RecipeBook, RecipeContext, RecipeInput},
+    crafting::{precedes_in_manager, CraftResult, RecipeBook, RecipeContext, RecipeInput},
     inventory::{self, ItemStack, PlayerInventory, INVENTORY_SLOTS},
     protocol::{Packet, Reader, Writer},
 };
@@ -490,7 +490,11 @@ impl PlayerContainer {
             return Ok(outcome);
         }
         let stale = click.state_id != self.inventory.state_id();
-        self.refresh_crafting(context)?;
+        // Under doLimitedCrafting a recipe book or rule change must not touch the
+        // result before the grid changes.
+        if context.unlocked.is_none() {
+            self.refresh_crafting(context)?;
+        }
         self.do_click(
             click.slot as i32,
             click.button as i32,
@@ -573,16 +577,21 @@ impl PlayerContainer {
         }
         let input = RecipeInput::crafting(2, 2, self.inventory.slots()[1..5].to_vec())?;
         let book = RecipeBook::vanilla();
-        let mut matches = None;
+        let mut matches: Option<(String, _)> = None;
         for id in book.recipe_ids() {
             if let Some(result) = book.evaluate_with_context(id, &input, context)? {
                 if result.stack.is_empty() {
                     continue;
                 }
-                if let Some((previous, _)) = &matches {
-                    bail!("ambiguous recipe-manager order: {previous} and {id}");
+                if matches.as_ref().is_some_and(|(previous, _)| !precedes_in_manager(id, previous)) {
+                    continue;
                 }
                 matches = Some((id.to_owned(), result));
+            }
+        }
+        if let Some((id, _)) = &matches {
+            if !context.may_craft(id)? {
+                matches = None;
             }
         }
         self.inventory.set_slot_authoritative(
@@ -1361,6 +1370,43 @@ mod tests {
             &RecipeContext::default(),
         )
         .unwrap()
+    }
+    #[test]
+    fn limited_crafting_shows_only_unlocked_and_special_results() {
+        use crate::server_recipe_book::RecipeId;
+        let limited = |ids: &[&str]| RecipeContext {
+            unlocked: Some(ids.iter().map(|id| RecipeId::parse(id).unwrap()).collect()),
+            ..RecipeContext::default()
+        };
+        let place = |menu: &mut PlayerContainer, carried: ItemStack, slot, context: &RecipeContext| {
+            menu.inventory.set_carried_authoritative(carried);
+            menu.click(&request(menu, slot, 0, ClickType::Pickup), false, context).unwrap();
+        };
+        let result = |menu: &PlayerContainer| menu.inventory.slot(0).unwrap().clone();
+        let mut menu = PlayerContainer::new();
+        let (none, planks) = (limited(&[]), limited(&["minecraft:oak_planks"]));
+        place(&mut menu, stack("oak_log", 2), 1, &none);
+        assert!(result(&menu).is_empty());
+        // Neither a new recipe nor a new rule changes a result before the grid does.
+        click_with(&mut menu, 20, &planks);
+        assert!(result(&menu).is_empty());
+        place(&mut menu, stack("oak_log", 1), 1, &planks);
+        assert_eq!(result(&menu), stack("oak_planks", 4));
+        click_with(&mut menu, 20, &none);
+        assert_eq!(result(&menu), stack("oak_planks", 4));
+        // It can still be taken; the recipe of the next one is checked again.
+        click_with(&mut menu, 0, &none);
+        assert_eq!(menu.inventory.carried(), &stack("oak_planks", 4));
+        assert_eq!(menu.inventory.slot(1).unwrap().count, 2);
+        assert!(result(&menu).is_empty());
+
+        let mut menu = PlayerContainer::new();
+        place(&mut menu, stack("paper", 1), 1, &none);
+        place(&mut menu, stack("gunpowder", 1), 2, &none);
+        assert_eq!(result(&menu).item_id, stack("firework_rocket", 3).item_id);
+    }
+    fn click_with(menu: &mut PlayerContainer, slot: i16, context: &RecipeContext) {
+        menu.click(&request(menu, slot, 0, ClickType::Pickup), false, context).unwrap();
     }
     #[test]
     fn actual_java_inventory_menu_matches_all_click_modes() {

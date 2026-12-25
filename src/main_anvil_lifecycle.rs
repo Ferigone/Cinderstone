@@ -283,11 +283,11 @@ mod tests {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json"),
         )
         .await?;
-        for mode in [0, 1, 3] {
+        for mode in [0, 1, 2, 3] {
             let (players, id) = native_profile_players(capture.dimension_facts, mode)?;
             let admitted = super::super::main_anvil_dispatch::require_anvil_actor(&players, id);
-            assert_eq!(admitted.is_ok(), mode == 1);
-            // Survival/spectator admission refusal does not invent a dead
+            assert_eq!(admitted.is_ok(), mode != 3);
+            // A spectator's admission refusal does not invent a dead
             // player: actual alive owners still use inventory return on close.
             assert_eq!(
                 connected_anvil_close_context(&players, id)?,

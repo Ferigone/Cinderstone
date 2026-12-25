@@ -20,7 +20,7 @@ raw disassembly are committed.
 `use_native_anvil(id, hand, target)` executes under the existing chat-operation,
 world, player and then canonical SharedContainer ownership interval. It checks
 the actual target against the pinned native anvil tag, actual equipped reach
-attributes, alive native creative Overworld/default-effect/unmounted body,
+attributes, alive native survival, creative or adventure Overworld/unmounted body,
 interaction reach, source main-hand and secondary-use suppression. It checks the
 real gameplay empty-criteria capability and canonical inventory component
 admission. It never synthesizes a player, recipe, advancement, XP or RNG owner.

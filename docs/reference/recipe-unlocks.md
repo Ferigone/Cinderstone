@@ -76,6 +76,5 @@ rewards are the recipes. There is no hard-coded unlock table.
   `ADVANCEMENTS` data fixers, which are not ported. Admission refuses it rather
   than dropping the progress.
 - **Not part of this delivery.**
-  - `doLimitedCrafting` stays refused when enabled; the default is off.
   - `ServerboundPlaceRecipe` is decoded and ignored.
   - `/recipe` needs the command system (#24).

@@ -57,8 +57,9 @@ language asset and raw disassembly remain outside the repository.
 * `AnvilMenu.onTake` and its `ContainerLevelAccess` lambda (`cpw`) call the
   current block owner. Actual creative instabuild short-circuits wear and the
   player RNG draw and emits level event1030/data0. The host reads the captured
-  current actual block, stages that event, and explicitly rejects noncreative
-  wear, destruction or XP mutation instead of inventing a substitute owner.
+  current actual block and stages that event. In survival and adventure it also
+  stages the level cost, the wear draw of the player's stream and the block
+  edit that the draw leads to; Main prepares that edit before the menu action.
 
 The77 name observations include the seven inherited-false damageable families,
 all six tool tiers and six armor families, elytra/mace/shield/wolf/turtle,
@@ -77,9 +78,10 @@ current native world/player/container owners; a copied inventory or a recycled
 protocol window is not sufficient identity.
 
 `NativeAnvilHost::new(binding, access, inventory, player_random, instabuild,
-experience_level, block, gameplay_certificate, publish)` receives actual
+experience, block, wear, gameplay_certificate, publish)` receives actual
 captured owner values. `instabuild` comes from the real lifecycle abilities and
-`experience_level` from `PlayerLifecycle.experience.level`, even in creative.
+`experience` from `PlayerLifecycle.experience`, even in creative. `wear` says
+whether the block edit of a wear draw has an owner; without one the anvil stays.
 `ActualAnvilAccess` is captured from the real Level/block/player reach helpers;
 it is an immutable observation, not another world or an invented block entity.
 
@@ -139,9 +141,8 @@ holder/map encounter order and source session, so it errors while that
 capability is absent. No holder IDs, costs, compatibility or empty registry
 are fabricated. Multi-slot QuickCraft likewise
 errors without the actual Slot-identity HashSet encounter-order owner;
-single-slot source recursion remains available. Source creative profile guards
-mutable initialization/rename/click; broadcast and removal can use their
-captured real ability flag without pretending an unknown actor is creative.
+single-slot source recursion remains available. Every action uses the captured
+real ability flag without pretending an unknown actor is creative.
 Food20/nested identity contexts use the existing actual component admission
 rule; they are never normalized by changing a live stack.
 

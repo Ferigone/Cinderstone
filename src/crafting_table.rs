@@ -2,7 +2,7 @@
 //! atomic menu action; the retained owner stores its grid/cursor/remote baseline.
 use crate::{
     container::{ClickOutcome, ClickType, ContainerClick, DroppedStack, MenuCloseContext},
-    crafting::{CraftResult, RecipeBook, RecipeContext, RecipeInput},
+    crafting::{precedes_in_manager, CraftResult, RecipeBook, RecipeContext, RecipeInput},
     inventory::{self, ItemStack, PlayerInventory},
     protocol::{Packet, Writer},
 };
@@ -467,14 +467,14 @@ impl Engine {
                 "map-extension matching requires its actual saved map data"
             );
         }
-        let mut matching = None;
+        let mut matching: Option<(String, _)> = None;
         for id in book.recipe_ids() {
             if let Some(result) = book.evaluate_with_context(id, &input, context)? {
                 if result.stack.is_empty() {
                     continue;
                 }
-                if let Some((previous, _)) = &matching {
-                    bail!("ambiguous original recipe-manager order: {previous} and {id}");
+                if matching.as_ref().is_some_and(|(previous, _)| !precedes_in_manager(id, previous)) {
+                    continue;
                 }
                 ensure!(
                     result.stack.component_value(27)?.is_none()
@@ -482,6 +482,11 @@ impl Engine {
                     "map crafting requires actual post-processing owner"
                 );
                 matching = Some((id.to_owned(), result));
+            }
+        }
+        if let Some((id, _)) = &matching {
+            if !context.may_craft(id)? {
+                matching = None;
             }
         }
         let result = matching
@@ -1132,5 +1137,42 @@ fn drop_stack(out: &mut ClickOutcome, stack: ItemStack, trace_item: bool) {
             around: false,
             trace_item,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server_recipe_book::RecipeId;
+
+    #[test]
+    fn limited_crafting_sends_an_empty_result_for_a_locked_recipe() {
+        let stack = |name: &str, count| ItemStack::new(RecipeBook::vanilla().item_id(name).unwrap(), count).unwrap();
+        for (unlocked, shown) in [
+            (Some(vec![]), ItemStack::empty()),
+            (Some(vec!["minecraft:oak_planks"]), stack("oak_planks", 4)),
+            (None, stack("oak_planks", 4)),
+        ] {
+            let context = RecipeContext {
+                unlocked: unlocked.map(|ids| ids.into_iter().map(|id| RecipeId::parse(id).unwrap()).collect()),
+                ..RecipeContext::default()
+            };
+            let mut menu = CraftingTableMenu::new(3).unwrap();
+            let mut inventory = PlayerInventory::new();
+            inventory.set_slot_authoritative(36, stack("oak_log", 2));
+            for slot in [37, 5] {
+                let click = ContainerClick {
+                    window_id: 3, state_id: menu.state_id, slot, button: 0, kind: ClickType::Pickup,
+                    changed_slots: Default::default(), carried: ItemStack::empty(),
+                };
+                let out = menu.click(&click, &mut inventory, false, &context).unwrap();
+                if slot == 5 {
+                    let packet = &out.packets[0];
+                    let mut fields = crate::protocol::Reader::new(&packet.payload);
+                    assert_eq!((packet.id, fields.u8().unwrap(), fields.varint().is_ok(), fields.i16().unwrap()), (0x15, 3, true, 0));
+                    assert_eq!(ItemStack::decode_exact(fields.remaining()).unwrap(), shown);
+                }
+            }
+        }
     }
 }

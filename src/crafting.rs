@@ -7,11 +7,12 @@
 use crate::{
     inventory::{self, Component, ItemStack},
     protocol::{Reader, Writer},
+    server_recipe_book::{RecipeId, VanillaRecipeCatalogue},
 };
 use anyhow::{anyhow, bail, ensure, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{collections::{BTreeMap, BTreeSet}, sync::OnceLock};
 
 #[derive(Clone, Debug)]
 pub enum RecipeInput {
@@ -54,6 +55,30 @@ impl RecipeInput {
 #[derive(Clone, Debug, Default)]
 pub struct RecipeContext {
     pub maps: BTreeMap<i32, MapRecipeData>,
+    /// The recipe book of the crafting player while `doLimitedCrafting` is on.
+    pub unlocked: Option<BTreeSet<RecipeId>>,
+}
+impl RecipeContext {
+    /// RecipeCraftingHolder.setRecipeUsed.
+    pub fn may_craft(&self, id: &str) -> Result<bool> {
+        let Some(unlocked) = &self.unlocked else {
+            return Ok(true);
+        };
+        let id = RecipeId::parse(id)?;
+        Ok(unlocked.contains(&id)
+            || VanillaRecipeCatalogue::get().descriptor(&id).is_some_and(|recipe| recipe.is_special))
+    }
+}
+/// Which of two matching recipes the manager finds first. It keeps the order of
+/// the resource loader's HashMap, whose table has 2048 buckets for vanilla data.
+pub fn precedes_in_manager(first: &str, second: &str) -> bool {
+    let bucket = |id: &str| {
+        let hash = |text: &str| text.bytes().fold(0u32, |h, byte| h.wrapping_mul(31).wrapping_add(u32::from(byte)));
+        let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+        let hash = hash(namespace).wrapping_mul(31).wrapping_add(hash(path));
+        (hash ^ hash >> 16) & 2047
+    };
+    bucket(first) < bucket(second)
 }
 #[derive(Clone, Copy, Debug)]
 pub struct MapRecipeData {
@@ -1387,5 +1412,21 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 3150);
+    }
+
+    #[test]
+    fn matching_recipes_follow_the_captured_manager_order() {
+        let capture: Value =
+            serde_json::from_str(include_str!("../fixtures/server-recipe-book-natural-declarations.json")).unwrap();
+        let payload = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, capture["payload"].as_str().unwrap()).unwrap();
+        let position = |id: &str| {
+            let needle = [&[id.len() as u8][..], id.as_bytes()].concat();
+            payload.windows(needle.len()).position(|window| window == needle).unwrap()
+        };
+        let ids = ["firework_rocket", "firework_rocket_simple", "oak_planks", "white_dye", "tnt", "repair_item"]
+            .map(|name| format!("minecraft:{name}"));
+        for (first, second) in ids.iter().flat_map(|a| ids.iter().map(move |b| (a, b))).filter(|(a, b)| a != b) {
+            assert_eq!(precedes_in_manager(first, second), position(first) < position(second), "{first} {second}");
+        }
     }
 }
