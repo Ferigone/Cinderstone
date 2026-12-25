@@ -92,34 +92,14 @@ impl Server {
         }
         // Broadcast uses the canonical inventory and the actual source-ordered
         // SyncEvent/listener owner, including remote-state bookkeeping.
-        if let Err(error) = self.stonecutter_action_locked(
+        self.stonecutter_action_locked(
             world,
             players,
             id,
             StonecutterRequest::Broadcast,
             now,
             border,
-        ) {
-            if error.downcast_ref::<super::main_stonecutter_dispatch::UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            // A legal inventory/selected-slot change can leave this bounded
-            // attribute profile while its menu is open. Retire that real menu
-            // through its actual return/drop owner instead of aborting the
-            // entire level tick or fabricating a custom interaction range.
-            let window = players.stonecutters.window_id(id)
-                .context("unsupported stonecutter profile lost its actual menu")?;
-            ensure!(self.close_stonecutter_with_context_locked(
-                world, players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported stonecutter profile changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"stonecutter",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "reason":error.to_string(),
-            }));
-            return Ok(());
-        }
+        )?;
         let Some(open) = players.stonecutters.menus.get(&id) else {
             return Ok(());
         };

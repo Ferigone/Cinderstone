@@ -8,9 +8,10 @@ use super::*;
 use crate::main_player_damage::{knockback, DamageSource, SourceEntity};
 use mc121_rust::{
     combat::{
-        attributes::{player_attribute, PlayerAttribute},
+        attributes::PlayerAttribute,
         enchantment_effects,
     },
+    effects::mob_effects::BLINDNESS,
     entity_state::{java_floor, EntityPhysicalState},
     equipment::EquipmentSlot,
     geometry::{vanilla_cos, vanilla_sin},
@@ -92,7 +93,7 @@ impl LivePlayers {
     }
     /// `LivingEntity.knockback` on a registered player.
     fn knock_player_back(&mut self, id: i32, strength: f64, x: f64, z: f64) -> Result<()> {
-        let resistance = player_attribute(&self.player_equipment(id)?, PlayerAttribute::KnockbackResistance)?;
+        let resistance = self.attribute(id, PlayerAttribute::KnockbackResistance)?;
         let body = self.player_motion_runtime.physical(id).context("knocked back body missing")?;
         let math = self.math_random.as_ref().context("Math.random owner missing")?;
         if let Some(velocity) = knockback(body.velocity, body.on_ground(), resistance, strength, x, z, || math.next_f64())? {
@@ -111,9 +112,9 @@ impl LivePlayers {
         let sprinting = self.pending_metadata.get(&id).copied().unwrap_or(attacker.metadata).flags & 0x08 != 0;
         let enchanted = |damage: f32| enchantment_effects::attack_damage(&weapon, "minecraft:player", damage);
 
-        let mut damage = player_attribute(&equipment, PlayerAttribute::AttackDamage)? as f32;
+        let mut damage = self.attribute(id, PlayerAttribute::AttackDamage)? as f32;
         let mut bonus = enchanted(damage)? - damage;
-        let delay = (1. / player_attribute(&equipment, PlayerAttribute::AttackSpeed)? * 20.) as f32;
+        let delay = (1. / self.attribute(id, PlayerAttribute::AttackSpeed)? * 20.) as f32;
         let ticker = &mut self.player_motion_runtime.players.get_mut(&id).context("attacker body missing")?.body.attack_strength_ticker;
         let scale = ((*ticker as f32 + 0.5) / delay).clamp(0., 1.);
         *ticker = 0;
@@ -127,7 +128,8 @@ impl LivePlayers {
         if !weapon.is_empty() && inventory::item_name(weapon.item_id) == Some("mace") && body.fall_distance > 1.5 {
             main_world_interactions::report_once("attack_effect_unavailable", "mace smash");
         }
-        let critical = full && body.fall_distance > 0. && !body.on_ground() && !body.was_touching_water && !sprinting;
+        let critical = full && body.fall_distance > 0. && !body.on_ground() && !body.was_touching_water && !sprinting
+            && !self.has_effect(id, BLINDNESS);
         if critical { damage *= 1.5; }
         let sweep = full && !critical && !rush && body.on_ground()
             && f64::from(body.walk_dist - body.walk_dist_old) < f64::from(0.1_f32)
@@ -143,7 +145,7 @@ impl LivePlayers {
 
         let turn = body.position.yaw * (std::f32::consts::PI / 180.);
         let (sin, cos) = (vanilla_sin(turn), vanilla_cos(turn));
-        let push = enchantment_effects::attack_knockback(&weapon, player_attribute(&equipment, PlayerAttribute::AttackKnockback)? as f32)?
+        let push = enchantment_effects::attack_knockback(&weapon, self.attribute(id, PlayerAttribute::AttackKnockback)? as f32)?
             + if rush { 1. } else { 0. };
         let mut outcome = AttackOutcome::default();
         if push > 0. {
@@ -153,7 +155,7 @@ impl LivePlayers {
             outcome.stops_sprinting = true;
         }
         if sweep {
-            let swept = 1. + player_attribute(&equipment, PlayerAttribute::SweepingDamageRatio)? as f32 * damage;
+            let swept = 1. + self.attribute(id, PlayerAttribute::SweepingDamageRatio)? as f32 * damage;
             let area = self.player_motion_runtime.physical(target).context("attacked body missing")?.bounds.inflate(Vec3::new(1., 0.25, 1.));
             let near = self.player_motion_runtime.players.iter()
                 .filter(|(other, entry)| **other != id && **other != target
@@ -222,7 +224,7 @@ impl LivePlayers {
     fn ignite_player(&mut self, id: i32, weapon: &ItemStack) -> Result<()> {
         let seconds = enchantment_effects::fire_aspect_seconds(weapon)?;
         if seconds <= 0. { return Ok(()); }
-        let burning = player_attribute(&self.player_equipment(id)?, PlayerAttribute::BurningTime)?;
+        let burning = self.attribute(id, PlayerAttribute::BurningTime)?;
         let body: &mut EntityPhysicalState = &mut self.player_motion_runtime.players.get_mut(&id).context("burning body missing")?.motion.physical;
         let ticks = (f64::from((seconds * 20.).floor()) * burning).ceil() as i32;
         if body.remaining_fire_ticks < ticks {
@@ -251,12 +253,12 @@ impl Server {
             return Ok(AttackOutcome { invalid: true, ..AttackOutcome::default() });
         }
         let gone = players.player_combat.players.get(&interaction.target).map_or(true, |state| state.removed);
-        let (Some(attacker), Some(body), Some(target)) = (players.registry.get(id), players.player_motion_runtime.physical(id),
+        let (Some(body), Some(target)) = (players.player_motion_runtime.physical(id),
             players.player_motion_runtime.physical(interaction.target)) else { return Ok(AttackOutcome::default()) };
         let (x, z) = (f64::from(java_floor(target.position.x)), f64::from(java_floor(target.position.z)));
         let inside = x + 1. > border.min_x && x < border.max_x && z + 1. > border.min_z && z < border.max_z;
         let eyes = Vec3::new(body.position.x, body.eye_y(), body.position.z);
-        let reach = if attacker.gamemode == 1 { 6. } else { 4. };
+        let reach = players.attribute(id, PlayerAttribute::EntityInteractionRange)? + 1.;
         if gone || players.is_dead(id) || !inside || target.bounds.distance_squared(eyes) >= reach * reach {
             return Ok(AttackOutcome::default());
         }

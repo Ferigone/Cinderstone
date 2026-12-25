@@ -124,39 +124,7 @@ impl Server {
         if !players.anvils.has_open(id) {
             return Ok(());
         }
-        if let Err(error) =
-            self.anvil_action_locked(world, players, id, AnvilRequest::Broadcast, now, border)
-        {
-            if error
-                .downcast_ref::<super::main_stonecutter_dispatch::UnsupportedMenuReach>()
-                .is_none()
-            {
-                return Err(error);
-            }
-            // A real equipped modifier can move this actor out of the admitted
-            // reach profile. Retire through the source return/drop owner;
-            // neither guess the attribute nor reset the current menu.
-            let window = players
-                .anvils
-                .window_id(id)
-                .context("unsupported anvil profile lost its actual menu")?;
-            let context = connected_anvil_close_context(players, id)?;
-            ensure!(
-                self.close_anvil_with_context_locked(
-                    world, players, id, window, true, now, border, context,
-                )?,
-                "unsupported anvil profile changed its captured menu"
-            );
-            eprintln!(
-                "{}",
-                json!({
-                    "event":"native_menu_profile_retired", "menu":"anvil",
-                    "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                    "reason":error.to_string(),
-                })
-            );
-            return Ok(());
-        }
+        self.anvil_action_locked(world, players, id, AnvilRequest::Broadcast, now, border)?;
         // This is the actual supported-actor admission predicate, separate
         // from executing a candidate kernel/world action. A later game mode,
         // effect, mount or body change must retire this bounded UI even when
@@ -292,6 +260,7 @@ mod tests {
         players.player_motion_runtime.register_native(
             &player,
             &initial,
+            &Default::default(),
             Vec3::ZERO,
             [0.1, 0.2, 0.3],
         )?;
@@ -329,7 +298,8 @@ mod tests {
         players
             .registry
             .set_entity_data(id, 11, MetadataValue::Boolean(true), true)?;
-        assert!(super::super::main_anvil_dispatch::require_anvil_actor(&players, id).is_err());
+        // Status effects do not close the menu.
+        super::super::main_anvil_dispatch::require_anvil_actor(&players, id)?;
         assert_eq!(
             connected_anvil_close_context(&players, id)?,
             MenuCloseContext::AliveConnected

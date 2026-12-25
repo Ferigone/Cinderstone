@@ -486,11 +486,6 @@ fn placement_keeps_components(stack: &ItemStack, plan: &InteractionPlan) -> Resu
         if container_kind(entity.state).is_none() && furnace_kind(entity.state).is_none())))
 }
 
-/// Player.blockInteractionRange without attribute modifiers.
-pub(super) fn block_interaction_range(gamemode: i32) -> f64 {
-    if gamemode == 1 { geometry::CREATIVE_BLOCK_INTERACTION_RANGE } else { geometry::DEFAULT_BLOCK_INTERACTION_RANGE }
-}
-
 /// Name a missing effect in the log the first time it is skipped. Skipping one
 /// effect must not end the level tick, and repeating the line would flood the log.
 pub(super) fn report_once(event: &'static str, name: &str) {
@@ -641,7 +636,7 @@ impl Server {
             return Ok(MainInteractionResult::Pass);
         }
         if !geometry::valid_use_item_hit_location(target, hit)
-            || !can_reach_block(player.position, player.metadata, player.gamemode, target)
+            || !can_reach_block(&player, player.position, target)
         {
             return Ok(MainInteractionResult::Rejected);
         }

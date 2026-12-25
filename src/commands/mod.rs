@@ -71,6 +71,8 @@ pub mod msg_command;
 
 pub mod recipe_command;
 
+pub mod attribute_command;
+pub mod effect_command;
 pub mod experience_command;
 pub mod gamemode_command;
 pub mod gamerule_command;

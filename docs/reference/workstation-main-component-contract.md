@@ -254,6 +254,11 @@ are staged with `MainItemGameplay::prepare_menu_commit`, whose token commits
 before the existing shared `PlayerEvent::Container` publisher sends the packet.
 No new inventory, RNG owner, output writer or menu is created.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 The source review also found a combined-profile error: a refused FOOD
 prediction could enter recovery after an equipped interaction-range modifier
 had invalidated the bounded workstation reach profile. Recovery originally

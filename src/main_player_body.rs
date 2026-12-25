@@ -3,6 +3,8 @@ use super::main_player_motion_hooks as motion_host;
 use super::*;
 use mc121_rust::item_host::RuntimeGameplayHooks;
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
+    effects::mob_effects::WATER_BREATHING,
     entity_base::BaseEffect,
     entity_move::{self, EntityMoveWorld, ProfileEvent},
     entity_state::EntityPhysicalState,
@@ -12,6 +14,7 @@ use mc121_rust::{
     },
     player_body::{self, PlayerBodyHooks, PlayerBodyPhase, PlayerBodyState},
     player_body_world::PlayerBodyWorldHooks,
+    player_effects::{self, Effect},
     player_movement::{MovementEnvironment, TeleportCommand},
     player_stats::StatKey,
 };
@@ -119,11 +122,11 @@ impl<'a> BodyHooks<'a> {
             player_lifecycle,
             world_interactions,
             player_combat,
-            containers,
+            player_effects,
             ..
         } = &mut *self.players;
         f(&mut motion_host::MainMotionHooks {
-            inventory: containers.get(&self.id).context("body inventory absent")?,
+            effects: player_effects.get(&self.id).context("body effect owner absent")?,
             id: self.id,
             uuid: self.uuid,
             registry,
@@ -152,6 +155,28 @@ impl<'a> BodyHooks<'a> {
             self.players.hurt_player(hit.victim, hit.source, hit.amount, state, self.events);
         }
     }
+    /// One step of the effects or the equipment, and what it does to the body.
+    fn effects(&mut self, m: &mut PlayerMotion, step: impl FnOnce(&mut main_player_effects::EffectHost<'_>) -> Result<()>) -> Result<()> {
+        let (_, outcome) = self.players.with_effects(self.id, &m.physical, self.events, step);
+        outcome.apply(&mut m.physical);
+        self.refresh_motion(m)
+    }
+    fn refresh_motion(&mut self, m: &mut PlayerMotion) -> Result<()> {
+        let effects = self.players.player_effects.get(&self.id).context("body effect owner absent")?;
+        main_player_effects::apply_effects(m, effects);
+        Ok(())
+    }
+    /// `Player.turtleHelmetTick`.
+    fn turtle_helmet_tick(&mut self, m: &mut PlayerMotion) -> Result<()> {
+        let equipment = self.players.player_equipment(self.id)?;
+        let helmet = equipment.get(mc121_rust::equipment::EquipmentSlot::Head);
+        let worn = !helmet.is_empty() && inventory::item_name(helmet.item_id) == Some("turtle_helmet");
+        if !worn || m.physical.fluid_on_eyes & mc121_rust::entity_base::FluidTag::Water.mask() != 0 {
+            return Ok(());
+        }
+        let breathing = Effect::with_flags(WATER_BREATHING, 200, 0, false, false, true);
+        self.effects(m, |host| player_effects::add_effect(host, breathing).map(drop))
+    }
     fn food(&mut self, phase: PlayerBodyPhase, m: &PlayerMotion) -> Result<()> {
         let facts = main_player_food::MainFoodFacts {
             difficulty: self.players.native_difficulty,
@@ -162,7 +187,7 @@ impl<'a> BodyHooks<'a> {
                 .boolean("naturalRegeneration")
                 .context("native body naturalRegeneration rule missing")?,
             tick_count: m.physical.tick_count,
-            max_health: 20.,
+            max_health: self.players.attribute(self.id, PlayerAttribute::MaxHealth)? as f32,
         };
         let LivePlayers {
             registry,
@@ -515,22 +540,7 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
         }
     }
     fn body_movement_speed(&self) -> Result<f32> {
-        Ok(
-            if self
-                .players
-                .registry
-                .get(self.id)
-                .context("body player absent")?
-                .metadata
-                .flags
-                & 8
-                != 0
-            {
-                0.1f32 * 1.3f32
-            } else {
-                0.1f32
-            },
-        )
+        Ok(self.players.attribute(self.id, PlayerAttribute::MovementSpeed)? as f32)
     }
     fn body_hurt(
         &mut self,
@@ -542,22 +552,10 @@ impl PlayerBodyWorldHooks for BodyHooks<'_> {
         Ok(self.players.hurt_player(self.id, source, amount, state, self.events).hurt)
     }
     fn body_burning_time(&self) -> Result<f64> {
-        mc121_rust::combat::attributes::player_attribute(&self.players.player_equipment(self.id)?, mc121_rust::combat::attributes::PlayerAttribute::BurningTime)
+        self.players.attribute(self.id, PlayerAttribute::BurningTime)
     }
     fn body_oxygen_bonus(&self) -> Result<f64> {
-        let head = self
-            .players
-            .containers
-            .get(&self.id)
-            .context("body inventory absent")?
-            .read(|menu| -> Result<i32> {
-                let equipment = PlayerEquipment::from_inventory(&menu.inventory)?;
-                Ok(mc121_rust::loot::enchant::item_enchantment_level(
-                    equipment.get(mc121_rust::equipment::EquipmentSlot::Head),
-                    "minecraft:respiration",
-                )?)
-            })??;
-        Ok(f64::from(head))
+        self.players.attribute(self.id, PlayerAttribute::OxygenBonus)
     }
     fn body_flying_speed(&self, sprinting: bool, flying: bool) -> Result<f32> {
         let life = self
@@ -591,7 +589,13 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                 }
                 Ok(())
             }
-            PlayerBodyPhase::ItemUse => self.players.tick_item_use_body(
+            PlayerBodyPhase::Effects => self.effects(m, |host| player_effects::tick_effects(host)),
+            PlayerBodyPhase::Equipment => {
+                self.players.update_equipment_attributes(self.id);
+                self.refresh_motion(m)
+            }
+            PlayerBodyPhase::ItemUse => {
+                let outcome = self.players.tick_item_use_body(
                 self.id,
                 &m.physical,
                 self.region.context("body use requires loaded region")?,
@@ -602,8 +606,16 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                     game_time: self.frame.game_time,
                     border: self.border,
                 },
-            ),
-            PlayerBodyPhase::PeacefulFood | PlayerBodyPhase::FoodAndHealth => self.food(p, m),
+                )?;
+                outcome.apply(&mut m.physical);
+                self.refresh_motion(m)
+            }
+            PlayerBodyPhase::PeacefulFood => self.food(p, m),
+            PlayerBodyPhase::FoodAndHealth => {
+                // LivingEntity.tick ends with refreshDirtyAttributes.
+                self.effects(m, |host| player_effects::refresh_dirty_attributes(host))?;
+                self.food(p, m)
+            }
             PlayerBodyPhase::InventoryTick => self
                 .players
                 .containers
@@ -752,6 +764,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                     }
                     body.last_main_hand = stack;
                 }
+                self.turtle_helmet_tick(m)?;
                 let mut collision = RuntimeCollision::new(
                     w,
                     CollisionActor {
@@ -831,26 +844,12 @@ impl LivePlayers {
                 .player_lifecycle
                 .get(&player.profile.uuid)
                 .context("native body lifecycle missing")?;
-            motion_host::sync_presentation(&mut entry.motion, &player, lifecycle)?;
+            let effects = self.player_effects.get(&id).context("native body effect owner missing")?;
+            motion_host::sync_presentation(&mut entry.motion, &player, lifecycle, effects)?;
             ensure!(
                 matches!(player.entity_data.get(9),Some(MetadataValue::Float(v))if *v>0.),
                 "dead Player body requires real death owner"
             );
-            self.containers
-                .get(&id)
-                .context("native body inventory missing")?
-                .read(|menu| ->Result<()> {
-                    motion_host::require_equipment_defaults(&menu.inventory)?;
-                    ensure!(!menu.inventory.slot(5).is_some_and(|stack|!stack.is_empty()&&inventory::item_name(stack.item_id)==Some("turtle_helmet")), "turtle helmet tick requires actual active-effect owner");
-                    for stack in &menu.inventory.slots()[5..] {
-                        if let Some(value)=stack.component_value(12)? {
-                            for attribute in value["attributes"].as_array().context("body attribute component malformed")? {
-                                ensure!(attribute["typeId"].as_u64()!=Some(18), "Player body MAX_HEALTH modifiers require their actual attribute owner");
-                            }
-                        }
-                    }
-                    Ok(())
-                })??;
             let b = entry
                 .motion
                 .physical
@@ -944,6 +943,7 @@ impl LivePlayers {
                 .set_entity_data(id, 7, MetadataValue::Int(s.ticks_frozen), false)?;
             self.registry
                 .set_entity_data(id, 6, MetadataValue::Pose(i32::from(s.pose)), false)?;
+            self.sync_sprint_modifier(id, s.shared_flags & 0x08 != 0);
             if let Some(pending) = self.pending_metadata.get_mut(&id) {
                 pending.flags = s.shared_flags;
                 pending.pose = s.pose;

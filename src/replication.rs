@@ -6,6 +6,7 @@
 //! Movement deltas always use this observer's last sent baseline, never the
 //! global previous position stored in the broadcast event.
 
+use crate::player_attributes::AttributeSnapshot;
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Result};
@@ -32,10 +33,26 @@ struct KnownPlayer {
     sent_position: Option<Position>,
     sent_entity_data: Option<crate::metadata::PlayerEntityData>,
     sent_equipment: Option<crate::equipment::PlayerEquipment>,
+    sent_attributes: std::sync::Arc<Vec<AttributeSnapshot>>,
     /// Ignore animations that predate the observer's latest Add Entity.
     visible_since: u64,
     animation_revision: Option<u64>,
     motion_revision: u64,
+}
+
+impl KnownPlayer {
+    /// The attributes that this observer does not know yet, for a snapshot
+    /// that overtook their event.
+    fn attribute_changes(&mut self) -> Option<crate::protocol::Packet> {
+        let now = self.player.attributes.clone();
+        let before = std::mem::replace(&mut self.sent_attributes, now.clone());
+        if std::sync::Arc::ptr_eq(&before, &now) {
+            return None;
+        }
+        let changed: Vec<_> = now.iter().filter(|entry| !before.contains(entry)).cloned().collect();
+        (!changed.is_empty())
+            .then(|| crate::player_attributes::update_attributes_packet(self.player.entity_id, &changed))
+    }
 }
 
 #[derive(Debug)]
@@ -176,6 +193,7 @@ impl PlayerTracker {
             }
             known.sent_entity_data = None;
             known.sent_equipment = None;
+            known.sent_attributes = Default::default();
         }
         Ok(if ids.is_empty() { Vec::new() } else { vec![entity::destroy_entities(&ids)?] })
     }
@@ -389,6 +407,17 @@ impl PlayerTracker {
                     self.reconcile_visibility(id, loaded, &mut packets)?;
                 }
             }
+            EntityEvent::Attributes { attributes, packet, .. } => {
+                if let Some(known) = self.known.get_mut(&id) {
+                    known.player.attributes = attributes.clone();
+                    known.revision = update.revision;
+                    if id == self.observer_id || known.sent_position.is_some() {
+                        packets.push(packet.clone());
+                        known.sent_attributes = attributes.clone();
+                    }
+                    self.reconcile_visibility(id, loaded, &mut packets)?;
+                }
+            }
             EntityEvent::Remove { .. } => {
                 self.remove_known(id, &mut packets)?;
                 self.removed.insert(id, update.revision);
@@ -441,6 +470,7 @@ impl PlayerTracker {
                     sent_position: None,
                     sent_entity_data: None,
                     sent_equipment: None,
+                    sent_attributes: Default::default(),
                     visible_since: revision,
                     animation_revision: None,
                     motion_revision: revision,
@@ -461,9 +491,13 @@ impl PlayerTracker {
         let Some(known) = self.known.get_mut(&id) else {
             return Ok(());
         };
-        let data = entity::prepared_entity_data(&known.player)?;
+        let mut data = entity::prepared_entity_data(&known.player)?;
+        if let Some(previous) = &known.sent_entity_data {
+            data.without_pending(&known.player.entity_data, previous);
+        }
         if id == self.observer_id {
             let update = if std::mem::take(&mut self.replaced) {
+                known.sent_attributes = known.player.attributes.clone();
                 None
             } else if let Some(previous) = &known.sent_entity_data {
                 data.difference_packet(id, previous)?
@@ -474,6 +508,7 @@ impl PlayerTracker {
                 packets.push(packet);
             }
             known.sent_entity_data = Some(data);
+            packets.extend(known.attribute_changes());
             return Ok(());
         }
         let position = known.player.position;
@@ -513,6 +548,7 @@ impl PlayerTracker {
                 packets.push(entity::destroy_entities(&[id])?);
                 known.sent_entity_data = None;
                 known.sent_equipment = None;
+                known.sent_attributes = Default::default();
             }
             return Ok(());
         }
@@ -530,6 +566,7 @@ impl PlayerTracker {
                 packets.push(packet);
             }
             known.sent_entity_data = Some(data);
+            packets.extend(known.attribute_changes());
             let equipment_packets = if let Some(previous) = &known.sent_equipment {
                 crate::equipment::detect_equipment_changes(id, previous, &known.player.equipment)?
                     .packets
@@ -559,6 +596,7 @@ impl PlayerTracker {
             known.sent_position = Some(spawn.position);
             known.sent_entity_data = Some(data);
             known.sent_equipment = Some((*known.player.equipment).clone());
+            known.sent_attributes = known.player.attributes.clone();
             known.visible_since = known.revision;
         }
         Ok(())
@@ -1412,6 +1450,26 @@ mod tests {
             .sync(3, &[player(1, 8.0), player(2, 8.0)], &chunks())
             .unwrap()
             .is_empty());
+    }
+    #[test]
+    fn a_snapshot_leaves_pending_data_and_old_attributes_to_their_events() {
+        use crate::metadata::MetadataValue;
+        let mut registry = entity::EntityRegistry::new();
+        registry.register(player(1, 8.0)).unwrap();
+        registry.drain_entity_data().unwrap();
+        let mut tracker = scheduled_player_tracker(1);
+        tracker.sync(1, &registry.snapshot(), &chunks()).unwrap();
+        registry.set_entity_data(1, 9, MetadataValue::Float(7.0), false).unwrap();
+        assert!(tracker.sync(2, &registry.snapshot(), &chunks()).unwrap().is_empty());
+        let event = registry.drain_entity_data().unwrap().pop().unwrap();
+        assert_eq!(tracker.event(&revision(3, event), &chunks()).unwrap().len(), 1);
+        assert!(tracker.sync(4, &registry.snapshot(), &chunks()).unwrap().is_empty());
+        // The vanished body of a dead player does not send its attributes again.
+        let attributes = vec![AttributeSnapshot { attribute: 16, base: 1.0, modifiers: vec![] }];
+        let event = registry.update_attributes(1, attributes.clone(), &attributes).unwrap();
+        assert_eq!(tracker.event(&revision(5, event), &chunks()).unwrap().len(), 1);
+        tracker.unpair_all().unwrap();
+        assert!(tracker.sync(6, &registry.snapshot(), &chunks()).unwrap().is_empty());
     }
     #[test]
     fn rich_player_data_uses_shared_dirty_packets_and_survives_view_reentry() {

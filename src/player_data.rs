@@ -147,6 +147,10 @@ pub struct PlayerLifecycle {
     /// a player saved before advancements were loaded: they start empty.
     #[serde(default)]
     pub advancements_json: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_effects: Vec<crate::player_effects::SavedEffect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<crate::player_attributes::SavedAttribute>,
 }
 impl PlayerLifecycle {
     /// Explicit new-player state; do not use this to replace an existing save.
@@ -170,6 +174,8 @@ impl PlayerLifecycle {
             java_source_nbt: None,
             java_stats_json: None,
             advancements_json: None,
+            active_effects: Vec::new(),
+            attributes: Vec::new(),
         };
         value.validate()?;
         Ok(value)
@@ -216,6 +222,12 @@ impl PlayerLifecycle {
                 && self.sleep_timer >= 0,
             "invalid saved lifecycle counter"
         );
+        for effect in &self.active_effects {
+            effect.validate()?;
+        }
+        for attribute in &self.attributes {
+            attribute.validate()?;
+        }
         if let Some(bytes) = &self.recipe_book_nbt {
             ensure!(
                 matches!(
@@ -305,6 +317,16 @@ impl PlayerData {
         staged.gamemode = self.gamemode;
         staged.entity_data = self.entity_data.clone();
         staged.entity_data.set(8, MetadataValue::Byte(0), false)?;
+        // Java does not save what the effects show; the first tick sets it.
+        let fresh = PlayerEntityData::new_player();
+        for field in [10, 11] {
+            let value = fresh.get(field).context("missing effect metadata")?.clone();
+            staged.entity_data.set(field, value, false)?;
+        }
+        if let Some(MetadataValue::Byte(flags)) = staged.entity_data.get(0) {
+            let flags = *flags & !(crate::player_effects::INVISIBLE_FLAG | crate::player_effects::GLOWING_FLAG);
+            staged.entity_data.set(0, MetadataValue::Byte(flags), false)?;
+        }
         staged.entity_data.clear_dirty();
         staged.metadata = entity::basic_metadata(&staged.entity_data)?;
         staged.equipment = Box::new(PlayerEquipment::from_inventory(&self.inventory)?);

@@ -26,8 +26,9 @@ use mc121_rust::{
         tool::can_break_in_adventure,
         BlockPos,
     },
+    combat::attributes::PlayerAttribute,
     container_drops,
-    equipment::EquipmentSlot,
+    effects::mob_effects::{CONDUIT_POWER, HASTE, MINING_FATIGUE},
     loot::{self, enchant::item_enchantment_level, facts::canonical, LootBlockEntity, LootLevel},
     native_block_entities::{self, ContainerRemovalSnapshot, FurnaceRemovalSnapshot, FurnaceViewerRetention},
     player_stats::{stat_key, StatKey},
@@ -523,7 +524,7 @@ impl MainDigHost<'_> {
 impl DigHost for MainDigHost<'_> {
     fn can_reach(&mut self, at: BlockPos) -> Result<bool> {
         let player = self.player()?;
-        Ok(can_reach_block(player.position, player.metadata, player.gamemode, at))
+        Ok(can_reach_block(player, player.position, at))
     }
     fn max_build_height(&self) -> i32 {
         world::MAX_Y + 1
@@ -557,17 +558,20 @@ impl DigHost for MainDigHost<'_> {
     }
     fn destroy_progress(&mut self, _: BlockPos, state: u32) -> Result<f32> {
         let tool = self.held()?;
-        let player = self.player()?;
+        let attribute = |attribute| self.players.attribute(self.id, attribute);
+        let amplifier = |effect| self.players.effect_amplifier(self.id, effect);
         let physical = self.players.player_motion_runtime.physical(self.id).context("digging body missing")?;
         Miner {
             main_hand: &tool,
             // Enchantment modifiers follow the last equipment update; the tool is live.
-            attributes: MiningAttributes::from_equipment(
-                player.equipment.get(EquipmentSlot::MainHand), player.equipment.get(EquipmentSlot::Head))?,
-            // The admitted player profile has no status effects.
-            haste: None,
-            conduit_power: None,
-            mining_fatigue: None,
+            attributes: MiningAttributes {
+                mining_efficiency: attribute(PlayerAttribute::MiningEfficiency)?,
+                block_break_speed: attribute(PlayerAttribute::BlockBreakSpeed)?,
+                submerged_mining_speed: attribute(PlayerAttribute::SubmergedMiningSpeed)?,
+            },
+            haste: amplifier(HASTE),
+            conduit_power: amplifier(CONDUIT_POWER),
+            mining_fatigue: amplifier(MINING_FATIGUE),
             eyes_in_water: physical.fluid_on_eyes & mc121_rust::entity_base::FluidTag::Water.mask() != 0,
             on_ground: physical.position.on_ground,
         }.destroy_progress(state)
@@ -627,36 +631,6 @@ pub(super) fn detached_drops(world: &WorldBackend, at: BlockPos, state: u32, do_
         main_world_interactions::report_once("block_drops_unavailable", &format!("{error:#}"));
         Drops::default()
     })
-}
-
-/// The levels of Efficiency in the main hand and Aqua Affinity on the head.
-pub(super) fn mining_attributes(equipment: &mc121_rust::equipment::PlayerEquipment) -> Result<(i32, i32)> {
-    let level = |slot, name| item_enchantment_level(equipment.get(slot), name);
-    Ok((level(EquipmentSlot::MainHand, "minecraft:efficiency")?, level(EquipmentSlot::Head, "minecraft:aqua_affinity")?))
-}
-
-/// What `ServerEntity.sendDirtyEntityData` tells a player about the attributes
-/// that its own digging prediction reads. The copies that other clients would
-/// get are not sent: nothing there reads them.
-pub(super) fn mining_attributes_packet(id: i32, (efficiency, aqua_affinity): (i32, i32)) -> Result<Packet> {
-    let (efficiency, aqua_affinity) = (f64::from(efficiency), f64::from(aqua_affinity));
-    let base = MiningAttributes::default();
-    let mut w = Writer::new();
-    w.varint(id).varint(2);
-    for (attribute, base, modifier) in [
-        ("minecraft:player.mining_efficiency", base.mining_efficiency, (efficiency > 0.)
-            .then_some(("minecraft:enchantment.efficiency/mainhand", efficiency * efficiency + 1., 0))),
-        ("minecraft:player.submerged_mining_speed", base.submerged_mining_speed, (aqua_affinity > 0.)
-            .then_some(("minecraft:enchantment.aqua_affinity/head", 4. * aqua_affinity, 2))),
-    ] {
-        let attribute = main_player_motion_hooks::effects::ATTRIBUTE_KEYS.iter().position(|key| *key == attribute)
-            .context("unknown attribute")?;
-        w.varint(attribute as i32).f64(base).varint(i32::from(modifier.is_some()));
-        if let Some((key, amount, operation)) = modifier {
-            w.string(key).f64(amount).varint(operation);
-        }
-    }
-    Ok(Packet { id: 0x75, payload: w.into_inner() })
 }
 
 impl Server {
@@ -842,24 +816,5 @@ mod tests {
         for (x, z, inside) in [(-4, 0, true), (-5, 0, false), (3, 0, true), (4, 0, false), (0, -4, true), (0, -5, false), (0, 4, true), (0, 5, false)] {
             assert_eq!(query.inside_world_border((x, 80, z)).unwrap(), inside, "{x} {z}");
         }
-    }
-    #[test]
-    fn mining_attributes_follow_efficiency_and_aqua_affinity() {
-        let packet = |equipment: &mc121_rust::equipment::PlayerEquipment|
-            mining_attributes_packet(7, mining_attributes(equipment).unwrap()).unwrap();
-        let bare = packet(&Default::default());
-        let mut expected = Writer::new();
-        expected.varint(7).varint(2).varint(19).f64(0.).varint(0).varint(28).f64(0.2).varint(0);
-        assert_eq!((bare.id, bare.payload), (0x75, expected.into_inner()));
-        let mut inventory = PlayerContainer::new();
-        let mut pickaxe = new_stack("minecraft:diamond_pickaxe").unwrap();
-        enchant(&mut pickaxe, "minecraft:efficiency", 5).unwrap();
-        inventory.set_hand_stack(0, pickaxe).unwrap();
-        let equipment = mc121_rust::equipment::PlayerEquipment::from_inventory(&inventory.inventory).unwrap();
-        let mut expected = Writer::new();
-        expected.varint(7).varint(2).varint(19).f64(0.).varint(1)
-            .string("minecraft:enchantment.efficiency/mainhand").f64(26.).varint(0)
-            .varint(28).f64(0.2).varint(0);
-        assert_eq!(packet(&equipment).payload, expected.into_inner());
     }
 }

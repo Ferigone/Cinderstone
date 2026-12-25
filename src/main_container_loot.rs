@@ -1,12 +1,11 @@
 //! Main's side of `RandomizableContainer.unpackLootTable` and of block-item components.
 use super::*;
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
     equipment::EquipmentSlot,
     loot::{self, host::EquipmentSlot as LootSlot, sequences::RandomSequences, LootEntity},
     native_block_entities::{ContainerKey, ContainerOpener, PlacedComponents},
 };
-
-const LUCK_ATTRIBUTE: u64 = 16;
 
 /// The player facts loot reads that Main owns; every other query keeps its explicit refusal.
 pub(super) struct PlayerLoot {
@@ -19,17 +18,6 @@ impl PlayerLoot {
             on_fire: player.metadata.flags & 1 != 0,
             equipment: PlayerEquipment::from_inventory(inventory)?,
         })
-    }
-    /// `Player.getLuck()` while no worn or held item modifies the attribute.
-    fn luck(&self) -> Result<f32> {
-        for slot in EquipmentSlot::ALL {
-            let Some(value) = self.equipment.get(slot).component_value(12)? else { continue };
-            for modifier in value["attributes"].as_array().context("invalid attribute component")? {
-                ensure!(modifier["typeId"].as_u64() != Some(LUCK_ATTRIBUTE),
-                    "player luck modifiers require their attribute owner");
-            }
-        }
-        Ok(0.)
     }
 }
 impl LootEntity for PlayerLoot {
@@ -80,7 +68,8 @@ impl LivePlayers {
         let WorldBackend::Fixture(flat) = world else { bail!("container loot requires its native owner") };
         if !flat.native_block_entities().has_unresolved_loot(key)? { return Ok(None); }
         let entity = PlayerLoot::new(player, inventory)?;
-        let opener = ContainerOpener { entity: &entity, luck: entity.luck()? };
+        let luck = self.attribute(player.entity_id, PlayerAttribute::Luck)? as f32;
+        let opener = ContainerOpener { entity: &entity, luck };
         let mut flat = flat.clone();
         let mut sequences = self.random_sequences.clone();
         let mut random = self.item_runtime.world_random_mut().clone();

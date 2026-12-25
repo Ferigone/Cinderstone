@@ -1,0 +1,50 @@
+{
+ "ok": true,
+ "checks": {
+  "digging_ms": {
+   "plain": 1078,
+   "haste": 817,
+   "fatigue": 3709
+  },
+  "hits": [
+   1,
+   7,
+   4.199999809265137
+  ],
+  "slow_fall": 0,
+  "fall": 8,
+  "totem": [
+   [
+    "Absorption",
+    1,
+    100
+   ],
+   [
+    "FireResistance",
+    0,
+    800
+   ],
+   [
+    "Regeneration",
+    1,
+    900
+   ]
+  ],
+  "sneaking_and_invisible": true,
+  "restart": {
+   "effects": {
+    "Speed": [
+     2,
+     -1
+    ],
+    "HealthBoost": [
+     1,
+     11999
+    ]
+   },
+   "luck": 3,
+   "health": 28
+  }
+ },
+ "unavailable": []
+}

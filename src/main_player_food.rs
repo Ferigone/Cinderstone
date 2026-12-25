@@ -7,6 +7,7 @@
 use super::{MainItemGameplay, PlayerEvent};
 use anyhow::{bail, ensure, Context, Result};
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
     entity::{EntityRegistry, PlayerState},
     metadata::MetadataValue,
     player_data::PlayerLifecycle,
@@ -182,6 +183,12 @@ fn owned_food(lifecycle: &PlayerLifecycle, last_food_level: i32) -> PlayerFoodSt
             last_food_level,
         },
     }
+}
+/// `FoodData.eat` on the saved food.
+pub(super) fn feed(lifecycle: &mut PlayerLifecycle, eat: impl FnOnce(&mut FoodData)) {
+    let mut food = owned_food(lifecycle, 20);
+    eat(&mut food.food);
+    lifecycle.food = food.saved();
 }
 /// `Player.causeFoodExhaustion`: an invulnerable player is not exhausted.
 pub(super) fn cause_exhaustion(lifecycle: &mut PlayerLifecycle, amount: f32) {
@@ -392,21 +399,6 @@ impl super::LivePlayers {
             player.profile.uuid == uuid,
             "food physical player identity changed"
         );
-        // A native motion owner is established only from the owned constructor/
-        // save lineage, whose profile has no active-effect producer. Empty
-        // particles alone would not establish this source capability.
-        ensure!(
-            matches!(player.entity_data.get(10), Some(MetadataValue::Particles(values)) if values.is_empty())
-                && matches!(
-                    player.entity_data.get(11),
-                    Some(MetadataValue::Boolean(false))
-                ),
-            "food native default-effect profile has changed"
-        );
-        self.containers
-            .get(&id)
-            .context("food player inventory missing")?
-            .read(|menu| require_default_max_health(&menu.inventory))??;
         let natural_regeneration = self
             .world_context
             .rules
@@ -418,37 +410,8 @@ impl super::LivePlayers {
                 difficulty: self.native_difficulty,
                 natural_regeneration,
                 tick_count,
-                // Original fresh Player MAX_HEALTH attribute. Source lineage,
-                // no-effect capability and live equipped modifiers are checked.
-                max_health: 20.,
+                max_health: self.attribute(id, PlayerAttribute::MaxHealth)? as f32,
             },
         )))
     }
-}
-
-fn require_default_max_health(inventory: &mc121_rust::inventory::PlayerInventory) -> Result<()> {
-    use mc121_rust::equipment::{EquipmentSlot, PlayerEquipment};
-    let equipment = PlayerEquipment::from_inventory(inventory)?;
-    for slot in EquipmentSlot::ALL {
-        // No enchantment of the native registry changes MAX_HEALTH.
-        let stack = equipment.get(slot);
-        if let Some(value) = stack.component_value(12)? {
-            for attribute in value["attributes"]
-                .as_array()
-                .context("unparsed food equipment attribute component")?
-            {
-                let id = attribute["typeId"]
-                    .as_u64()
-                    .context("unparsed food equipment attribute ID")?;
-                ensure!(id < 31, "unknown food equipment attribute ID {id}");
-                // Actual built-in ATTRIBUTE ID18 is generic.max_health. Normal
-                // sword/armour modifiers do not change this food phase's value.
-                ensure!(
-                    id != 18,
-                    "food MAX_HEALTH modifier needs the actual attribute owner"
-                );
-            }
-        }
-    }
-    Ok(())
 }

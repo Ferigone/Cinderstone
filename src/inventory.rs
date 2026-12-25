@@ -498,6 +498,9 @@ impl ItemStack {
             "item count exceeds codec maximum 99"
         );
         for component in &self.components {
+            if component.type_id == 20 {
+                validate_creative_food(&component.data)?;
+            }
             if !matches!(component.type_id, 29 | 30 | 52) {
                 continue;
             }
@@ -512,6 +515,42 @@ impl ItemStack {
         }
         Ok(())
     }
+}
+
+/// FoodProperties.DIRECT_CODEC refuses these ranges when it encodes; its stream
+/// codec does not. The remainder codec has no count.
+fn validate_creative_food(data: &[u8]) -> Result<()> {
+    let mut reader = Reader::new(data);
+    ensure!(reader.varint()? >= 0, "food nutrition must be non-negative");
+    reader.f32()?;
+    reader.bool()?;
+    let seconds = reader.f32()?;
+    ensure!(seconds > 0.0 && seconds <= f32::MAX, "food eat seconds must be positive");
+    if reader.bool()? {
+        let (mut rest, used) = ItemStack::decode(reader.remaining())?;
+        reader.bytes(used)?;
+        rest.count = 1;
+        rest.validate_creative()?;
+    }
+    for _ in 0..count(reader.varint()?)? {
+        reader.varint()?;
+        loop {
+            reader.varint()?;
+            reader.varint()?;
+            for _ in 0..3 {
+                reader.bool()?;
+            }
+            if !reader.bool()? {
+                break;
+            }
+        }
+        let probability = reader.f32()?;
+        ensure!(
+            probability.is_sign_positive() && probability <= 1.0,
+            "food effect probability outside 0..=1"
+        );
+    }
+    reader.finish()
 }
 
 fn redundant_prototype_component(
@@ -1275,6 +1314,30 @@ fn validate_component_value(type_id: i32, value: &Value) -> Result<()> {
             ensure!((0..=255).contains(&entry["level"].as_i64().unwrap_or(-1)), "enchantment has an invalid level");
         }
     }
+    // Attribute, MobEffect and Potion holders: the stream codecs reject unknown ids.
+    let effects = |list: &Value, id: fn(&Value) -> &Value| -> Result<()> {
+        let known = crate::loot::facts::facts().registries.mob_effect.len() as i64;
+        for entry in list.as_array().context("effect list missing")? {
+            ensure!((0..known).contains(&id(entry).as_i64().unwrap_or(-1)), "unknown mob effect registry holder");
+        }
+        Ok(())
+    };
+    match type_id {
+        12 => {
+            let known = crate::effects::definitions::BUILTIN_ATTRIBUTE_SPECS.len() as i64;
+            for entry in value["attributes"].as_array().context("attribute modifier list missing")? {
+                ensure!((0..known).contains(&entry["typeId"].as_i64().unwrap_or(-1)), "unknown attribute registry holder");
+            }
+        }
+        20 => effects(&value["effects"], |entry| &entry["effect"]["id"])?,
+        31 => {
+            let known = crate::loot::facts::facts().registries.potion.len() as i64;
+            ensure!(value["potionId"].is_null() || (0..known).contains(&value["potionId"].as_i64().unwrap_or(-1)), "unknown potion registry holder");
+            effects(&value["customEffects"], |entry| &entry["id"])?;
+        }
+        32 => effects(&value["effects"], |entry| &entry["effect"])?,
+        _ => {}
+    }
     if type_id == 35 {
         if let Some(entries) = value["material"]["inline"]["overrideArmorAssets"].as_array() {
             for entry in entries {
@@ -1497,6 +1560,15 @@ fn skip_schema(
                 }))
             }
             "bool" => Ok(json!(r.bool()?)),
+            // The only string of an attribute modifier is its ResourceLocation.
+            "string" if budget.component_id == Some(12) => {
+                let before = r.remaining().len();
+                let name = crate::item_nbt::key(&r.string(32767)?)?;
+                let mut out = Writer::new();
+                out.string(&name);
+                budget.rewrite(before, r.remaining().len(), out.into_inner());
+                Ok(json!(name))
+            }
             "string" => Ok(json!(r.string(32767)?)),
             "void" => Ok(Value::Null),
             "UUID" => Ok(json!(r.bytes(16)?)),
@@ -1624,10 +1696,16 @@ fn skip_schema(
             skip_schema(branch, r, environment, budget, depth + 1)
         }
         "mapper" => {
+            let before = r.remaining().len();
             let value = skip_schema(&opts["type"], r, environment, budget, depth + 1)?;
             let key = value.to_string();
-            opts["mappings"]
-                .get(key)
+            let mapped = opts["mappings"].get(key);
+            if mapped.is_none() && budget.component_id == Some(12) {
+                // Operation and EquipmentSlotGroup read an unknown id as value zero.
+                budget.rewrite(before, r.remaining().len(), vec![0]);
+                return Ok(opts["mappings"]["0"].clone());
+            }
+            mapped
                 .cloned()
                 .ok_or_else(|| anyhow!("unrecognized item enum value"))
         }

@@ -27,6 +27,11 @@ REA MCP execution, Java gameplay observation or native production menu.
 
 `src/main_grindstone_dispatch.rs` supplies actual source gates and observations:
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 - `preflight_native_grindstone_use_locked` checks the real block, actor, hand,
   secondary use and reach under the caller's operation/world/player locks. It
   returns a provider decision, not a constructed or installed menu.

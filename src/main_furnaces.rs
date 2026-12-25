@@ -187,11 +187,7 @@ fn still_valid(
         Vec3::new(player.position.x, player.position.y, player.position.z),
         eye,
     );
-    let range = if player.gamemode == 1 {
-        geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-    } else {
-        geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-    };
+    let range = player.block_interaction_range;
     Ok(geometry::can_interact_with_block(eyes, p, range, 4.))
 }
 fn images(world: &WorldBackend) -> Result<Vec<FurnaceImage>> {
@@ -322,7 +318,7 @@ impl Server {
             return Ok(false);
         };
         ensure!((0..=1).contains(&hand), "invalid furnace interaction hand");
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(true);
         }
         let shared = players

@@ -8,54 +8,8 @@ use mc121_rust::{
     workstations::menu::{WorkstationAccess, WorkstationKind},
 };
 
-/// An unsupported native range capability, separate from malformed state or
-/// a transaction failure. The lifetime owner retires only this exact boundary.
-#[derive(Debug)]
-pub(super) struct UnsupportedMenuReach;
-
-impl std::fmt::Display for UnsupportedMenuReach {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("native smithing reach requires the actual equipped attribute owner")
-    }
-}
-impl std::error::Error for UnsupportedMenuReach {}
-
 fn is_smithing_table(state: u32) -> Result<bool> {
     Ok(placement::placement_block_name(state)? == "minecraft:smithing_table")
-}
-
-/// Reject only an applicable modifier on an actual equipped stack. The native
-/// slice does not own attribute composition; zero or cancelling modifiers do
-/// not justify inventing a default resulting interaction range.
-pub(super) fn require_smithing_reach_profile(players: &LivePlayers, id: i32) -> Result<()> {
-    use mc121_rust::equipment::EquipmentSlot;
-    players.containers.get(&id).context("smithing reach inventory missing")?
-        .read(|menu| -> Result<()> {
-            let equipment = PlayerEquipment::from_inventory(&menu.inventory)?;
-            for slot in EquipmentSlot::ALL {
-                let stack = equipment.get(slot);
-                if stack.is_empty() { continue; }
-                let Some(component) = stack.component_value(12)? else { continue; };
-                for modifier in component["attributes"].as_array().context("invalid equipped attributes")? {
-                    if modifier["typeId"].as_u64().context("invalid equipped attribute ID")? != 6 { continue; }
-                    let applies = match modifier["slot"].as_str().context("invalid equipment slot group")? {
-                        "any" => true,
-                        "main_hand" => slot == EquipmentSlot::MainHand,
-                        "off_hand" => slot == EquipmentSlot::OffHand,
-                        "hand" => matches!(slot, EquipmentSlot::MainHand | EquipmentSlot::OffHand),
-                        "feet" => slot == EquipmentSlot::Feet,
-                        "legs" => slot == EquipmentSlot::Legs,
-                        "chest" => slot == EquipmentSlot::Chest,
-                        "head" => slot == EquipmentSlot::Head,
-                        "armor" => matches!(slot, EquipmentSlot::Feet | EquipmentSlot::Legs | EquipmentSlot::Chest | EquipmentSlot::Head | EquipmentSlot::Body),
-                        "body" => slot == EquipmentSlot::Body,
-                        _ => bail!("unknown equipment slot group"),
-                    };
-                    if applies { return Err(UnsupportedMenuReach.into()); }
-                }
-            }
-            Ok(())
-        })?
 }
 
 /// Observations captured under the actual world/player locks, not substitutes
@@ -65,7 +19,7 @@ pub(super) struct ActualSmithingAccess {
     position: (i32, i32, i32),
     feet: Vec3,
     pose: u8,
-    gamemode: i32,
+    range: f64,
 }
 
 impl WorkstationAccess for ActualSmithingAccess {
@@ -79,13 +33,8 @@ impl WorkstationAccess for ActualSmithingAccess {
         // context must not prevent closing an already replaced smithing block.
         let eye = player_physics::player_dimensions(self.pose, 1.)?.eye_height;
         let eyes = geometry::player_eye_position(self.feet, eye);
-        let range = if self.gamemode == 1 {
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-        } else {
-            geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-        };
         Ok(geometry::can_interact_with_block(
-            eyes, self.position, range, additional_range,
+            eyes, self.position, self.range, additional_range,
         ))
     }
 }
@@ -100,7 +49,7 @@ pub(super) fn smithing_access(
         position,
         feet: Vec3::new(player.position.x, player.position.y, player.position.z),
         pose: player.metadata.pose,
-        gamemode: player.gamemode,
+        range: player.block_interaction_range,
     })
 }
 
@@ -135,8 +84,7 @@ impl Server {
             return Ok(false);
         }
         ensure!((0..=1).contains(&hand), "invalid smithing interaction hand");
-        require_smithing_reach_profile(&players, id)?;
-        if !can_reach_block(player.position, player.metadata, player.gamemode, target) {
+        if !can_reach_block(&player, player.position, target) {
             return Ok(true);
         }
         let shared = players.containers.get(&id)
@@ -276,24 +224,9 @@ impl Server {
             .context("smithing click last-action owner missing")? = self.epoch.elapsed().as_millis() as i64;
         let Some(window) = players.smithing_tables.window_id(id) else { return Ok(false); };
         if window != click.window_id { return Ok(true); }
-        if let Err(error) = self.smithing_action_locked(
+        self.smithing_action_locked(
             &mut world, &mut players, id, SmithingRequest::Click(click), now, border,
-        ) {
-            if error.downcast_ref::<UnsupportedMenuReach>().is_none() {
-                return Err(error);
-            }
-            let window = players.smithing_tables.window_id(id)
-                .context("unsupported smithing click lost its actual menu")?;
-            ensure!(self.close_smithing_with_context_locked(
-                &mut world, &mut players, id, window, true, now, border,
-                MenuCloseContext::AliveConnected,
-            )?, "unsupported smithing click changed its captured menu");
-            eprintln!("{}", json!({
-                "event":"native_menu_profile_retired", "menu":"smithing",
-                "entity_id":id, "native_limit":"unsupported_block_interaction_range",
-                "trigger":"container_click", "reason":error.to_string(),
-            }));
-        }
+        )?;
         Ok(true)
     }
 }

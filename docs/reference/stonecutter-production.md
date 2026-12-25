@@ -62,6 +62,11 @@ applicable equipped block-interaction-range modifier is rejected until its
 actual attribute owner is implemented. An inactive modifier in another slot
 group is not treated as an active reach override.
 
+> Since #56 this no longer applies: menus use the player's real
+> `block_interaction_range`, and the guard and its `UnsupportedMenuReach` error are
+> gone. See [effects and attributes](player-effects.md). What this page says about
+> that guard is history.
+
 When a later accepted inventory mutation activates that unsupported range while
 a Stonecutter is open, the native player phase or a queued button/click handler
 retires the actual menu through its connected removal path. The handlers catch

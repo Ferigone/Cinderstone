@@ -24,18 +24,10 @@ pub(super) fn decode_anvil_rename(payload: &[u8]) -> Result<JavaString> {
     Ok(JavaString::from(name.as_str()))
 }
 
-/// Use the actual equipped attribute owner already shared by native menu
-/// dispatch. Unknown active block-range modifiers are an explicit boundary.
-/// The same typed reach error lets the real lifecycle retire this menu safely.
-pub(super) fn require_anvil_reach_profile(players: &LivePlayers, id: i32) -> Result<()> {
-    main_stonecutter_dispatch::require_stonecutter_reach_profile(players, id)
-}
-
 /// Mutable production slice: actual native alive, unmounted creative player in
 /// the Overworld, with its real default-effect/body and equipped reach profile.
 /// A caller cannot manufacture this capability from a packet's creative flag.
 pub(super) fn require_anvil_actor(players: &LivePlayers, id: i32) -> Result<()> {
-    require_anvil_reach_profile(players, id)?;
     let player = players.registry.get(id).context("anvil actor missing")?;
     ensure!(
         matches!(player.entity_data.get(9), Some(MetadataValue::Float(health))
@@ -73,7 +65,7 @@ pub(super) struct ActualAnvilAccess {
     position: (i32, i32, i32),
     feet: Vec3,
     pose: u8,
-    gamemode: i32,
+    range: f64,
 }
 impl WorkstationAccess for ActualAnvilAccess {
     fn block_matches(&self, kind: WorkstationKind) -> Result<bool> {
@@ -86,15 +78,10 @@ impl WorkstationAccess for ActualAnvilAccess {
     fn player_can_interact_with_block(&self, additional_range: f64) -> Result<bool> {
         let eye = player_physics::player_dimensions(self.pose, 1.)?.eye_height;
         let eyes = geometry::player_eye_position(self.feet, eye);
-        let range = if self.gamemode == 1 {
-            geometry::CREATIVE_BLOCK_INTERACTION_RANGE
-        } else {
-            geometry::DEFAULT_BLOCK_INTERACTION_RANGE
-        };
         Ok(geometry::can_interact_with_block(
             eyes,
             self.position,
-            range,
+            self.range,
             additional_range,
         ))
     }
@@ -109,7 +96,7 @@ pub(super) fn anvil_access(
         position,
         feet: Vec3::new(player.position.x, player.position.y, player.position.z),
         pose: player.metadata.pose,
-        gamemode: player.gamemode,
+        range: player.block_interaction_range,
     })
 }
 pub(super) fn anvil_still_valid(
@@ -473,25 +460,7 @@ impl Server {
         if !players.anvils.has_open(id) {
             return Ok(());
         }
-        match self.anvil_action_locked(world, players, id, AnvilRequest::Resync, now, border) {
-            Err(error)
-                if error
-                    .downcast_ref::<main_stonecutter_dispatch::UnsupportedMenuReach>()
-                    .is_some() =>
-            {
-                self.retire_anvil_reach_profile_locked(world, players, id, now, border)?;
-                eprintln!(
-                    "{}",
-                    json!({
-                        "event":"native_menu_profile_retired", "menu":"anvil", "entity_id":id,
-                        "native_limit":"unsupported_block_interaction_range",
-                        "trigger":"retained_resync", "reason":error.to_string(),
-                    })
-                );
-                Ok(())
-            }
-            result => result,
-        }
+        self.anvil_action_locked(world, players, id, AnvilRequest::Resync, now, border)
     }
 
     /// A failed candidate transaction publishes nothing. The bounded native
@@ -507,20 +476,7 @@ impl Server {
         trigger: &'static str,
         error: anyhow::Error,
     ) -> Result<()> {
-        if error
-            .downcast_ref::<main_stonecutter_dispatch::UnsupportedMenuReach>()
-            .is_some()
-        {
-            self.retire_anvil_reach_profile_locked(world, players, id, now, border)?;
-            eprintln!(
-                "{}",
-                json!({
-                    "event":"native_menu_profile_retired", "menu":"anvil", "entity_id":id,
-                    "native_limit":"unsupported_block_interaction_range", "trigger":trigger,
-                    "reason":error.to_string(),
-                })
-            );
-        } else if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
+        if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
             || error.is::<main_anvil_context::UnsupportedAnvilProfile>()
             || error.is::<main_workstation_components::UnsupportedFoodIdentity>() {
             self.resync_native_anvil_locked(world, players, id, now, border)
@@ -538,45 +494,4 @@ impl Server {
         Ok(())
     }
 
-    fn retire_anvil_reach_profile_locked(
-        &self,
-        world: &mut WorldBackend,
-        players: &mut LivePlayers,
-        id: i32,
-        now: i64,
-        border: CollisionBorder,
-    ) -> Result<()> {
-        let window = players
-            .anvils
-            .window_id(id)
-            .context("unsupported anvil reach profile lost its actual menu")?;
-        let player = players
-            .registry
-            .get(id)
-            .context("anvil retirement actor missing")?;
-        let health = match player.entity_data.get(9) {
-            Some(MetadataValue::Float(value)) if value.is_finite() => *value,
-            _ => bail!("anvil retirement actual health owner unavailable"),
-        };
-        let physical = players
-            .player_motion_runtime
-            .physical(id)
-            .context("anvil retirement actual entity lifetime unavailable")?;
-        ensure!(
-            physical.entity_id == id && physical.uuid == player.profile.uuid,
-            "anvil retirement actual player body changed"
-        );
-        let context = if health > 0. && !physical.removed {
-            MenuCloseContext::AliveConnected
-        } else {
-            MenuCloseContext::DeadOrDisconnected
-        };
-        ensure!(
-            self.close_anvil_with_context_locked(
-                world, players, id, window, true, now, border, context,
-            )?,
-            "unsupported anvil profile changed its actual retained menu"
-        );
-        Ok(())
-    }
 }

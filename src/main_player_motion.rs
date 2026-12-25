@@ -42,6 +42,8 @@ pub struct PlayerMotionAttributes {
     pub movement_efficiency: f32,
     pub gravity: f64,
     pub safe_fall_distance: f64,
+    pub fall_damage_multiplier: f64,
+    pub water_movement_efficiency: f32,
 }
 impl PlayerMotionAttributes {
     /// Actual fresh Player attribute/effect values; replace from the owned
@@ -54,6 +56,8 @@ impl PlayerMotionAttributes {
             movement_efficiency: 0.,
             gravity: 0.08,
             safe_fall_distance: 3.,
+            fall_damage_multiplier: 1.,
+            water_movement_efficiency: 0.,
         }
     }
 }
@@ -70,7 +74,14 @@ pub struct PlayerMotionControls {
     pub sleeping: bool,
     pub changing_dimension: bool,
     pub fall_flying: bool,
-    pub levitating: bool,
+    /// The amplifier of an active Levitation.
+    pub levitation: Option<i32>,
+    pub slow_falling: bool,
+    pub dolphins_grace: bool,
+    /// `MobEffectUtil.hasWaterBreathing`.
+    pub water_breathing: bool,
+    /// `LivingEntity.getCurrentSwingDuration` minus the usual 6 ticks.
+    pub extra_swing_ticks: i32,
     pub auto_spin_attack: bool,
     pub can_walk_on_powder_snow: bool,
 }
@@ -255,7 +266,7 @@ impl PlayerMotion {
             game_mode: self.controls.game_mode,
             no_physics: self.physical.no_physics,
             may_fly: self.controls.may_fly,
-            levitating: self.controls.levitating,
+            levitating: self.controls.levitation.is_some(),
             auto_spin_attack: self.controls.auto_spin_attack,
             spectator: false,
             landed_in_liquid: self.physical.fluid_heights.iter().any(|v| *v > 0.),
@@ -320,10 +331,8 @@ impl PlayerMotion {
             "player vehicle movement requires its owned vehicle pipeline"
         );
         ensure!(
-            !self.controls.fall_flying
-                && !self.controls.levitating
-                && !self.controls.auto_spin_attack,
-            "elytra/effect/spin travel branch unavailable"
+            !self.controls.fall_flying && !self.controls.auto_spin_attack,
+            "elytra/spin travel branch unavailable"
         );
         let b = self.physical.bounds.deflate(Vec3::new(0.001, 0.001, 0.001));
         for x in java_floor(b.min_x)..=(b.max_x.ceil() as i32).wrapping_sub(1) {

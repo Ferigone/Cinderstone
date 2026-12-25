@@ -1,0 +1,1104 @@
+{
+ "equal": {
+  "equipment.player": true,
+  "equipment.bystander": true,
+  "equipment off.player": true,
+  "equipment off.bystander": true,
+  "survival.player": true,
+  "survival.bystander": true,
+  "give and stack.player": true,
+  "give and stack.bystander": true,
+  "limits.player": true,
+  "limits.bystander": true,
+  "infinite.player": true,
+  "infinite.bystander": true,
+  "clear.player": true,
+  "clear.bystander": true,
+  "attributes.player": true,
+  "attributes.bystander": true,
+  "errors.player": true,
+  "errors.bystander": true,
+  "damage limits.player": true,
+  "damage limits.bystander": true,
+  "golden apple.player": true,
+  "golden apple.bystander": true,
+  "milk.player": true,
+  "milk.bystander": true,
+  "strong poison.player": true,
+  "strong poison.bystander": true,
+  "honey.player": true,
+  "honey.bystander": true,
+  "turtle master.player": true,
+  "turtle master.bystander": true,
+  "stew.player": true,
+  "stew.bystander": true,
+  "ominous bottle.player": true,
+  "ominous bottle.bystander": true,
+  "relog.player": true,
+  "relog.bystander": true,
+  "death.player": true,
+  "death.bystander": true,
+  "respawn.player": true,
+  "respawn.bystander": true
+ },
+ "original": {
+  "equipment": {
+   "player": [
+    "slot 36 diamond_sword 1",
+    "slot 5 turtle_helmet 1",
+    "slot 8 netherite_boots 1",
+    "effect Keeper 12 level 0 for 200 flags 12",
+    "attributes Keeper [[\"generic.armor\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",2,0]]],[\"generic.armor_toughness\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",0,0]]],[\"generic.attack_speed\",4,[[\"minecraft:base_attack_speed\",-2.4000000953674316,0]]]]",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "metadata Keeper [[11,true]]",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",2,0]]],[\"generic.armor_toughness\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",0,0]]],[\"generic.attack_speed\",4,[[\"minecraft:base_attack_speed\",-2.4000000953674316,0]]]]",
+    "metadata Keeper [[11,true]]"
+   ]
+  },
+  "equipment off": {
+   "player": [
+    "slot 5 empty",
+    "slot 8 empty",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]]]"
+   ]
+  },
+  "survival": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"gameMode.survival\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.gamemode.success.self\"}}}",
+    "attributes Keeper [[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  },
+  "give and stack": {
+   "player": [
+    "effect Keeper 0 level 1 for 600 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":30}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465}]],[11,false]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "effect Keeper 0 level 3 for 40 flags 0",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":2}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.800000011920929,2]]]]",
+    "metadata Keeper [[10,[]],[11,true]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465}]],[11,false]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.800000011920929,2]]]]",
+    "metadata Keeper [[10,[]],[11,true]]"
+   ]
+  },
+  "limits": {
+   "player": [
+    "effect Keeper 20 level 1 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.health_boost\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-492253}]],[11,false]]",
+    "attributes Keeper [[\"generic.max_health\",20,[[\"minecraft:effect.health_boost\",8,0]]]]",
+    "effect Keeper 21 level 0 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.absorption\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "effect Keeper 5 level 2 for 1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.instant_health\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "remove_effect Keeper 5",
+    "health 28 20 5",
+    "metadata Keeper [[9,28],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "remove_effect Keeper 20",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.health_boost\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.success.single\"}}}",
+    "metadata Keeper [[9,20]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "health 20 20 5",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "effect Keeper 0 level 1 for 545 flags 6",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-492253}]],[11,false]]",
+    "attributes Keeper [[\"generic.max_health\",20,[[\"minecraft:effect.health_boost\",8,0]]]]",
+    "metadata Keeper [[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "metadata Keeper [[9,28],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "metadata Keeper [[9,20]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]"
+   ]
+  },
+  "infinite": {
+   "player": [
+    "effect Keeper 13 level 0 for -1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.invisibility\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[0,32],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "effect Keeper 23 level 0 for -1 flags 8",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.glowing\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[0,96],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "effect Keeper 23 level 0 for -1 flags 6",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.glowing\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":10}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[0,32],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "metadata Keeper [[0,96],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]"
+   ]
+  },
+  "clear": {
+   "player": [
+    "remove_effect Keeper 0",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "remove_effect Keeper 13",
+    "remove_effect Keeper 21",
+    "remove_effect Keeper 23",
+    "remove_effect Keeper 12",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.success.single\"}}}",
+    "metadata Keeper [[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[0,0],[10,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "metadata Keeper [[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[0,0],[10,[]]]"
+   ]
+  },
+  "attributes": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":20}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":26.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.set.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":26.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.add.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[[\"test:more\",4,0]]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.modifier_already_present\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":4}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":30.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.remove.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"string\",\"value\":\"test:more\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.no_modifier\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":20}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.set.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.follow_range\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.no_attribute\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:luck\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.luck\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.add.success\"}}}",
+    "attributes Keeper [[\"generic.luck\",0,[[\"test:luck\",0.5,2]]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "attributes Keeper [[\"generic.max_health\",26.5,[[\"test:more\",4,0]]]]",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "attributes Keeper [[\"generic.luck\",0,[[\"test:luck\",0.5,2]]]]"
+   ]
+  },
+  "errors": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"string\",\"value\":[\"minecraft:nothing\",\"minecraft:mob_effect\"]}},\"translate\":{\"type\":\"string\",\"value\":\"argument.resource.not_found\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"intArray\",\"value\":[1000000,1000001]},\"translate\":{\"type\":\"string\",\"value\":\"argument.integer.big\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"argument.entity.notfound.entity\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"string\",\"value\":[\"minecraft:generic.nothing\",\"minecraft:attribute\"]}},\"translate\":{\"type\":\"string\",\"value\":\"argument.resource.not_found\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}"
+   ],
+   "bystander": []
+  },
+  "damage limits": {
+   "player": [
+    "effect Keeper 10 level 1 for 80 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.resistance\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":4}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "effect Keeper 6 level 1 for 1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.instant_damage\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "damage Keeper type 25",
+    "remove_effect Keeper 6",
+    "health 12.800000190734863 20 5",
+    "metadata Keeper [[9,12.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "remove_effect Keeper 10",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,12.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "golden apple": {
+   "player": [
+    "attributes Keeper [[\"generic.attack_speed\",4,[]]]",
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "effect Keeper 9 level 1 for 100 flags 14",
+    "effect Keeper 21 level 0 for 2400 flags 14",
+    "metadata Keeper [[8,0],[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "slot 37 empty",
+    "health 13.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,13.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "health 14.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,14.800000190734863]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.attack_speed\",4,[]]]",
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0],[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[9,13.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "metadata Keeper [[9,14.800000190734863]]"
+   ]
+  },
+  "milk": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "health 15.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,15.800000190734863]]",
+    "status Keeper 9",
+    "remove_effect Keeper 21",
+    "remove_effect Keeper 9",
+    "metadata Keeper [[8,0],[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "slot 40 bucket 1",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[9,15.800000190734863]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0],[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "strong poison": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 18 level 1 for 432 flags 14",
+    "metadata Keeper [[8,0]]",
+    "slot 38 glass_bottle 1",
+    "damage Keeper type 25",
+    "health 14.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,14.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7888029}]]]",
+    "damage Keeper type 25",
+    "health 13.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,13.800000190734863]]",
+    "damage Keeper type 25",
+    "health 12.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,12.800000190734863]]",
+    "damage Keeper type 25",
+    "health 11.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,11.800000190734863]]",
+    "damage Keeper type 25",
+    "health 10.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,10.800000190734863]]",
+    "damage Keeper type 25",
+    "health 9.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,9.800000190734863]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,14.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7888029}]]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,13.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,12.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,11.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,10.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,9.800000190734863]]"
+   ]
+  },
+  "honey": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "damage Keeper type 25",
+    "health 7.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,7.800000190734863]]",
+    "damage Keeper type 25",
+    "health 6.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,6.800000190734863]]",
+    "damage Keeper type 25",
+    "health 5.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,5.800000190734863]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":705} neutral",
+    "remove_effect Keeper 18",
+    "metadata Keeper [[8,0]]",
+    "slot 41 glass_bottle 1",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,7.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,6.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,5.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":705} neutral",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "turtle master": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 1 level 3 for 400 flags 14",
+    "effect Keeper 10 level 2 for 400 flags 14",
+    "effect Keeper 4 level 2 for 300 flags 14",
+    "metadata Keeper [[8,0]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]]]",
+    "slot 39 glass_bottle 1",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "stew": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 22 level 0 for 7 flags 14",
+    "effect Keeper 14 level 0 for 160 flags 14",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0]]",
+    "slot 42 bowl 1",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-515037},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]",
+    "remove_effect Keeper 22",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-515037},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "ominous bottle": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1011} player",
+    "effect Keeper 30 level 2 for 120000 flags 12",
+    "sound {\"soundId\":1608} player",
+    "metadata Keeper [[8,0]]",
+    "slot 43 empty",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":1011} player",
+    "sound {\"soundId\":1608} player",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "relog": {
+   "player": [
+    "effect Keeper 14 level 0 for 87 flags 6",
+    "effect Keeper 1 level 3 for 273 flags 6",
+    "effect Keeper 30 level 2 for 119981 flags 4",
+    "effect Keeper 10 level 2 for 273 flags 6",
+    "effect Keeper 4 level 2 for 173 flags 6",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[[\"test:luck\",0.5,2]]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[[\"test:luck\",0.5,2]]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[[\"test:luck\",0.5,2]]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  },
+  "death": {
+   "player": [
+    "remove_effect Keeper 14",
+    "remove_effect Keeper 1",
+    "remove_effect Keeper 30",
+    "remove_effect Keeper 10",
+    "remove_effect Keeper 4",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.success.single\"}}}",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "metadata Keeper [[10,[]]]",
+    "effect Keeper 9 level 0 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.regeneration\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "health 6.800000190734863 20 20",
+    "metadata Keeper [[9,6.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "damage Keeper type 18",
+    "death_combat_event",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"death.attack.genericKill\"}}}",
+    "status Keeper 3",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.kill.success.single\"}}}",
+    "metadata Keeper [[9,0]]",
+    "slot 36 empty",
+    "slot 38 empty",
+    "slot 39 empty",
+    "slot 40 empty",
+    "slot 41 empty",
+    "slot 42 empty",
+    "slot 44 empty",
+    "health 0 20 20",
+    "status Keeper 60"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "metadata Keeper [[10,[]]]",
+    "metadata Keeper [[9,6.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "damage Keeper type 18",
+    "sound {\"soundId\":1108} player",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"death.attack.genericKill\"}}}",
+    "status Keeper 3",
+    "metadata Keeper [[9,0]]",
+    "status Keeper 60"
+   ]
+  },
+  "respawn": {
+   "player": [
+    "respawn",
+    "status Keeper 28",
+    "metadata Keeper [[9,20],[17,127]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]",
+    "health 20 20 5"
+   ],
+   "bystander": [
+    "metadata Keeper [[9,20],[17,127]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]",
+    "metadata Keeper [[9,20],[17,127]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  }
+ },
+ "native": {
+  "equipment": {
+   "player": [
+    "slot 36 diamond_sword 1",
+    "slot 5 turtle_helmet 1",
+    "slot 8 netherite_boots 1",
+    "effect Keeper 12 level 0 for 200 flags 12",
+    "attributes Keeper [[\"generic.armor\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",2,0]]],[\"generic.armor_toughness\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",0,0]]],[\"generic.attack_speed\",4,[[\"minecraft:base_attack_speed\",-2.4000000953674316,0]]]]",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "metadata Keeper [[11,true]]",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4",
+    "effect Keeper 12 level 0 for 200 flags 4"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",2,0]]],[\"generic.armor_toughness\",0,[[\"minecraft:armor.boots\",3,0],[\"minecraft:armor.helmet\",0,0]]],[\"generic.attack_speed\",4,[[\"minecraft:base_attack_speed\",-2.4000000953674316,0]]]]",
+    "metadata Keeper [[11,true]]"
+   ]
+  },
+  "equipment off": {
+   "player": [
+    "slot 5 empty",
+    "slot 8 empty",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]]]"
+   ]
+  },
+  "survival": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"gameMode.survival\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.gamemode.success.self\"}}}",
+    "attributes Keeper [[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  },
+  "give and stack": {
+   "player": [
+    "effect Keeper 0 level 1 for 600 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":30}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465}]],[11,false]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "effect Keeper 0 level 3 for 40 flags 0",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":2}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.800000011920929,2]]]]",
+    "metadata Keeper [[10,[]],[11,true]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465}]],[11,false]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.800000011920929,2]]]]",
+    "metadata Keeper [[10,[]],[11,true]]"
+   ]
+  },
+  "limits": {
+   "player": [
+    "effect Keeper 20 level 1 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.health_boost\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-492253}]],[11,false]]",
+    "attributes Keeper [[\"generic.max_health\",20,[[\"minecraft:effect.health_boost\",8,0]]]]",
+    "effect Keeper 21 level 0 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.absorption\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "effect Keeper 5 level 2 for 1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.instant_health\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "remove_effect Keeper 5",
+    "health 28 20 5",
+    "metadata Keeper [[9,28],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "remove_effect Keeper 20",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.health_boost\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.success.single\"}}}",
+    "metadata Keeper [[9,20]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "health 20 20 5",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "effect Keeper 0 level 1 for 545 flags 6",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-492253}]],[11,false]]",
+    "attributes Keeper [[\"generic.max_health\",20,[[\"minecraft:effect.health_boost\",8,0]]]]",
+    "metadata Keeper [[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "metadata Keeper [[9,28],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-492253}]]]",
+    "metadata Keeper [[9,20]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.speed\",0.4000000059604645,2]]]]"
+   ]
+  },
+  "infinite": {
+   "player": [
+    "effect Keeper 13 level 0 for -1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.invisibility\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[0,32],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "effect Keeper 23 level 0 for -1 flags 8",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.glowing\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[0,96],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "effect Keeper 23 level 0 for -1 flags 6",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.glowing\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":10}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[0,32],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "metadata Keeper [[0,96],[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-13374465},{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]"
+   ]
+  },
+  "clear": {
+   "player": [
+    "remove_effect Keeper 0",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.speed\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.specific.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "remove_effect Keeper 12",
+    "remove_effect Keeper 13",
+    "remove_effect Keeper 21",
+    "remove_effect Keeper 23",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.success.single\"}}}",
+    "metadata Keeper [[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[0,0],[10,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.failed\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-592138},{\"type\":\"entity_effect\",\"data\":-7036831}]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "metadata Keeper [[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[0,0],[10,[]]]"
+   ]
+  },
+  "attributes": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":20}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":26.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.set.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":26.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.add.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[[\"test:more\",4,0]]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.modifier_already_present\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":4}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":30.5}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.value.get.success\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:more\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.remove.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"string\",\"value\":\"test:more\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.no_modifier\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.max_health\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"double\",\"value\":20}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.base_value.set.success\"}}}",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.follow_range\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.failed.no_attribute\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"\":{\"type\":\"string\",\"value\":\"test:luck\"}},{\"translate\":{\"type\":\"string\",\"value\":\"attribute.name.generic.luck\"}},{\"\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.attribute.modifier.add.success\"}}}",
+    "attributes Keeper [[\"generic.luck\",0,[[\"test:luck\",0.5,2]]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "attributes Keeper [[\"generic.max_health\",26.5,[[\"test:more\",4,0]]]]",
+    "attributes Keeper [[\"generic.max_health\",26.5,[]]]",
+    "attributes Keeper [[\"generic.max_health\",20,[]]]",
+    "attributes Keeper [[\"generic.luck\",0,[[\"test:luck\",0.5,2]]]]"
+   ]
+  },
+  "errors": {
+   "player": [
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"string\",\"value\":[\"minecraft:nothing\",\"minecraft:mob_effect\"]}},\"translate\":{\"type\":\"string\",\"value\":\"argument.resource.not_found\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"intArray\",\"value\":[1000000,1000001]},\"translate\":{\"type\":\"string\",\"value\":\"argument.integer.big\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"argument.entity.notfound.entity\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}",
+    "chat {\"type\":\"compound\",\"value\":{\"color\":{\"type\":\"string\",\"value\":\"red\"},\"extra\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"string\",\"value\":[\"minecraft:generic.nothing\",\"minecraft:attribute\"]}},\"translate\":{\"type\":\"string\",\"value\":\"argument.resource.not_found\"}}]}},\"text\":{\"type\":\"string\",\"value\":\"\"}}}"
+   ],
+   "bystander": []
+  },
+  "damage limits": {
+   "player": [
+    "effect Keeper 10 level 1 for 80 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.resistance\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":4}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "effect Keeper 6 level 1 for 1 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.instant_damage\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":0}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "damage Keeper type 25",
+    "remove_effect Keeper 6",
+    "health 12.800000190734863 20 5",
+    "metadata Keeper [[9,12.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "remove_effect Keeper 10",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,12.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7256336}]]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "golden apple": {
+   "player": [
+    "attributes Keeper [[\"generic.attack_speed\",4,[]]]",
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "effect Keeper 9 level 1 for 100 flags 14",
+    "effect Keeper 21 level 0 for 2400 flags 14",
+    "metadata Keeper [[8,0],[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "slot 37 empty",
+    "health 13.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,13.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "health 14.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,14.800000190734863]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.attack_speed\",4,[]]]",
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0],[15,4]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[[\"minecraft:effect.absorption\",4,0]]]]",
+    "metadata Keeper [[9,13.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-14331227},{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "metadata Keeper [[9,14.800000190734863]]"
+   ]
+  },
+  "milk": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "health 15.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,15.800000190734863]]",
+    "status Keeper 9",
+    "remove_effect Keeper 9",
+    "remove_effect Keeper 21",
+    "metadata Keeper [[8,0],[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "slot 40 bucket 1",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[9,15.800000190734863]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0],[15,0]]",
+    "attributes Keeper [[\"generic.max_absorption\",0,[]]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "strong poison": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 18 level 1 for 432 flags 14",
+    "metadata Keeper [[8,0]]",
+    "slot 38 glass_bottle 1",
+    "damage Keeper type 25",
+    "health 14.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,14.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7888029}]]]",
+    "damage Keeper type 25",
+    "health 13.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,13.800000190734863]]",
+    "damage Keeper type 25",
+    "health 12.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,12.800000190734863]]",
+    "damage Keeper type 25",
+    "health 11.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,11.800000190734863]]",
+    "damage Keeper type 25",
+    "health 10.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,10.800000190734863]]",
+    "damage Keeper type 25",
+    "health 9.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,9.800000190734863]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,14.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-7888029}]]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,13.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,12.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,11.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,10.800000190734863]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,9.800000190734863]]"
+   ]
+  },
+  "honey": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "damage Keeper type 25",
+    "health 7.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,7.800000190734863]]",
+    "damage Keeper type 25",
+    "health 6.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,6.800000190734863]]",
+    "damage Keeper type 25",
+    "health 5.800000190734863 20 14.600000381469727",
+    "metadata Keeper [[9,5.800000190734863]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":705} neutral",
+    "remove_effect Keeper 18",
+    "metadata Keeper [[8,0]]",
+    "slot 41 glass_bottle 1",
+    "metadata Keeper [[10,[]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,7.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,6.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "damage Keeper type 25",
+    "sound {\"soundId\":1109} player",
+    "metadata Keeper [[9,5.800000190734863]]",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":705} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":705} neutral",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[]]]"
+   ]
+  },
+  "turtle master": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 1 level 3 for 400 flags 14",
+    "effect Keeper 10 level 2 for 400 flags 14",
+    "effect Keeper 4 level 2 for 300 flags 14",
+    "metadata Keeper [[8,0]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]]]",
+    "slot 39 glass_bottle 1",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "metadata Keeper [[8,0]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "stew": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "effect Keeper 22 level 0 for 7 flags 14",
+    "effect Keeper 14 level 0 for 160 flags 14",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0]]",
+    "slot 42 bowl 1",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-515037},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]",
+    "remove_effect Keeper 22",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":575} player",
+    "sound {\"soundId\":1107} player",
+    "sound {\"soundId\":575} neutral",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-515037},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "ominous bottle": {
+   "player": [
+    "metadata Keeper [[8,1]]",
+    "status Keeper 9",
+    "sound {\"soundId\":1011} player",
+    "effect Keeper 30 level 2 for 120000 flags 12",
+    "sound {\"soundId\":1608} player",
+    "metadata Keeper [[8,0]]",
+    "slot 43 empty",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ],
+   "bystander": [
+    "metadata Keeper [[8,1]]",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":574} player",
+    "sound {\"soundId\":1011} player",
+    "sound {\"soundId\":1608} player",
+    "metadata Keeper [[8,0]]",
+    "metadata Keeper [[10,[{\"type\":\"entity_effect\",\"data\":-14592},{\"type\":\"entity_effect\",\"data\":-14737629},{\"type\":\"entity_effect\",\"data\":-7256336},{\"type\":\"entity_effect\",\"data\":-7622688}]]]"
+   ]
+  },
+  "relog": {
+   "player": [
+    "effect Keeper 1 level 3 for 273 flags 6",
+    "effect Keeper 4 level 2 for 173 flags 6",
+    "effect Keeper 10 level 2 for 273 flags 6",
+    "effect Keeper 14 level 0 for 87 flags 6",
+    "effect Keeper 30 level 2 for 119981 flags 4",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[[\"test:luck\",0.5,2]]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ],
+   "bystander": [
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[[\"test:luck\",0.5,2]]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[[\"minecraft:effect.slowness\",-0.6000000238418579,2]]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  },
+  "death": {
+   "player": [
+    "remove_effect Keeper 1",
+    "remove_effect Keeper 4",
+    "remove_effect Keeper 10",
+    "remove_effect Keeper 14",
+    "remove_effect Keeper 30",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.clear.everything.success.single\"}}}",
+    "metadata Keeper [[10,[]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "effect Keeper 9 level 0 for 1200 flags 14",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"translate\":{\"type\":\"string\",\"value\":\"effect.minecraft.regeneration\"}},{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}},{\"\":{\"type\":\"int\",\"value\":60}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.effect.give.success.single\"}}}",
+    "health 6.800000190734863 20 20",
+    "metadata Keeper [[9,6.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "damage Keeper type 18",
+    "death_combat_event",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"death.attack.genericKill\"}}}",
+    "status Keeper 3",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"commands.kill.success.single\"}}}",
+    "metadata Keeper [[9,0]]",
+    "slot 36 empty",
+    "slot 38 empty",
+    "slot 39 empty",
+    "slot 40 empty",
+    "slot 41 empty",
+    "slot 42 empty",
+    "slot 44 empty",
+    "health 0 20 20",
+    "status Keeper 60"
+   ],
+   "bystander": [
+    "metadata Keeper [[10,[]]]",
+    "attributes Keeper [[\"generic.movement_speed\",0.10000000149011612,[]]]",
+    "metadata Keeper [[9,6.800000190734863],[10,[{\"type\":\"entity_effect\",\"data\":-3318613}]]]",
+    "damage Keeper type 18",
+    "sound {\"soundId\":1108} player",
+    "chat {\"type\":\"compound\",\"value\":{\"with\":{\"type\":\"list\",\"value\":{\"type\":\"compound\",\"value\":[{\"hoverEvent\":{\"type\":\"compound\",\"value\":{\"contents\":{\"type\":\"compound\",\"value\":{\"name\":{\"type\":\"string\",\"value\":\"Keeper\"},\"id\":{\"type\":\"intArray\",\"value\":[1240356609,-826854701,-1675913748,-1369160612]},\"type\":{\"type\":\"string\",\"value\":\"minecraft:player\"}}},\"action\":{\"type\":\"string\",\"value\":\"show_entity\"}}},\"clickEvent\":{\"type\":\"compound\",\"value\":{\"action\":{\"type\":\"string\",\"value\":\"suggest_command\"},\"value\":{\"type\":\"string\",\"value\":\"/tell Keeper \"}}},\"insertion\":{\"type\":\"string\",\"value\":\"Keeper\"},\"text\":{\"type\":\"string\",\"value\":\"Keeper\"}}]}},\"translate\":{\"type\":\"string\",\"value\":\"death.attack.genericKill\"}}}",
+    "status Keeper 3",
+    "metadata Keeper [[9,0]]",
+    "status Keeper 60"
+   ]
+  },
+  "respawn": {
+   "player": [
+    "respawn",
+    "status Keeper 28",
+    "metadata Keeper [[9,20],[17,127]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]",
+    "health 20 20 5"
+   ],
+   "bystander": [
+    "metadata Keeper [[9,20],[17,127]]",
+    "metadata Keeper [[9,20],[17,127]]",
+    "attributes Keeper [[\"generic.armor\",0,[]],[\"generic.armor_toughness\",0,[]],[\"generic.attack_speed\",4,[]],[\"generic.luck\",0,[]],[\"generic.max_absorption\",0,[]],[\"generic.max_health\",20,[]],[\"generic.movement_speed\",0.10000000149011612,[]],[\"player.block_interaction_range\",4.5,[]],[\"player.entity_interaction_range\",3,[]]]"
+   ]
+  }
+ }
+}

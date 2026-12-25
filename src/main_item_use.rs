@@ -1,11 +1,14 @@
 //! Real packet/body item-use composition for the native player.
 //! Inventory edits are authoritative and await the ordinary menu broadcast.
+use super::main_player_effects::{EffectHost, EffectOutcome};
 use super::main_world_interactions::MainInteractionResult;
 use super::*;
 use mc121_rust::{
+    effects::mob_effects::POISON,
     entity_state::EntityPhysicalState,
     game_event_context::{self, GameEventPost},
-    item_use::{self, ItemUseClock, ItemUseHost, JdkMathRandom, UseKind, UseSpec},
+    item_use::{self, ItemUseClock, ItemUseHost, UseKind, UseSpec},
+    player_effects::{self, PlayerEffectHost},
 };
 
 #[derive(Clone, Debug)]
@@ -60,6 +63,9 @@ struct NativeUseHost<'a> {
     id: i32,
     uuid: [u8; 16],
     position: Vec3,
+    /// Only a finishing use has the body that its effects act on.
+    body: Option<&'a EntityPhysicalState>,
+    outcome: EffectOutcome,
     silent: bool,
     flags: u8,
     region: main_chunk_runtime::CurrentChunkQueryRegion,
@@ -102,6 +108,9 @@ impl NativeUseHost<'_> {
             .registry
             .snapshot()
             .into_iter()
+            // Player.playSound leaves out the player, whose client plays the
+            // sound itself.
+            .filter(|p| !entity_sound || p.entity_id != self.id)
             .filter(|p| {
                 let dx = p.position.x - self.position.x;
                 let dy = p.position.y - self.position.y;
@@ -136,6 +145,13 @@ impl NativeUseHost<'_> {
     fn container(&self) -> Result<SharedContainer> {
         Ok(self.players.containers.get(&self.id).context("item-use inventory missing")?.clone())
     }
+    fn effects<T>(&mut self, step: impl FnOnce(&mut EffectHost<'_>) -> Result<T>) -> Result<()> {
+        let mut body = self.body.context("item-use body missing")?.clone();
+        self.outcome.apply(&mut body);
+        let (_, outcome) = self.players.with_effects(self.id, &body, self.events, step);
+        self.outcome.velocity = outcome.velocity.or(self.outcome.velocity);
+        Ok(())
+    }
     /// Shrink the hand and place the remainder as one menu transaction. None
     /// means that the hand no longer holds the finished stack; otherwise the
     /// remainder which has to be dropped after the finish callbacks. The
@@ -144,7 +160,11 @@ impl NativeUseHost<'_> {
         if self.infinite_materials {
             return Ok(Some(ItemStack::empty()));
         }
-        let used = spec.used_up()?;
+        let mut used = spec.used_up()?;
+        if spec.kind == UseKind::Potion {
+            // The bottle comes after the effects: see `return_bottle`.
+            used.remainder = ItemStack::empty();
+        }
         let may_drop = self.drop.is_some();
         self.container()?.transact(|menu| {
             if menu.inventory.selected_stack(hand)? != stack {
@@ -156,6 +176,20 @@ impl NativeUseHost<'_> {
             }
             ensure!(may_drop, "item-use overflow changed after its preflight");
             Ok((Some(overflow), vec![]))
+        })
+    }
+    /// The end of `PotionItem.finishUsingItem`. A player that the potion has
+    /// killed gets a bottle that its death did not drop.
+    fn return_bottle(&mut self, spec: &UseSpec, hand: i32) -> Result<()> {
+        let kept = self.players.world_context.rules.boolean("keepInventory").context("keepInventory missing")?;
+        if self.infinite_materials || self.players.is_dead(self.id) && !kept {
+            return Ok(());
+        }
+        let bottle = spec.used_up()?.remainder;
+        self.container()?.transact(|menu| {
+            // A bottle that fits nowhere is lost, as in Java.
+            menu.use_up_hand_item(hand, 0, bottle)?;
+            Ok(((), vec![]))
         })
     }
     fn drop_overflow(&mut self, stack: ItemStack) -> Result<()> {
@@ -217,8 +251,18 @@ impl NativeUseHost<'_> {
         let random = self.players.item_runtime.world_random_mut();
         let pitch = 1. + (random.next_f32() - random.next_f32()) * 0.4;
         self.sound(spec.sound, 6, 1., pitch, false)?;
-        // Active food effects were checked before use; use_up has already run
-        // the ItemStack.consume and usingConvertsTo inventory changes.
+        if !spec.food_effects.is_empty() {
+            self.effects(|host| {
+                for (effect, probability) in &spec.food_effects {
+                    if host.random()?.next_f32() < *probability {
+                        player_effects::add_effect(host, effect.clone())?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        // use_up has already run the ItemStack.consume and usingConvertsTo
+        // inventory changes.
         self.game_event("minecraft:eat")
     }
 }
@@ -258,7 +302,7 @@ impl ItemUseHost for NativeUseHost<'_> {
         self.players.gameplay.require_supported_floor()
     }
     fn trigger_effects(&mut self, spec: &UseSpec, count: i32) -> Result<()> {
-        if spec.kind == UseKind::Food {
+        if spec.kind.is_eaten() {
             if !spec.has_food {
                 return Ok(());
             }
@@ -312,7 +356,31 @@ impl ItemUseHost for NativeUseHost<'_> {
             return Ok(());
         };
         match spec.kind {
-            UseKind::Food => {
+            UseKind::Potion => {
+                self.players.gameplay.require_supported_floor()?;
+                self.effects(|host| main_player_effects::consume(host, &spec.contents))?;
+                self.used_stat(stack)?;
+                self.return_bottle(spec, hand)?;
+                self.game_event("minecraft:drink")
+            }
+            UseKind::OminousBottle => {
+                self.players.gameplay.require_supported_floor()?;
+                self.used_stat(stack)?;
+                let block = |value: f64| value.floor() + 0.5;
+                let centre = Vec3::new(block(self.position.x), block(self.position.y), block(self.position.z));
+                self.players.play_player_sound(None, centre, "item.ominous_bottle.dispose", 1., self.events)?;
+                self.effects(|host| main_player_effects::consume(host, &spec.contents))
+            }
+            UseKind::Food | UseKind::SuspiciousStew => {
+                // The effects of a stew come before its food.
+                if !spec.contents.is_empty() {
+                    self.effects(|host| {
+                        for effect in &spec.contents {
+                            player_effects::add_effect(host, effect.clone())?;
+                        }
+                        Ok(())
+                    })?;
+                }
                 if spec.has_food {
                     self.food_finish(stack, spec)
                 } else {
@@ -325,18 +393,17 @@ impl ItemUseHost for NativeUseHost<'_> {
                 }
                 self.players.gameplay.require_supported_floor()?; // second consume criterion in HoneyBottleItem
                 self.used_stat(stack)?;
-                // Native constructor-owned effect set is empty; removePoison
-                // has no effect callback. Creative keeps the honey stack and
-                // does not create the glass-bottle remainder.
+                self.effects(|host| player_effects::remove_effect(host, POISON))?;
+                // Creative keeps the honey stack and gets no glass bottle.
                 self.drop_overflow(overflow)
             }
             UseKind::Milk => {
                 self.players.gameplay.require_supported_floor()?;
                 self.used_stat(stack)?;
+                self.effects(|host| player_effects::remove_all_effects(host))?;
                 if !self.infinite_materials {
                     return self.drop_overflow(overflow);
                 }
-                // Same empty native effect owner as the supported body path.
                 // Milk calls createFilledResult(..., false): even creative
                 // inserts a bucket while retaining the unshrunk milk stack.
                 let mut bucket = ItemStack::new(item_use::item_id("bucket")?, 1)?;
@@ -394,6 +461,8 @@ impl LivePlayers {
             id,
             uuid,
             position,
+            body: None,
+            outcome: EffectOutcome::default(),
             silent,
             flags,
             region,
@@ -497,10 +566,11 @@ impl LivePlayers {
         region: main_chunk_runtime::CurrentChunkQueryRegion,
         events: &broadcast::Sender<PlayerEvent>,
         owners: UseDropOwners<'_>,
-    ) -> Result<()> {
+    ) -> Result<EffectOutcome> {
         let Some(mut runtime) = self.item_use_runtime.players.remove(&id) else {
-            return Ok(());
+            return Ok(EffectOutcome::default());
         };
+        let mut outcome = EffectOutcome::default();
         let entity_counter = owners.entity_counter;
         let result = (|| {
             ensure!(
@@ -533,12 +603,15 @@ impl LivePlayers {
                 let mut host =
                     self.item_use_host(id, physical.position_vec(), physical.silent, region, events)?;
                 (host.drop, host.entity_counter) = (drop, Some(entity_counter));
-                runtime.clock.tick(&stack, spec.as_ref(), &mut host)?;
+                host.body = Some(physical);
+                let ticked = runtime.clock.tick(&stack, spec.as_ref(), &mut host);
+                outcome = host.outcome;
+                ticked?;
             }
             Ok(())
         })();
         self.item_use_runtime.players.insert(id, runtime);
-        result
+        result.map(|()| outcome)
     }
 }
 fn log_refusal(id: i32, reason: &anyhow::Error) {
@@ -625,7 +698,7 @@ impl Server {
                 region,
                 &self.entity_events,
             )?;
-            if spec.kind == UseKind::Food {
+            if spec.kind.is_eaten() {
                 let life = host
                     .players
                     .player_lifecycle

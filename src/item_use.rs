@@ -1,13 +1,16 @@
-//! LivingEntity item-use clock and the original default food/milk/honey paths.
+//! LivingEntity item-use clock and what eating or drinking an item does.
 //! The host owns inventory, synchronized flags, RNG, sounds and criteria. This
 //! module never substitutes an unsupported item subclass callback with a no-op.
 use crate::{
+    effects::{mob_effects::{effect_def, BAD_OMEN}, potions::POTIONS},
     inventory::{self, ItemStack},
+    player_effects::Effect,
     protocol::Reader,
     random::LegacyRandomSource,
 };
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
     io,
     sync::{
@@ -107,6 +110,9 @@ pub enum UseKind {
     Food,
     Milk,
     Honey,
+    Potion,
+    SuspiciousStew,
+    OminousBottle,
 }
 #[derive(Clone, Debug)]
 pub struct UseSpec {
@@ -119,6 +125,10 @@ pub struct UseSpec {
     pub sound: i32,
     /// FoodProperties.usingConvertsTo.
     pub converts_to: Option<ItemStack>,
+    /// FoodProperties.effects with their probabilities.
+    pub food_effects: Vec<(Effect, f32)>,
+    /// What the potion, the stew or the ominous bottle itself holds.
+    pub contents: Vec<Effect>,
 }
 /// What finishUsingItem does to the stack of a player without infinite
 /// materials. Player.eat ignores Inventory.add's answer, so a bowl which fits
@@ -129,10 +139,16 @@ pub struct UsedUp {
     pub remainder: ItemStack,
     pub drops_overflow: bool,
 }
+impl UseKind {
+    /// `UseAnim.EAT`; the others are drunk.
+    pub fn is_eaten(self) -> bool {
+        matches!(self, Self::Food | Self::SuspiciousStew)
+    }
+}
 impl UseSpec {
     pub fn used_up(&self) -> Result<UsedUp> {
         Ok(match self.kind {
-            UseKind::Food => UsedUp {
+            UseKind::Food | UseKind::SuspiciousStew => UsedUp {
                 consumed: i32::from(self.has_food),
                 remainder: self.converts_to.clone().unwrap_or_default(),
                 drops_overflow: false,
@@ -141,6 +157,16 @@ impl UseSpec {
                 consumed: i32::from(self.has_food),
                 remainder: ItemStack::new(item_id("glass_bottle")?, 1)?,
                 drops_overflow: true,
+            },
+            UseKind::Potion => UsedUp {
+                consumed: 1,
+                remainder: ItemStack::new(item_id("glass_bottle")?, 1)?,
+                drops_overflow: false,
+            },
+            UseKind::OminousBottle => UsedUp {
+                consumed: 1,
+                remainder: ItemStack::empty(),
+                drops_overflow: false,
             },
             UseKind::Milk => UsedUp {
                 consumed: 1,
@@ -167,19 +193,22 @@ impl UseSpec {
             ("cvd", "cvd") => UseKind::Milk,
             ("cuf", "cuf") => UseKind::Honey,
             ("cul", "cul") => UseKind::Food,
+            ("cvl", "cvl") => UseKind::Potion,
+            ("cul", "cwf") => UseKind::SuspiciousStew,
+            ("cvh", "cvh") => UseKind::OminousBottle,
             _ => return Ok(None),
         };
         ensure!(
             tick_owner == "cul" && release_owner == "cul",
             "nonempty item use/release callback requires actual owner"
         );
-        // Milk overrides finishUsingItem and never calls Item's food path.
-        let food = if kind == UseKind::Milk {
+        // These override finishUsingItem and never call Item's food path.
+        let food = if matches!(kind, UseKind::Milk | UseKind::Potion | UseKind::OminousBottle) {
             None
         } else {
             stack.component_value(20)?
         };
-        if kind == UseKind::Food && food.is_none() && !allow_removed_food {
+        if kind.is_eaten() && food.is_none() && !allow_removed_food {
             return Ok(None);
         }
         let has_food = food.is_some();
@@ -188,23 +217,19 @@ impl UseSpec {
             None => None,
         };
         ensure!(
-            kind == UseKind::Food || converts_to.is_none(),
+            kind.is_eaten() || converts_to.is_none(),
             "honey bottle with a food conversion requires its own remainder order"
         );
+        let mut food_effects = Vec::new();
         let (nutrition, saturation, always_eat, seconds) = if let Some(food) = food {
-            ensure!(
-                food["effects"].as_array().is_some_and(Vec::is_empty),
-                "food effects require actual active-effect owner"
-            );
+            for entry in food["effects"].as_array().context("food effects missing")? {
+                food_effects.push((effect_instance(&entry["effect"])?, float(&entry["probability"])?));
+            }
             let nutrition = food["nutrition"]
                 .as_i64()
                 .context("food nutrition missing")? as i32;
-            let saturation = food["saturationModifier"]
-                .as_f64()
-                .context("food saturation missing")? as f32;
-            let seconds = food["secondsToEat"]
-                .as_f64()
-                .context("food duration missing")? as f32;
+            let saturation = float(&food["saturationModifier"])?;
+            let seconds = float(&food["secondsToEat"])?;
             ensure!(
                 seconds.is_finite() && seconds > 0. && saturation.is_finite(),
                 "invalid food properties"
@@ -224,27 +249,95 @@ impl UseSpec {
             kind,
             has_food,
             duration: match kind {
-                UseKind::Milk => 32,
+                UseKind::Milk | UseKind::Potion | UseKind::OminousBottle => 32,
                 UseKind::Honey => 40,
-                UseKind::Food => (seconds * 20.) as i32,
+                UseKind::Food | UseKind::SuspiciousStew => (seconds * 20.) as i32,
             },
             nutrition,
             saturation,
             always_eat,
-            sound: if kind == UseKind::Food { *eat } else { *drink },
+            sound: if kind.is_eaten() { *eat } else { *drink },
             converts_to,
+            food_effects,
+            contents: contents(kind, stack)?,
         }))
     }
     pub fn burp_sound() -> i32 {
         facts().sounds["uj"]
     }
     pub fn game_event_radius(name: &str) -> Result<i32> {
+        if name == "minecraft:drink" {
+            return Ok(16);
+        }
         facts()
             .game_event_radii
             .get(name)
             .copied()
             .context("unknown original item-use game event")
     }
+}
+
+/// Component values hold floats as their raw bits.
+fn float(bits: &Value) -> Result<f32> {
+    Ok(f32::from_bits(bits.as_u64().context("food number missing")? as u32))
+}
+
+/// `MobEffectInstance` of a food or potion component.
+fn effect_instance(value: &Value) -> Result<Effect> {
+    let id = value["id"].as_i64().context("effect ID missing")? as i32;
+    ensure!(effect_def(id).is_some(), "unknown effect {id}");
+    let mut chain = Vec::new();
+    let mut details = &value["details"];
+    while !details.is_null() {
+        chain.push(details);
+        details = &details["hiddenEffect"];
+    }
+    ensure!(!chain.is_empty(), "effect details missing");
+    let mut hidden = None;
+    for details in chain.into_iter().rev() {
+        let number = |name: &str| details[name].as_i64().context("effect number missing");
+        let flag = |name: &str| details[name].as_bool().context("effect flag missing");
+        hidden = Some(Box::new(Effect::with_hidden(
+            id,
+            number("duration")? as i32,
+            number("amplifier")? as i32,
+            flag("ambient")?,
+            flag("showParticles")?,
+            flag("showIcon")?,
+            hidden,
+        )));
+    }
+    Ok(*hidden.context("effect details missing")?)
+}
+
+fn contents(kind: UseKind, stack: &ItemStack) -> Result<Vec<Effect>> {
+    let mut effects = Vec::new();
+    match kind {
+        UseKind::Potion => {
+            let Some(value) = stack.component_value(31)? else { return Ok(effects) };
+            if let Some(id) = value["potionId"].as_i64() {
+                effects.extend(POTIONS.get(id as usize).context("unknown potion")?.instances());
+            }
+            for effect in value["customEffects"].as_array().context("custom effects missing")? {
+                effects.push(effect_instance(effect)?);
+            }
+        }
+        UseKind::SuspiciousStew => {
+            let Some(value) = stack.component_value(32)? else { return Ok(effects) };
+            for entry in value["effects"].as_array().context("stew effects missing")? {
+                let id = entry["effect"].as_i64().context("stew effect missing")? as i32;
+                ensure!(effect_def(id).is_some(), "unknown effect {id}");
+                let duration = entry["duration"].as_i64().context("stew duration missing")? as i32;
+                effects.push(Effect::new(id, duration, 0));
+            }
+        }
+        UseKind::OminousBottle => {
+            let amplifier = stack.component_value(41)?.and_then(|value| value.as_i64()).unwrap_or(0);
+            effects.push(Effect::with_flags(BAD_OMEN, 120_000, amplifier as i32, false, false, true));
+        }
+        UseKind::Food | UseKind::Milk | UseKind::Honey => {}
+    }
+    Ok(effects)
 }
 
 fn food_converts_to(bytes: &[u8]) -> Result<Option<ItemStack>> {
@@ -406,6 +499,41 @@ mod tests {
             UseSpec::for_stack(&item(name, 1)).unwrap().unwrap().used_up().unwrap().drops_overflow
         };
         assert!(!drops("mushroom_stew") && drops("honey_bottle") && drops("milk_bucket"));
-        assert!(UseSpec::for_stack(&item("rotten_flesh", 1)).is_err());
+        assert!(!drops("potion"));
+    }
+    #[test]
+    fn survival_potions_return_bottles_that_may_be_lost() {
+        assert_eq!(hand(&finish(item("potion", 1), true).0), &item("glass_bottle", 1));
+        assert!(hand(&finish(item("ominous_bottle", 1), true).0).is_empty());
+        assert_eq!(hand(&finish(item("ominous_bottle", 3), true).0), &item("ominous_bottle", 2));
+        assert_eq!(hand(&finish(item("suspicious_stew", 1), true).0), &item("bowl", 1));
+    }
+    #[test]
+    fn food_effects_follow_the_vanilla_table() {
+        let effects = |name: &str| -> Vec<(i32, i32, i32, f32)> {
+            let spec = UseSpec::for_stack(&item(name, 1)).unwrap().unwrap();
+            spec.food_effects.iter().map(|(e, p)| (*e.effect(), e.duration(), e.amplifier(), *p)).collect()
+        };
+        use crate::effects::mob_effects::*;
+        assert_eq!(effects("rotten_flesh"), [(HUNGER, 600, 0, 0.8)]);
+        assert_eq!(effects("chicken"), [(HUNGER, 600, 0, 0.3)]);
+        assert_eq!(effects("spider_eye"), [(POISON, 100, 0, 1.)]);
+        assert_eq!(effects("poisonous_potato"), [(POISON, 100, 0, 0.6)]);
+        assert_eq!(effects("golden_apple"), [(REGENERATION, 100, 1, 1.), (ABSORPTION, 2400, 0, 1.)]);
+        assert_eq!(
+            effects("enchanted_golden_apple"),
+            [(REGENERATION, 400, 1, 1.), (RESISTANCE, 6000, 0, 1.), (FIRE_RESISTANCE, 6000, 0, 1.), (ABSORPTION, 2400, 3, 1.)]
+        );
+        assert_eq!(effects("pufferfish"), [(POISON, 1200, 1, 1.), (HUNGER, 300, 2, 1.), (NAUSEA, 300, 0, 1.)]);
+        assert!(effects("bread").is_empty());
+    }
+    #[test]
+    fn an_ominous_bottle_holds_a_hidden_bad_omen() {
+        let spec = UseSpec::for_stack(&item("ominous_bottle", 1)).unwrap().unwrap();
+        let [omen] = &spec.contents[..] else { panic!("one effect expected") };
+        assert_eq!((*omen.effect(), omen.duration(), omen.amplifier()), (BAD_OMEN, 120_000, 0));
+        assert!(!omen.is_visible() && omen.show_icon() && !omen.is_ambient());
+        assert_eq!((spec.kind, spec.duration), (UseKind::OminousBottle, 32));
+        assert!(UseSpec::for_stack(&item("potion", 1)).unwrap().unwrap().contents.is_empty());
     }
 }

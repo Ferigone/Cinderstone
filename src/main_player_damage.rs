@@ -9,27 +9,27 @@
 //! `PlayerCombatState::died`. `main_player_death` runs `ServerPlayer.die` at the
 //! end of the same locked step, once the world is free for the drops.
 //!
-//! Missing owners: shields cannot be raised yet, so nothing is blocked, and
-//! there are no status effects, so a totem of undying saves the player without
-//! its three effects.
+//! Missing owner: shields cannot be raised yet, so nothing is blocked.
 use super::*;
 use mc121_rust::{
     blocks::breaking::harvest::hurt_and_break,
     combat::{
-        attributes::{player_attribute, PlayerAttribute},
+        attributes::PlayerAttribute,
         damage_source::DamageScaling,
         damage_types::{damage_type, DamageTypeFacts},
         enchantment_effects,
         reduction::{self, DamageReductionHost, DamageReductionTag},
-        totem::{self, TotemEffectSpec, TotemHand, TotemHost},
+        totem::{self, TotemEffectKind, TotemEffectSpec, TotemHand, TotemHost},
         tracker::{CombatTracker, CombatTrackerHost},
     },
+    effects::mob_effects::{ABSORPTION, FIRE_RESISTANCE, REGENERATION, RESISTANCE},
     entity_state::EntityPhysicalState,
     living_damage::{self, ActorTag, DamageTag, LivingDamageHost},
     player_damage::{
         self, PlayerActuallyHurtHost, PlayerDamageContext, PlayerDamageStat, PlayerDifficulty, PlayerHurtHost,
         ServerPlayerHurtHost,
     },
+    player_effects::{self, Effect},
     player_stats::stat_key,
 };
 
@@ -37,7 +37,6 @@ use mc121_rust::{
 const SPAWN_INVULNERABLE_TICKS: i32 = 60;
 /// How long an attacker keeps the kill credit.
 const KILL_CREDIT_TICKS: i32 = 100;
-pub(super) const MAX_HEALTH: f32 = 20.;
 
 /// An entity behind a hit. Players and falling blocks are the only ones here.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +145,10 @@ pub(super) fn sound(name: &str) -> Result<i32> {
         "player.hurt_sweet_berry_bush" => 1113,
         "player.small_fall" => 1115,
         "generic.burn" => 572,
+        "item.ominous_bottle.dispose" => 1011,
+        "event.mob_effect.bad_omen" => 1608,
+        "event.mob_effect.trial_omen" => 1609,
+        "event.mob_effect.raid_omen" => 1610,
         _ => bail!("sound {name} is not recorded"),
     })
 }
@@ -403,7 +406,11 @@ impl HurtHost<'_> {
         let _ = self.events.send(PlayerEvent::WorldAudience { recipients: Arc::new(vec![self.id]), packets: Arc::new(vec![packet]) });
     }
     fn attribute(&self, attribute: PlayerAttribute) -> Result<f64> {
-        player_attribute(&self.players.player_equipment(self.id)?, attribute)
+        self.players.attribute(self.id, attribute)
+    }
+    /// None of these steps moves the player.
+    fn effects<T>(&mut self, step: impl FnOnce(&mut main_player_effects::EffectHost<'_>) -> Result<T>) -> Option<T> {
+        self.players.with_effects(self.id, self.body, self.events, step).0
     }
     fn stat(&mut self, name: &str, amount: i32) {
         self.players.award_custom_stat(self.id, self.uuid, "minecraft:custom", name, amount);
@@ -505,18 +512,8 @@ impl PlayerActuallyHurtHost for HurtHost<'_> {
     fn damage_after_magic_absorb(&mut self, source: &DamageSource, amount: f32) -> Result<f32> {
         reduction::get_damage_after_magic_absorb(source, amount, self)
     }
-    fn absorption_amount(&mut self) -> Result<f32> {
-        match self.players.registry.get(self.id).context("hurt player missing")?.entity_data.get(15) {
-            Some(MetadataValue::Float(value)) => Ok(*value),
-            _ => bail!("player absorption missing"),
-        }
-    }
-    /// The clamp to MAX_ABSORPTION, which nothing here raises above zero, only
-    /// limits an increase.
-    fn set_absorption_amount(&mut self, amount: f32) -> Result<()> {
-        self.players.registry.set_entity_data(self.id, 15, MetadataValue::Float(amount.max(0.)), false)?;
-        Ok(())
-    }
+    fn absorption_amount(&mut self) -> Result<f32> { self.players.player_absorption(self.id) }
+    fn set_absorption_amount(&mut self, amount: f32) -> Result<()> { self.players.set_player_absorption(self.id, amount) }
     fn award_stat(&mut self, stat: PlayerDamageStat, amount: i32) -> Result<()> {
         self.stat(match stat {
             PlayerDamageStat::DamageAbsorbed => "minecraft:damage_absorbed",
@@ -535,10 +532,7 @@ impl PlayerActuallyHurtHost for HurtHost<'_> {
             |tracker, host| tracker.record_damage(source, amount, host))
     }
     fn health(&mut self) -> Result<f32> { self.current_health() }
-    fn set_health(&mut self, amount: f32) -> Result<()> {
-        self.players.registry.set_entity_data(self.id, 9, MetadataValue::Float(amount.clamp(0., MAX_HEALTH)), false)?;
-        Ok(())
-    }
+    fn set_health(&mut self, amount: f32) -> Result<()> { self.players.set_player_health(self.id, amount) }
     // No game event listener has an owner in the native world.
     fn entity_damage_game_event(&mut self) -> Result<()> { Ok(()) }
 }
@@ -567,8 +561,10 @@ impl DamageReductionHost<DamageSource> for HurtHost<'_> {
     fn modify_armor_effectiveness(&mut self, _: &DamageSource, weapon: &ItemStack, effectiveness: f32) -> Result<f32> {
         enchantment_effects::armor_effectiveness(weapon, effectiveness)
     }
-    fn has_resistance_effect(&mut self) -> Result<bool> { Ok(false) }
-    fn resistance_amplifier(&mut self) -> Result<i32> { bail!("no resistance effect is active") }
+    fn has_resistance_effect(&mut self) -> Result<bool> { Ok(self.players.has_effect(self.id, RESISTANCE)) }
+    fn resistance_amplifier(&mut self) -> Result<i32> {
+        self.players.effect_amplifier(self.id, RESISTANCE).context("no resistance effect is active")
+    }
     fn victim_is_server_player(&mut self) -> Result<bool> { Ok(true) }
     fn causing_entity_is_server_player(&mut self, source: &DamageSource) -> Result<bool> {
         Ok(source.entity.is_some_and(|entity| entity.player))
@@ -607,7 +603,7 @@ impl LivingDamageHost for HurtHost<'_> {
             DamageTag::NoKnockback => "no_knockback",
         }))
     }
-    fn has_fire_resistance(&mut self) -> Result<bool> { Ok(false) }
+    fn has_fire_resistance(&mut self) -> Result<bool> { Ok(self.players.has_effect(self.id, FIRE_RESISTANCE)) }
     fn is_sleeping(&mut self) -> Result<bool> { Ok(self.body.pose == 2) }
     fn stop_sleeping(&mut self) -> Result<()> { bail!("sleeping players have no owner") }
     fn set_no_action_time(&mut self, _: i32) -> Result<()> { Ok(()) }
@@ -691,7 +687,10 @@ impl LivingDamageHost for HurtHost<'_> {
     fn set_last_damage_source(&mut self, _: &DamageSource) -> Result<()> { Ok(()) }
     fn level_game_time(&mut self) -> Result<i64> { Ok(0) }
     fn set_last_damage_stamp(&mut self, _: i64) -> Result<()> { Ok(()) }
-    fn active_effects_on_mob_hurt(&mut self, _: &DamageSource, _: f32) -> Result<()> { Ok(()) }
+    fn active_effects_on_mob_hurt(&mut self, _: &DamageSource, _: f32) -> Result<()> {
+        self.effects(|host| player_effects::on_mob_hurt(host));
+        Ok(())
+    }
     fn actor_is_server_player(&mut self) -> Result<bool> { Ok(true) }
     // Only the recipe advancements are loaded; none listens to damage.
     fn entity_hurt_player_criterion(&mut self, _: &DamageSource, _: f32, _: f32, _: bool) -> Result<()> { Ok(()) }
@@ -726,10 +725,15 @@ impl TotemHost<DamageSource> for HurtHost<'_> {
     fn used_totem_criterion(&mut self, _: &()) -> Result<()> { Ok(()) }
     fn item_interact_finish(&mut self) -> Result<()> { Ok(()) }
     fn set_health(&mut self, health: f32) -> Result<()> { PlayerActuallyHurtHost::set_health(self, health) }
-    fn remove_all_effects(&mut self) -> Result<bool> { Ok(false) }
+    fn remove_all_effects(&mut self) -> Result<bool> { Ok(self.effects(|host| player_effects::remove_all_effects(host)).unwrap_or(false)) }
     fn add_effect(&mut self, effect: TotemEffectSpec) -> Result<bool> {
-        main_world_interactions::report_once("totem_effect_unavailable", &format!("{:?}", effect.kind));
-        Ok(false)
+        let id = match effect.kind {
+            TotemEffectKind::Regeneration => REGENERATION,
+            TotemEffectKind::Absorption => ABSORPTION,
+            TotemEffectKind::FireResistance => FIRE_RESISTANCE,
+        };
+        let effect = Effect::with_flags(id, effect.duration, effect.amplifier, effect.ambient, effect.visible, effect.show_icon);
+        Ok(self.effects(|host| player_effects::add_effect(host, effect)).unwrap_or(false))
     }
     fn broadcast_entity_event(&mut self, event: u8) -> Result<()> { LivingDamageHost::broadcast_entity_event(self, event) }
 }
@@ -764,6 +768,9 @@ mod tests {
             "player.attack.sweep", "player.attack.weak", "player.big_fall", "player.death", "player.hurt", "player.hurt_drown",
             "player.hurt_freeze", "player.hurt_on_fire", "player.hurt_sweet_berry_bush", "player.small_fall", "generic.burn"] {
             assert_eq!(names[sound(name).unwrap() as usize], format!("minecraft:entity.{name}"));
+        }
+        for name in ["item.ominous_bottle.dispose", "event.mob_effect.bad_omen", "event.mob_effect.trial_omen", "event.mob_effect.raid_omen"] {
+            assert_eq!(names[sound(name).unwrap() as usize], format!("minecraft:{name}"));
         }
         for source in ["fall", "drown", "lava", "freeze", "sweet_berry_bush"] {
             sound(DamageSource::new(source).unwrap().facts.hurt_sound()).unwrap();

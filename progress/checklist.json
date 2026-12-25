@@ -1,15 +1,15 @@
 {
   "format": "mc121-port-progress-v1",
-  "updated_at": "2026-12-24T21:30:00+00:00",
+  "updated_at": "2026-12-25T01:00:00+00:00",
   "scope_version": 1,
   "metric": "100 named unweighted delivery items; planning-checklist completion only",
   "not_behavior_coverage": true,
   "not_engineering_effort_percentage": true,
   "total_points": 100,
-  "code_ported_points": 61,
-  "main_integrated_points": 57,
-  "code_ported_percent": 61,
-  "main_integrated_percent": 57,
+  "code_ported_points": 62,
+  "main_integrated_points": 58,
+  "code_ported_percent": 62,
+  "main_integrated_percent": 58,
   "full_vanilla_parity": false,
   "rows": [
     {
@@ -577,8 +577,8 @@
       "id": "survival_combat.4",
       "area": "survival_combat",
       "points": 1,
-      "code_ported": false,
-      "main_integrated": false
+      "code_ported": true,
+      "main_integrated": true
     },
     {
       "id": "survival_combat.5",

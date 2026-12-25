@@ -2,6 +2,7 @@
 //! Live scoreboard wiring. The player lock serializes mutations and packet publication.
 use super::*;
 use mc121_rust::{
+    combat::attributes::PlayerAttribute,
     nbt::JavaString,
     saved_data,
     scoreboard::hooks::PlayerVitals,
@@ -176,11 +177,8 @@ pub(super) fn tick(
             Some(MetadataValue::Int(v)) => *v,
             _ => bail!("scoreboard air owner missing"),
         };
-        let armor_value = players
-            .containers
-            .get(&player.entity_id)
-            .context("scoreboard inventory owner missing")?
-            .read(|m| armor_value(&m.inventory))??;
+        // LivingEntity.getArmorValue
+        let armor_value = players.attribute(player.entity_id, PlayerAttribute::Armor)?.floor() as i32;
         let holder = scoreboard::names::player_holder(
             &players.gameplay.scoreboard,
             &player.profile.name,
@@ -205,11 +203,6 @@ pub(super) fn tick(
             )?;
     }
     publish(players, events)
-}
-/// The `armor` criterion: `LivingEntity.getArmorValue`, without active effects.
-fn armor_value(inventory: &mc121_rust::inventory::PlayerInventory) -> Result<i32> {
-    use mc121_rust::{combat::attributes::{player_attribute, PlayerAttribute}, equipment::PlayerEquipment};
-    Ok(player_attribute(&PlayerEquipment::from_inventory(inventory)?, PlayerAttribute::Armor)?.floor() as i32)
 }
 impl Server {
     pub(super) fn scoreboard_join_packets(&self) -> Result<(u64, Vec<Packet>)> {

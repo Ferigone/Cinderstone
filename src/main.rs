@@ -95,9 +95,11 @@ mod main_fire_simulation;
 pub mod main_item_gameplay;
 mod main_player_data;
 mod main_player_food;
+mod main_player_effects;
 mod main_item_use;
 mod main_player_body;
 mod main_kill_command;
+mod main_effect_command;
 mod main_player_attack;
 mod main_player_damage;
 mod main_player_death;
@@ -628,8 +630,8 @@ struct LivePlayers {
     player_combat: main_player_damage::PlayerCombatRuntime,
     /// The border's damage per block and safe zone, read in each player phase.
     border_damage: (f64, f64),
-    /// The Efficiency and Aqua Affinity levels that each client knows.
-    mining_attributes: BTreeMap<i32, (i32, i32)>,
+    /// The status effects and attributes of every connected player.
+    player_effects: BTreeMap<i32, mc121_rust::player_effects::PlayerEffects>,
     /// Loot of blocks that a spreading fluid replaced in this tick.
     fluid_drops: Vec<main_fluid_simulation::DetachedBlock>,
     world_interactions: main_world_interactions::WorldInteractionRuntime,
@@ -939,7 +941,7 @@ impl LivePlayers {
             dig_sessions: BTreeMap::new(),
             player_combat: main_player_damage::PlayerCombatRuntime::default(),
             border_damage: (0.2, 5.),
-            mining_attributes: BTreeMap::new(),
+            player_effects: BTreeMap::new(),
             fluid_drops: Vec::new(),
             world_interactions: main_world_interactions::WorldInteractionRuntime::new(fresh_unedited),
             fluid_runtime: main_fluid_simulation::MainFluidRuntime::default(),
@@ -1008,7 +1010,7 @@ impl LivePlayers {
         self.creative_drop.remove(&id);
         self.dig_sessions.remove(&id);
         self.player_combat.players.remove(&id);
-        self.mining_attributes.remove(&id);
+        self.player_effects.remove(&id);
         Ok(())
     }
     fn apply_confirmed_chunk_status(
@@ -1249,6 +1251,10 @@ impl Server {
         if let Some(velocity)=players.player_motion_runtime.velocity(id) { lifecycle.motion_velocity=Some(velocity); }
         if let Some(distance) = players.player_motion_runtime.fall_distance(id) {
             lifecycle.fall_distance = distance;
+        }
+        if let Some(effects) = players.player_effects.get(&id) {
+            lifecycle.active_effects = effects.save();
+            lifecycle.attributes = effects.attributes.save();
         }
         if let Some(book) = players.recipe_books.get(&uuid) {
             lifecycle.recipe_book_nbt = Some(main_player_data::save_recipe_book(book)?);
@@ -1767,6 +1773,7 @@ impl Server {
             .copied()
             .collect::<Vec<_>>();
         for id in admission_order {
+            players.update_creative_reach(id);
             if players.player_motion_runtime.contains(id) {
                 if let Err(error) = players.tick_player_combat(id, &self.entity_events) {
                     eprintln!("{}",json!({"event":"player_combat_tick_failed","entity_id":id,"reason":format!("{error:#}")}));
@@ -1783,12 +1790,14 @@ impl Server {
                     }
                 } else {
                     players.advance_native_player_listener_clock(id,&self.entity_events)?;
+                    players.update_equipment_attributes(id);
                     players.admit_respawned_body(id, &world)?;
                 }
                 self.process_deaths_locked(&mut world, &mut players, game_time, border);
                 if let Some(gate)=players.creative_drop.get_mut(&id){gate.tick();}
                 continue;
             }
+            players.update_equipment_attributes(id);
             self::LivePlayers::begin_native_food_slice(&mut players,id,&self.entity_events)?;
             // This supported item slice executes after levels in connection
             // admission order. It does not stand in for complete Player.aiStep.
@@ -2300,14 +2309,11 @@ impl Server {
         Ok(())
     }
 
-    fn current_metadata(&self, id: i32) -> Result<PlayerMetadata> {
-        self.players
-            .read()
-            .map_err(|_| anyhow!("player registry lock poisoned"))?
-            .registry
-            .get(id)
-            .map(|player| player.metadata)
-            .context("absent player metadata")
+    /// `can_reach_block` from where the connection says that the player is.
+    fn can_reach_block(&self, id: i32, position: Position, block: (i32, i32, i32)) -> Result<bool> {
+        let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let player = players.registry.get(id).context("absent reaching player")?;
+        Ok(can_reach_block(player, position, block))
     }
 
     fn acknowledge_block_changes_up_to(&self, entity_id: i32, sequence: i32) -> Result<()> {
@@ -2378,6 +2384,7 @@ impl Server {
         for event in players.registry.drain_entity_data()? {
             metadata_events.insert(event.entity_id(), event);
         }
+        let mut attribute_events = players.drain_attribute_updates(&metadata_events)?;
         let mut equipment_events = BTreeMap::new();
         // Read current authoritative menus in this tick, rather than queueing
         // snapshots that can be published out of order by concurrent writers.
@@ -2385,18 +2392,6 @@ impl Server {
         for id in players.containers.keys().copied().collect::<Vec<_>>() {
             let equipment = players.containers[&id]
                 .read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
-            // A client starts without modifiers, whatever its saved equipment is.
-            match main_block_break::mining_attributes(&equipment) {
-                Ok(mining) if mining != players.mining_attributes.get(&id).copied().unwrap_or_default() => {
-                    players.mining_attributes.insert(id, mining);
-                    let _ = self.entity_events.send(PlayerEvent::WorldAudience {
-                        recipients: Arc::new(vec![id]),
-                        packets: Arc::new(vec![main_block_break::mining_attributes_packet(id, mining)?]),
-                    });
-                }
-                Ok(_) => {}
-                Err(error) => main_world_interactions::report_once("mining_attributes_unavailable", &error.to_string()),
-            }
             if let Some(event) = players.registry.update_equipment_state(id, equipment)? {
                 equipment_events.insert(id, event);
             }
@@ -2424,6 +2419,7 @@ impl Server {
                     position,
                     body,
                     metadata_events.remove(&player.entity_id),
+                    attribute_events.remove(&player.entity_id),
                     head,
                     equipment_events.remove(&player.entity_id),
                 ),
@@ -2461,12 +2457,13 @@ impl Server {
                     return experience_runtime.publish_one(handle, registry, observers, chunk_transports, &self.entity_events);
                 }
                 ensure!(kind == mc121_rust::runtime_entity_index::EntityKind::Player, "unknown external sender owner");
-                let (position, body, metadata, head, equipment) = frames
+                let (position, body, metadata, attributes, head, equipment) = frames
                     .remove(&handle.id)
                     .context("shared sender references absent player frame")?;
                 for action in [
                     Some((Some(body), None)),
                     metadata.map(|event| (None, Some(event))),
+                    attributes.map(|event| (None, Some(event))),
                     Some((Some(head), None)),
                     equipment.map(|event| (None, Some(event))),
                 ]
@@ -2548,13 +2545,14 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        metadata.pose = players
-            .registry
-            .get(id)
-            .context("metadata for absent player")?
-            .metadata
-            .pose;
+        let shown = players.registry.get(id).context("metadata for absent player")?.metadata;
+        metadata.pose = shown.pose;
+        // The connection only decides these two flags. The rest, such as the
+        // invisibility of an effect, belong to the server.
+        let flags = players.pending_metadata.get(&id).map_or(shown.flags, |pending| pending.flags);
+        metadata.flags = main_player_effects::merge_client_flags(flags, metadata.flags);
         players.pending_metadata.insert(id, metadata);
+        players.sync_sprint_modifier(id, metadata.flags & 0x08 != 0);
         Ok(())
     }
 
@@ -4026,11 +4024,13 @@ async fn play(
             menu.refresh_crafting(&recipe_context)?;
             Ok(((), vec![]))
         })?;
+        let effects = main_player_effects::load(&login_lifecycle)?;
         if let Some(velocity) = login_lifecycle.motion_velocity.filter(|_| players.gameplay.require_supported_floor().is_ok()) {
-            players.player_motion_runtime.register_native(&player,&login_lifecycle,velocity,constructor_math)?;
+            players.player_motion_runtime.register_native(&player,&login_lifecycle,&effects,velocity,constructor_math)?;
             players.player_food_runtime.register_native(&player,&login_lifecycle)?;
             players.item_use_runtime.register_native(&player)?;
         }
+        players.player_effects.insert(entity_id, effects);
         native_motion = players.player_motion_runtime.contains(entity_id);
         let chat_profile = player.profile.clone();
         let event = players.registry.register(player)?;
@@ -4052,6 +4052,7 @@ async fn play(
             players.registry.remove(entity_id);
             players.chat.remove(entity_id);
             players.player_last_actions.remove(&entity_id);
+            players.player_effects.remove(&entity_id);
             return Err(error);
         }
         players.gameplay.scoreboard_names.insert(uuid, chat_profile.name.clone());
@@ -4136,6 +4137,8 @@ async fn play(
     send_packets(&codec, &mut writer, server.administration_permission_packets(entity_id)?).await?;
     let (mut scoreboard_revision, scoreboard_packets) = server.scoreboard_join_packets()?;
     send_packets(&codec, &mut writer, scoreboard_packets).await?;
+    let effect_packets = server.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?.active_effect_packets(entity_id);
+    send_packets(&codec, &mut writer, effect_packets).await?;
     let initial_inventory = container.snapshot()?;
     let mut container_revision = initial_inventory.revision;
     send_packets(&codec, &mut writer, vec![initial_inventory.packet]).await?;
@@ -4578,7 +4581,7 @@ async fn play(
                         let direction=[geometry::Direction::Down,geometry::Direction::Up,geometry::Direction::North,geometry::Direction::South,geometry::Direction::West,geometry::Direction::East][face as usize];
                         let hit=Vec3::new(f64::from(target.0)+f64::from(cursor[0]),f64::from(target.1)+f64::from(cursor[1]),f64::from(target.2)+f64::from(cursor[2]));
                         // Java returns before interaction and resync for these invalid hits.
-                        if !can_reach_block(position,server.current_metadata(entity_id)?,server.current_game_mode(entity_id)?,target)
+                        if !server.can_reach_block(entity_id,position,target)?
                             || !geometry::valid_use_item_hit_location(target,hit) {
                             server.acknowledge_block_changes_up_to(entity_id,sequence)?;
                             continue;
@@ -4754,9 +4757,9 @@ fn item_query_chunk_range(
     ))
 }
 
-/// `Player.canInteractWithBlock(pos, 1.0)` without attribute modifiers.
-fn can_reach_block(position: Position, metadata: PlayerMetadata, gamemode: i32, block: (i32, i32, i32)) -> bool {
-    let eye_height = player_physics::player_dimensions(metadata.pose, 1.)
+/// `Player.canInteractWithBlock(pos, 1.0)`.
+fn can_reach_block(player: &PlayerState, position: Position, block: (i32, i32, i32)) -> bool {
+    let eye_height = player_physics::player_dimensions(player.metadata.pose, 1.)
         .expect("validated player pose")
         .eye_height;
     let eyes =
@@ -4764,7 +4767,7 @@ fn can_reach_block(position: Position, metadata: PlayerMetadata, gamemode: i32, 
     geometry::can_interact_with_block(
         eyes,
         block,
-        main_world_interactions::block_interaction_range(gamemode),
+        player.block_interaction_range,
         geometry::INTERACTION_VERIFICATION_BUFFER,
     )
 }

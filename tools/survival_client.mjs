@@ -49,7 +49,7 @@ export async function scratchServer({binary, port, operator, properties}) {
   const item = i => i?.itemCount ? {name: md.items[i.itemId].name, count: i.itemCount, damage: i.components?.find(c => c.type === 'damage')?.data ?? 0} : null;
   async function join(username) {
     const client = mc.createClient({host: '127.0.0.1', port, username, auth: 'offline', version: '1.21', hideErrors: true});
-    const p = {client, inv: {}, blocks: new Map(), entities: new Map(), digs: [], cracks: [], events: [], order: [], windows: [], stats: {}, enchantments: [], acked: 0, seq: 0, xp: 0, ended: null};
+    const p = {client, inv: {}, blocks: new Map(), entities: new Map(), flags: new Map(), digs: [], cracks: [], events: [], order: [], windows: [], stats: {}, enchantments: [], acked: 0, seq: 0, xp: 0, ended: null};
     const key = l => `${l.x},${l.y},${l.z}`;
     client.on('packet', (d, m) => {
       if (m.name === 'registry_data' && d.id === 'minecraft:enchantment') p.enchantments = d.entries.map(e => e.key.replace('minecraft:', ''));
@@ -84,6 +84,8 @@ export async function scratchServer({binary, port, operator, properties}) {
       else if (m.name === 'entity_velocity') p.order.push(['velocity', d.entityId, d.velocityX ?? d.velocity?.x, d.velocityY ?? d.velocity?.y, d.velocityZ ?? d.velocity?.z]);
       else if (m.name === 'respawn') { p.entities.clear(); p.order.push(['respawn', d]); }
       else if (m.name === 'entity_update_attributes') p.events.push(['attributes', d.entityId, d.properties]);
+      else if (m.name === 'entity_effect') p.events.push(['effect', d.entityId, d.effectId, d.amplifier, d.duration]);
+      else if (m.name === 'remove_entity_effect') p.events.push(['no_effect', d.entityId, d.effectId]);
       else if (m.name === 'acknowledge_player_digging') p.acked = Math.max(p.acked, d.sequenceId);
       else if (m.name === 'game_state_change') p.events.push(['game', d.reason, d.gameMode]);
       else if (m.name === 'statistics') d.entries.forEach(e => p.stats[`${e.categoryId}:${e.statisticId}`] = e.value);
@@ -91,6 +93,7 @@ export async function scratchServer({binary, port, operator, properties}) {
     });
     p.look = (x, y, z, pitch = 90) => { p.at = {x, y, z}; client.write('position_look', {x, y, z, yaw: 0, pitch, onGround: true}); };
     p.move = (x, y, z, onGround, yaw = 0) => { p.at = {x, y, z}; client.write('position_look', {x, y, z, yaw, pitch: 0, onGround}); };
+    client.on('entity_metadata', d => { const flags = d.metadata.find(v => v.key === 0); if (flags) p.flags.set(d.entityId, flags.value); });
     client.on('packet', (d, m) => { if (m.name === 'kick_disconnect') p.ended = JSON.stringify(d); }); client.on('end', r => p.ended ??= String(r)); client.on('error', e => p.ended ??= String(e));
     client.on('chunk_batch_finished', () => { p.loaded = true; client.write('chunk_batch_received', {chunksPerTick: 16}); });
     p.wait = (test, label, timeout) => until(() => { if (p.ended) throw Error(`${username} disconnected during ${label}: ${p.ended} ${log.slice(-1500)}`); return test(); }, label, timeout);
