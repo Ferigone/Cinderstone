@@ -133,8 +133,8 @@ An item throw happens afterward. A single staged transaction must cover orb
 allocation/merging and Player.drop's RNG and entity allocation together.
 
 Outside-left PICKUP drops the whole cursor before clearing it; outside-right
-splits one first. Drag completion requires the real Slot-identity HashSet's
-encounter order from the host. One-slot creative drag recursively dispatches
+splits one first. The host supplies the order of a drag over several
+slots; Main uses ascending slot order. One-slot creative drag recursively dispatches
 PICKUP button2, which does nothing. Close follows removed/clearContainer:
 cursor first, then removeItemNoUpdate for input0 and input1, returning each to
 the actual inventory or dropping with traceItem=false. Removal does not award XP,

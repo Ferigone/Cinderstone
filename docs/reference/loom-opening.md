@@ -21,7 +21,7 @@ Java gameplay or production Main integration. Raw disassembly stays private.
 | `LoomMenu` default update Runnable (`cra.r`, source line 38) and `registerUpdateListener` (lines 225–226) | The original server-default Runnable returns. Java permits replacing it. The native factory admits only that verified original default; custom/reentrant replacements still require their actual owner. |
 | `LoomMenu$6.onTake` (`cra$6.a`, lines 102–118) | Removes one banner and dye, resets selection when those inputs are exhausted, invokes actual level/block sound handling and then superclass Slot.onTake/setChanged. It does not consume the template or add an item-crafted/recipe callback. |
 | Result-slot sound callback (lines 109–114) | Uses actual world game time and retained lastSoundTime; sends the real loom take sound, BLOCKS category, volume/pitch 1, only once per changed tick. The long field begins at zero. |
-| `AbstractContainerMenu.doClick` (`cpu.b`, lines 310–528) | Quick-craft targets are actual Slot objects in a HashSet; the original loop iterates that set. Sorted native slot indices do not establish its identity-based encounter order. |
+| `AbstractContainerMenu.doClick` (`cpu.b`, lines 310–528) | Quick-craft targets are actual Slot objects in a HashSet; the original loop iterates that set. Its identity-based order differs between runs; the server uses ascending slots. |
 
 The ordinary main-hand/secondary-use and readonly spectator provider paths come
 from the same pinned `ServerPlayerGameMode.useItemOn` contract as other native
@@ -47,9 +47,7 @@ it as current. Opening retains the separate InventoryMenu cursor/grid.
 - `finish_native_loom_open_locked`: actual interaction statistic and post-use
   block/default-block criterion boundary, to run only after a real bound menu is
   initialized and installed. The spectator provider path skips those callbacks.
-- `loom_unambiguous_drag_order`: the unique zero/one-target order. Multiple
-  targets fail before any live action until the actual Slot-identity HashSet
-  owner can supply its encounter order; indices are never sorted as a stand-in.
+- `loom_drag_order`: the drag targets in ascending slot order.
 - `use_native_loom`, `click_native_loom`, `loom_button` and resync wrappers:
   actual operation -> world -> player lock ordering, current-window routing,
   source last-action reset and exact typed unsupported-reach retirement.

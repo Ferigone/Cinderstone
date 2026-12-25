@@ -7,7 +7,7 @@ use crate::{
     main_loom_callbacks::{
         loom_event_phase, loom_local_changes, loom_sound_packet, PreparedLoomCallbacks,
     },
-    main_loom_dispatch::{ActualLoomAccess, loom_access, loom_unambiguous_drag_order},
+    main_loom_dispatch::{ActualLoomAccess, loom_access, loom_drag_order},
     main_loom_patterns::{LoomPatternBinding, NativeLoomPatterns},
 };
 use mc121_rust::{
@@ -128,7 +128,7 @@ impl LoomMenuContext for NativeLoomContext {
     }
     fn world_game_time(&self) -> Result<i64> { Ok(self.game_time) }
     fn quickcraft_slot_order(&self, targets: &BTreeSet<usize>) -> Result<Vec<usize>> {
-        loom_unambiguous_drag_order(targets)
+        loom_drag_order(targets)
     }
 }
 

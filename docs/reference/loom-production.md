@@ -208,9 +208,8 @@ retire the actual connected menu. Other internal failures are not relabeled as
 reach. These refusal, resync and reach paths are source-wired but were not
 runtime-exercised by this no-template flow.
 
-Main permits only the unambiguous empty/single-target drag order until the real
-Slot-identity HashSet encounter owner is available. Multi-target drag remains
-explicitly unsupported; this runtime exercised no drag mode.
+Main does a drag over several slots in ascending slot order. This runtime
+exercised no drag mode.
 
 ## Focused actual protocol observations
 
@@ -246,8 +245,8 @@ the public report.
 Templates, alternate patterns, drag/click-mode variants, custom components,
 custom reach, immediate pickup, refusal/full resync, ordinary autosave timing,
 full RNG sequences, sound audience edges and internal callback instrumentation
-remain unexercised. Custom/reentrant/unknown source profiles and multi-target
-drag remain unsupported. Java saves, public/graphical clients, deployment
+remain unexercised. Custom/reentrant/unknown source profiles remain
+unsupported. Java saves, public/graphical clients, deployment
 behavior, complete workstations, performance and aggregate checklist completion
 are not established by this local witness.
 

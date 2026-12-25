@@ -110,8 +110,8 @@ its RNG/entity creation, and actual level sound distribution/RNG. Loom itself
 chooses no random recipe or random sound pitch.
 
 Completed multi-target drag requires the real Slot identity HashSet encounter
-order for the exact target set; missing/invalid order rejects preparation. The
-BTreeSet only tracks membership, never substitutes a Java iteration order.
+order for the exact target set; missing/invalid order rejects preparation. The BTreeSet only tracks membership. Main supplies ascending slot order: the
+original's identity-hash order differs between runs.
 The supplied order is checked again at commit. Order matters for native input
 recomputation, intermediate broadcast/state/listener observations and player
 dirty callbacks as well as custom observers. An independence certification that

@@ -1230,6 +1230,24 @@ mod tests {
         Ok((menu, host))
     }
     #[test]
+    fn a_drag_over_several_slots_splits_the_cursor() -> Result<()> {
+        for (button, each, left) in [(0, 2, 1), (4, 1, 4)] {
+            let mut host = Host::new();
+            host.inventory.set_slot_authoritative(9, item("stick", 7));
+            let mut menu = GrindstoneMenu::new(5, &host)?;
+            menu.initialize(&mut host)?;
+            act(&mut menu, &mut host, 3, 0, ClickType::Pickup)?;
+            act(&mut menu, &mut host, -999, button, ClickType::QuickCraft)?;
+            for slot in [20, 5, 38] {
+                act(&mut menu, &mut host, slot, button + 1, ClickType::QuickCraft)?;
+            }
+            act(&mut menu, &mut host, -999, button + 2, ClickType::QuickCraft)?;
+            let counts = [5, 20, 38].map(|slot| host.inventory.slot(slot + 6).unwrap().count);
+            assert_eq!((counts, menu.carried().count), ([each; 3], left));
+        }
+        Ok(())
+    }
+    #[test]
     fn whole_right_result_and_partial_shift_preserve_preview_and_callback_ownership() -> Result<()>
     {
         let (mut menu, mut host) = pair()?;
