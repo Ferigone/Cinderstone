@@ -641,6 +641,8 @@ struct LivePlayers {
     fire_runtime: main_fire_simulation::MainFireRuntime,
     random_block_ticks: main_random_block_ticks::MainRandomBlockTicks,
     world_interaction_issue: Option<String>,
+    /// `ServerLevel.emptyTime`: level ticks since the last player was present.
+    empty_time: i32,
     level_random_position_value: Option<i32>,
 }
 
@@ -864,6 +866,9 @@ fn ordered_entity_input(
 }
 
 impl LivePlayers {
+    /// `ServerLevel.tick` leaves out entities and block entities once 300 ticks
+    /// passed without a player. Chunks forced by a command have no owner yet.
+    fn level_bodies_paused(&self) -> bool { self.empty_time > 300 }
     fn new(
         world_random: LegacyRandomSource,
         sound_random: LegacyRandomSource,
@@ -951,6 +956,7 @@ impl LivePlayers {
             fire_runtime: main_fire_simulation::MainFireRuntime::new(1).expect("native Easy difficulty ID is valid"),
             random_block_ticks: main_random_block_ticks::MainRandomBlockTicks::new(fresh_unedited),
             world_interaction_issue: None,
+            empty_time: 0,
             level_random_position_value: None,
         }
     }
@@ -1738,6 +1744,8 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
+        players.empty_time = if players.registry.is_empty() { players.empty_time.saturating_add(1) } else { 0 };
+        if players.level_bodies_paused() { return Ok(()); }
         players.simulate_native_entities_with_player_menus(&mut world, game_time, border, &self.entity_events, Some(&self.changes), Some(&self.entities),
             |players, world, id| {
                 self.tick_native_furnace_menu_for_player_locked(world, players, id, game_time, border)?;

@@ -17,8 +17,9 @@ south. In native worlds a START ticket keeps the chunks around the spawn loaded
 and ticking without a player; it follows the spawn and `spawnChunkRadius`.
 Setting the spawn it already has sends no packet. Blocks and fluids of the
 outermost ticking chunks wait, because their edits need two more loaded chunks
-around them. Imported worlds have no spawn ticket, and there are no other
-dimensions.
+around them; furnaces there wait too. Without players, entities and furnaces stop
+after 300 ticks, as in Java. Imported worlds have no spawn ticket, and there are
+no other dimensions.
 
 The shared save-command feedback adapter now also accepts a typed Component.
 This retains the original Integer coordinate and Float angle arguments without

@@ -275,8 +275,8 @@ waterlogged chests, survival drops and unresolved loot). It prepares all 27 owne
 slots, actual item entities, level RNG and shared entity IDs using an opaque
 container identity and a privately drained staging clone, with native source
 history linked to the final world transition. This path creates neither XP nor
-the container block's creative loot. Actual open menus and comparator receivers
-remain rejected boundaries.
+the container block's creative loot. Since #57 an open menu closes when
+its container is broken; comparator receivers remain a rejected boundary.
 The full Main build and [focused local removal flow](docs/validation/container-removal-flow.json)
 passed for source `be2582a9ea032205c3885fd04e10ff1419d63fb9`: the sword guard
 preserved contents, both closed block types produced real Items and became air,
@@ -287,8 +287,7 @@ Public gameplay remains unverified because the external status probe fails DNS.
 See the [deployment observation](docs/validation/railway-preview.json) and the
 [container-removal source ledger](docs/reference/container-removal.md).
 
-Comparator receivers and custom datapacks remain unsupported. Menu actions combining output XP with item drops
-are still rejected before commit. The recipe catalog represents the captured
+Comparator receivers and custom datapacks remain unsupported. The recipe catalog represents the captured
 default vanilla data.
 
 These features have explicit limits. Beds, projectiles, mobs and AI, complete terrain generation, all menus and block entities,
@@ -387,15 +386,15 @@ The fixed planning checklist has **100 named, unweighted delivery items** at
 
 | Checklist indicator | Recorded implementation scope |
 | --- | ---: |
-| Native code deliveries | **62/100** |
-| Deliveries connected to the main server | **58/100** |
+| Native code deliveries | **63/100** |
+| Deliveries connected to the main server | **59/100** |
 
 These are **planning-checklist indicators**, not percentages of Minecraft's
 functional compatibility, engineering effort or remaining time. Partial features
 can be implemented without completing a broader checklist item. The machine
 readable source of truth is [`progress/checklist.json`](progress/checklist.json).
 The denominator and definition change only with an explicit scope-version change.
-The latest increment closes the existing `survival_combat.4` delivery; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
+The latest increment closes the existing `survival_combat.5` delivery; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
 
 ## Development
 

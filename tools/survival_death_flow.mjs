@@ -47,7 +47,9 @@ try {
   };
   const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-  await walk(rival, rival.at.x + 12, rival.at.z);  // out of reach of the drops
+  // First joins and respawns are random; one column keeps the stages apart.
+  keeper.command('gamerule spawnRadius 0'); await walk(keeper, 8.5, 8.5);
+  await walk(rival, 20.5, 8.5);  // out of reach of the drops
 
   // A lethal fall. The screen comes first, then the message and the drops.
   keeper.give(36, 'diamond_sword'); keeper.give(37, 'cobblestone', 32); keeper.give(6, 'iron_chestplate'); await pause(200);
@@ -89,7 +91,8 @@ try {
   await keeper.wait(() => items(keeper).length + carried() >= 3, 'the drops are visible again');
   for (const e of [...keeper.entities.values()].filter(e => e.type === 'item')) { await walk(keeper, e.x, e.z); await pause(150); }
   await keeper.wait(() => ['diamond_sword', 'cobblestone', 'iron_chestplate'].every(name => Object.values(keeper.inv).some(i => i?.name === name)), 'own drops picked up');
-  // The orbs fly to whoever is closest.
+  // The orbs fly to whoever is closest, from less than eight blocks away.
+  await walk(keeper, 8.5, 8.5);
   await keeper.wait(() => keeper.xp + rival.xp === 49, 'all orbs picked up');
   checks.respawn = {position: keeper.pos, experience: [keeper.xp, rival.xp]};
 
@@ -134,7 +137,8 @@ try {
   checks.restart = {rival: rival.pos, death: text(rival.login).includes('"death"')};
 
   // Lava kills and sets on fire.
-  await mode(rival, 'creative', 1); rival.give(36, 'lava_bucket'); await rival.select(0); rival.use(90); await rival.acknowledged();
+  await mode(rival, 'creative', 1); await walk(rival, 30.5, 8.5);
+  rival.give(36, 'lava_bucket'); await rival.select(0); rival.use(90); await rival.acknowledged();
   mark = rival.order.length; await mode(rival, 'survival', 0); rival.move(rival.at.x, rival.at.y, rival.at.z, true);
   await rival.wait(() => since(rival, mark).some(e => e[0] === 'death_screen'), 'death in lava', 20000);
   assert.match(text(since(rival, mark).find(e => e[0] === 'death_screen')), /death\.attack\.(lava|inFire|onFire)/);
@@ -171,7 +175,7 @@ try {
 
   // Cramming: one other body is enough with a limit of one.
   await mode(keeper, 'survival', 0); keeper.command('gamerule maxEntityCramming 1'); await pause(200);
-  await walk(rival, rival.at.x + 12, rival.at.z); await walk(keeper, rival.at.x, rival.at.z);
+  await walk(rival, rival.at.x + 12, rival.at.z); await walk(keeper, keeper.at.x, rival.at.z); await walk(keeper, rival.at.x, rival.at.z);  // past the table
   mark = rival.order.length; await rival.wait(() => since(rival, mark).some(e => e[0] === 'damage' && e[1] === rival.id) && rival.health <= 14, 'cramming');
   keeper.command('gamerule maxEntityCramming 24'); await walk(keeper, keeper.at.x, keeper.at.z - 4);
   checks.cramming = rival.health;

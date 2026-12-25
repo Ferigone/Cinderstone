@@ -8,8 +8,8 @@ bounded delivery has code connected to the current runtime; it is not a declarat
 of complete vanilla parity or comprehensive validation. **Partial** groups remain
 open even when individual subfeatures work.
 
-The separate fixed 100-item planning checklist currently records **62/100 code**
-and **58/100 main-server integration**, at `scope_version: 1`. These indicators do
+The separate fixed 100-item planning checklist currently records **63/100 code**
+and **59/100 main-server integration**, at `scope_version: 1`. These indicators do
 not measure behavioral coverage, engineering effort or remaining time. This more
 detailed roadmap does not add points to, rename or replace that checklist.
 
@@ -98,6 +98,7 @@ is a future integration contract, not implemented admission.
 - [ ] Full survival movement and the remaining equipment effects.
 - [x] Damage, health, death and respawn for the sources that exist ([scope and limits](reference/player-death.md)).
 - [x] Status effects, attributes and drinkable potions, with `/effect` and `/attribute` ([scope and limits](reference/player-effects.md)).
+- [x] Experience, drops and the survival game rules of players ([which rules act](reference/game-rules.md)).
 - [ ] Thrown potions, brewing and all special item-use actions.
 - [ ] Elytra, climbing, complete powder-snow behavior and fall interactions.
 - [ ] Sleep, portals, dimension travel, vehicles and passengers.
@@ -172,9 +173,9 @@ history prepare the world transition. Actual contents use the existing native
 Item construction, level RNG and shared entity IDs; no XP or creative block-loot
 item is constructed. The source order is contents, comparator notification, then
 block-entity removal; only a certified empty comparator-receiver path is
-supported. Actual open menus, including spectator menus, and comparator receivers
-remain rejected boundaries. #35 later added double and waterlogged chests,
-unresolved loot and survival drops.
+supported; comparator receivers remain a rejected boundary. #35 later added double
+and waterlogged chests, unresolved loot and survival drops, and #57 the removal of
+containers with open menus.
 The full Main build and
 [focused local flow](validation/container-removal-flow.json) passed for source
 `be2582a9ea032205c3885fd04e10ff1419d63fb9` on 1 November 2026 at

@@ -135,7 +135,7 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `survival_combat.2` | Formuły zdrowia i obrażeń | yes | yes | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54) |
 | `survival_combat.3` | Kompletny damage/death/respawn | yes | yes | [WP-S3](https://github.com/Ferigone/Cinderstone/issues/54) |
 | `survival_combat.4` | Efekty mikstur i atrybuty | yes | yes | [WP-S4](https://github.com/Ferigone/Cinderstone/issues/56) |
-| `survival_combat.5` | XP, loot i reguły survival | no | no | [WP-S5](https://github.com/Ferigone/Cinderstone/issues/57) |
+| `survival_combat.5` | XP, loot i reguły survival | yes | yes | [WP-S5](https://github.com/Ferigone/Cinderstone/issues/57) |
 | `environment.4` | Pioruny, śnieg, lód i opady | no | no | [WP-F8](https://github.com/Ferigone/Cinderstone/issues/37) |
 | `environment.5` | Sen, portale i przejścia wymiarów | no | no | [WP-F9](https://github.com/Ferigone/Cinderstone/issues/38) |
 | `simulation.2` | Pełny redstone | no | no | [WP-F1](https://github.com/Ferigone/Cinderstone/issues/30) |
