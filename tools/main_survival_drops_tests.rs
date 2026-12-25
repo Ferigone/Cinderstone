@@ -34,12 +34,6 @@ impl TestServer {
             players.math_random.as_ref().unwrap()
                 .with_random(|random| { std::mem::swap(random, &mut math); Ok(()) }).unwrap();
             players.native_difficulty = mc121_rust::survival::Difficulty::from_id(2);
-            let falling = main_falling_block_damage::NativeFallingDamageTypes::capture(&server.fixtures).unwrap();
-            let powder = main_falling_block_powder::NativeConcretePowderOwner::capture(&server.fixtures).unwrap();
-            players.block_runtime.install_falling_owner(falling).unwrap();
-            players.block_runtime.install_concrete_powder_owner(powder).unwrap();
-            players.world_interactions.block_ticks =
-                Some(main_block_ticks::EditBlockTicks::installed(&players.block_runtime).unwrap());
             players.random_sequences = Some(mc121_rust::loot::sequences::RandomSequences::new(0));
         }
         let events = server.entity_events.subscribe();

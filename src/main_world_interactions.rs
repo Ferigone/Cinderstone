@@ -494,6 +494,8 @@ fn places_blocks(stack: &ItemStack) -> bool {
         || inventory::item_name(stack.item_id).is_some_and(|name| name.ends_with("bucket") && name != "milk_bucket"))
 }
 
+const VOID_AIR: u32 = 12_958;
+
 /// Name a missing effect in the log the first time it is skipped. Skipping one
 /// effect must not end the level tick, and repeating the line would flood the log.
 pub(super) fn report_once(event: &'static str, name: &str) {
@@ -532,7 +534,9 @@ impl Server {
         let delta = direction.step();
         let adjacent = (target.0.wrapping_add(delta.0), target.1.wrapping_add(delta.1), target.2.wrapping_add(delta.2));
         let block = |world: &mut WorldBackend, at: (i32,i32,i32)| -> Result<BlockChange> {
-            Ok(BlockChange { x: at.0, y: at.1, z: at.2, state: world.block(at.0,at.1,at.2)? })
+            // Level.getBlockState outside the build height.
+            let state = if (world::MIN_Y..=world::MAX_Y).contains(&at.1) { world.block(at.0,at.1,at.2)? } else { VOID_AIR };
+            Ok(BlockChange { x: at.0, y: at.1, z: at.2, state })
         };
         let blocks = [block(world,target)?, block(world,adjacent)?];
         let _ = self.changes.send(WorldUpdate::BlockResync { player: id, blocks });

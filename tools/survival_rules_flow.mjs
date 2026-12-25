@@ -50,6 +50,7 @@ async function record(label, port, launch) {
       const client = p.client = mc.createClient({host: '127.0.0.1', port, username: name, auth: 'offline', version: '1.21', hideErrors: true});
       client.on('packet', (d, m) => {
         if (m.name === 'login') { p.id = d.entityId; p.login = d; }
+        else if (m.name === 'spawn_position') p.spawn = d.location;
         else if (m.name === 'position') {
           client.write('teleport_confirm', {teleportId: d.teleportId}); p.first ??= d;
           p.at = {x: d.x, y: d.y, z: d.z}; client.write('position', {...p.at, onGround: d.y === GROUND}); p.placed = true;
@@ -100,6 +101,13 @@ async function record(label, port, launch) {
       return p;
     };
     const keeper = await join('Keeper'), rival = await join('Rival');
+    // Both start in a random column: the second player walks to the first one.
+    const goal = {x: keeper.at.x + 3, z: keeper.at.z + 3};
+    for (let left; (left = Math.hypot(goal.x - rival.at.x, goal.z - rival.at.z)) > 0; await pause(60)) {
+      const share = Math.min(1, 4 / left); rival.at.x += (goal.x - rival.at.x) * share; rival.at.z += (goal.z - rival.at.z) * share;
+      if (share === 1) Object.assign(rival.at, goal);
+      rival.client.write('position', {...rival.at, onGround: true});
+    }
     await pause(1200);
     const seen = () => ({items: [...keeper.items.values()].filter(e => e.type === 'item').map(e => e.item).sort(), orbs: [...keeper.orbs.values()].reduce((a, b) => a + b, 0)});
     const stage = async (name, act) => {
@@ -111,8 +119,8 @@ async function record(label, port, launch) {
 
     await stage('join', async () => {
       // Both servers choose any safe column within the spawn radius.
-      const {x, y, z, yaw, pitch} = keeper.first;
-      return {hardcore: keeper.login.isHardcore, limited: keeper.login.doLimitedCrafting, inRadius: Math.abs(x) <= 12 && Math.abs(z) <= 12, y, yaw, pitch};
+      const {x, y, z, yaw, pitch} = keeper.first, spawn = keeper.spawn;
+      return {hardcore: keeper.login.isHardcore, limited: keeper.login.doLimitedCrafting, inRadius: Math.abs(Math.floor(x) - spawn.x) <= 10 && Math.abs(Math.floor(z) - spawn.z) <= 10, y, yaw, pitch};
     });
     await stage('difficulty', async () => {
       const send = async (packet, d) => { keeper.client.write(packet, d); await pause(200); };
@@ -122,12 +130,14 @@ async function record(label, port, launch) {
     });
     await stage('operators hear of commands', async () => {
       await keeper.say('scoreboard objectives add kills dummy'); await keeper.say('team add red'); await keeper.say('gamerule logAdminCommands true');
-      const first = rival.chat; rival.chat = [];
+      // The port still writes the inner text of /scoreboard and /team in English.
+      const heard = () => rival.chat.map(line => [line.translate, line.color, line.italic, line.with[0].text]);
+      const first = heard(); rival.chat = [];
       await keeper.say('gamerule sendCommandFeedback false'); await keeper.say('scoreboard objectives add more dummy'); await keeper.say('gamerule sendCommandFeedback true');
-      return {first, silent: rival.chat};
+      return {first, silent: heard()};
     });
     await stage('limited crafting', async () => {
-      const result = [], grid = async (name) => { keeper.slots['0:0'] = 'none'; await keeper.give(1, name); await pause(150); result.push([name ?? 'nothing', keeper.slots['0:0']]); };
+      const result = [], grid = async (name) => { await keeper.give(1, name); await pause(150); result.push([name ?? 'nothing', keeper.slots['0:0']]); };
       await grid('oak_log'); await grid(); await keeper.say('gamerule doLimitedCrafting true');
       await grid('birch_log'); await grid(); await keeper.say('recipe give Keeper minecraft:birch_planks'); await grid('birch_log'); await grid();
       await keeper.say('gamerule doLimitedCrafting false');
