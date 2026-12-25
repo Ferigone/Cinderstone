@@ -102,6 +102,10 @@ impl LevelData {
         self.root.tag.get_mut("Data").expect("validated Data compound").insert("Difficulty",Tag::Byte(id as i8))?;
         Ok(())
     }
+    pub fn set_difficulty_locked(&mut self, locked: bool) -> Result<()> {
+        self.root.tag.get_mut("Data").expect("validated Data compound").insert("DifficultyLocked",Tag::Byte(i8::from(locked)))?;
+        Ok(())
+    }
     /// Write every known rule and keep the unknown ones.
     pub fn set_rules(&mut self, rules: &crate::world_rules::WorldRules) -> Result<()> {
         let data = self.root.tag.get_mut("Data").expect("validated Data compound");
@@ -378,6 +382,10 @@ mod tests {
         level.update(level.clock().unwrap(), None, 123).unwrap();
         assert!(level.difficulty_locked());
         assert_eq!(level.data().get("Difficulty"), Some(&Tag::Byte(3)));
+        level.set_difficulty_locked(false).unwrap();
+        assert!(!level.difficulty_locked());
+        level.set_difficulty_locked(true).unwrap();
+        assert_eq!(level.data().get("DifficultyLocked"), Some(&Tag::Byte(1)));
     }
     #[test]
     fn difficulty_lock_uses_nbt_numeric_byte_conversion() {

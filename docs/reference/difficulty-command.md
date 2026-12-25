@@ -11,14 +11,19 @@ Main updates the actual difficulty used by player body/food and scheduled fire.
 It publishes ClientboundChangeDifficulty to all players before feedback and uses
 that current state on later admission. The saved lock is preserved: the command
 forces the change despite it, matching MinecraftServer.setDifficulty(..., true).
+The client packets for the difficulty (0x02) and its lock (0x19) use the same
+owner. They need permission level 2, and a locked difficulty ignores the first one.
 Saved hardcore metadata forces effective Hard; feedback still names the requested
-value as the original does. This does not establish hardcore gameplay support.
+value as the original does. The client learns the flag in the login packet. This
+does not establish hardcore gameplay support: `hardcore=true` in server.properties
+is refused for the native world, because a dead player cannot become a spectator.
 
-Normal checkpointing writes Difficulty to imported level.dat without changing
-other metadata owners. Native fire checkpoints retain the current fire difficulty.
-Cold startup deliberately reapplies the configured difficulty (native CLI/default
-owner), matching DedicatedServer.forceDifficulty; /difficulty never changes
-server.properties. Missing native property support remains outside this command.
+Normal checkpointing writes Difficulty and DifficultyLocked to imported level.dat
+without changing other metadata owners; the native world file keeps the lock.
+Native fire checkpoints retain the current fire difficulty. Cold startup
+deliberately reapplies the configured difficulty, matching
+DedicatedServer.forceDifficulty: `--difficulty`, or else the `difficulty` property
+of server.properties, or else easy. /difficulty never changes the property.
 
 ## Evidence
 

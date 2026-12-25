@@ -5,9 +5,9 @@ imported `level.dat` and set with `/gamerule` (`src/world_rules.rs`,
 `src/main_kill_command.rs`). This page lists which of them already change what the
 server does.
 
-* **read** (24): every consumer of the rule that exists in the native server asks it.
+* **read** (25): every consumer of the rule that exists in the native server asks it.
 * **partial** (1) and **not connected** (1): the feature exists in part; the note says what is missing.
-* **no owner** (25): nothing in the native server could ask the rule yet. The note names the
+* **no owner** (24): nothing in the native server could ask the rule yet. The note names the
   missing feature. Setting such a rule is stored and has no effect.
 
 | Rule | Default | State | Read in `src/` | Note or missing feature |
@@ -24,7 +24,7 @@ server does.
 | `doImmediateRespawn` | off | read | `main.rs`, `main_kill_command.rs` | Login packet and game event 11. |
 | `doInsomnia` | on | no owner |  | phantoms |
 | `doLimitedCrafting` | off | read | `main.rs`, `main_crafting_table.rs`, `main_kill_command.rs` | Result of both crafting grids, login packet and game event 12. |
-| `doMobLoot` | on | no owner |  | Mobs. A player has an empty loot table and always drops its experience, so the rule changes nothing for players. |
+| `doMobLoot` | on | read | `main_player_death.rs` | Read at a player's death. A player has an empty loot table and always drops its experience, so the rule changes nothing there. Mobs do not exist. |
 | `doMobSpawning` | on | no owner |  | mobs |
 | `doPatrolSpawning` | on | no owner |  | patrols |
 | `doTileDrops` | on | read | `main_block_break.rs`, `main_fluid_simulation.rs` | Items of a block. As in Java, the experience of an ore depends on the rule as well. |

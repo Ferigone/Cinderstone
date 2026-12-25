@@ -1,12 +1,13 @@
-//! The `tool` component and the `can_break` component of adventure mode.
+//! The `tool` component and the adventure mode components `can_break` and `can_place_on`.
 
 use crate::inventory::ItemStack;
 use crate::loot::facts::{facts, Kind};
 use crate::loot::predicate::{StatePropertiesPredicate, ValueMatcher};
 use crate::protocol::Reader;
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 
 const TOOL: i32 = 22;
+const CAN_PLACE_ON: i32 = 10;
 const CAN_BREAK: i32 = 11;
 
 /// `HolderSet<Block>`: a tag or a list of registry IDs. An unknown tag is empty, as in Java.
@@ -97,24 +98,41 @@ impl Tool {
     }
 }
 
-/// `ItemStack.canBreakBlockInAdventureMode`. Predicates on block entity data are refused.
+/// `ItemStack.canBreakBlockInAdventureMode`.
 pub fn can_break_in_adventure(stack: &ItemStack, state: u32) -> Result<bool> {
-    let Some(bytes) = stack.effective_component_bytes(CAN_BREAK) else {
+    adventure_predicate(stack, CAN_BREAK, state)
+}
+
+/// `ItemStack.canPlaceOnBlockInAdventureMode`, asked about the clicked block.
+pub fn can_place_on_in_adventure(stack: &ItemStack, state: u32) -> Result<bool> {
+    adventure_predicate(stack, CAN_PLACE_ON, state)
+}
+
+/// `AdventureModePredicate.test`. A result that depends on block entity data is refused.
+fn adventure_predicate(stack: &ItemStack, component: i32, state: u32) -> Result<bool> {
+    let Some(bytes) = stack.effective_component_bytes(component) else {
         return Ok(false);
     };
     let block = crate::placement::placement_block_name(state)?;
+    let mut undecided = false;
     let mut reader = Reader::new(bytes);
     for _ in 0..reader.varint()? {
         let blocks = optional(&mut reader, BlockSet::decode)?;
         let properties = optional(&mut reader, state_properties)?;
-        if reader.bool()? {
-            bail!("can_break predicates on block entity data are not supported");
+        let nbt = reader.bool()?;
+        if nbt {
+            let (_, length) = crate::nbt::Tag::decode_anonymous_prefix(reader.remaining())?;
+            reader.bytes(length)?;
         }
         let state_matches = properties.map_or(Ok(true), |predicate| predicate.matches(state))?;
         if blocks.is_none_or(|set| set.contains(block)) && state_matches {
-            return Ok(true);
+            if !nbt {
+                return Ok(true);
+            }
+            undecided |= crate::fire_simulation::has_block_entity(state)?;
         }
     }
+    ensure!(!undecided, "adventure predicates on block entity data are not supported");
     Ok(false)
 }
 
@@ -134,6 +152,49 @@ fn state_properties(reader: &mut Reader) -> Result<StatePropertiesPredicate> {
             Ok((name, matcher))
         })
         .collect::<Result<_>>()
-        .context("can_break state predicate")?;
+        .context("adventure state predicate")?;
     Ok(StatePropertiesPredicate { properties })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{nbt::Tag, placement::block_named, protocol::Writer};
+
+    /// One predicate for a single block, with an optional data compound.
+    fn predicate(w: &mut Writer, block: &str, nbt: bool) {
+        let id = facts().registries.block.iter().position(|name| name == block).unwrap();
+        w.bool(true).varint(2).varint(id as i32).bool(false).bool(nbt);
+        if nbt {
+            w.raw(&Tag::Compound(vec![("Lock".into(), Tag::String("key".into()))]).encode_anonymous().unwrap());
+        }
+    }
+    fn stack(component: i32, predicates: &[(&str, bool)]) -> ItemStack {
+        let mut w = Writer::new();
+        w.varint(predicates.len() as i32);
+        for (block, nbt) in predicates { predicate(&mut w, block, *nbt); }
+        w.bool(true);
+        let mut stack = ItemStack::new(1, 1).unwrap();
+        crate::loot::enchant::set_component(&mut stack, component, w.into_inner());
+        stack
+    }
+
+    #[test]
+    fn each_component_answers_for_its_own_use() {
+        let (stone, dirt) = (block_named("minecraft:stone").unwrap(), block_named("minecraft:dirt").unwrap());
+        let stack = stack(CAN_PLACE_ON, &[("minecraft:stone", false)]);
+        assert!(can_place_on_in_adventure(&stack, stone).unwrap());
+        assert!(!can_place_on_in_adventure(&stack, dirt).unwrap());
+        assert!(!can_break_in_adventure(&stack, stone).unwrap());
+        assert!(!can_place_on_in_adventure(&ItemStack::new(1, 1).unwrap(), stone).unwrap());
+    }
+    #[test]
+    fn block_entity_data_is_refused_only_where_it_decides() {
+        let [stone, dirt, chest] = ["stone", "dirt", "chest"].map(|name| block_named(&format!("minecraft:{name}")).unwrap());
+        let stack = stack(CAN_PLACE_ON, &[("minecraft:chest", true), ("minecraft:stone", true), ("minecraft:dirt", false)]);
+        assert!(can_place_on_in_adventure(&stack, chest).is_err());
+        // Stone has no block entity, so its data predicate never matches.
+        assert!(!can_place_on_in_adventure(&stack, stone).unwrap());
+        assert!(can_place_on_in_adventure(&stack, dirt).unwrap());
+    }
 }

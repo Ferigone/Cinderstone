@@ -62,16 +62,8 @@ impl Server {
         let rules = &players.world_context.rules;
         let keep = rules.boolean("keepInventory").context("keepInventory missing")? || old.gamemode == 3
             || players.player_combat.players.get(&id).is_some_and(|state| state.drops_kept);
-        let (x, z) = (f64::from(spawn.x), f64::from(spawn.z));
-        let facts = RespawnFacts {
-            spawn: [spawn.x, spawn.y, spawn.z],
-            spawn_radius: rules.integer("spawnRadius").context("spawnRadius missing")?,
-            distance_to_border: (x - bounds.min_x).min(bounds.max_x - x).min(z - bounds.min_z).min(bounds.max_z - z),
-            adventure_default: players.game_modes.default_mode == 2,
-        };
-        let mut spread = random_seed::create_random()?;
-        let [x, y, z] = respawn_position(&mut SpawnColumns(&mut world), &facts, |bound| Ok(spread.next_bounded_i32(bound)?))?;
-        let position = Position { x, y, z, yaw: 0., pitch: 0., on_ground: false };
+        let border = CollisionBorder { min_x: bounds.min_x, min_z: bounds.min_z, max_x: bounds.max_x, max_z: bounds.max_z };
+        let position = players.world_spawn_position(&mut world, spawn, border)?;
 
         // new ServerPlayer, then restoreFrom.
         let mut player = PlayerState::new(id, old.profile.clone(), position)?;
@@ -184,6 +176,31 @@ impl Server {
 }
 
 impl LivePlayers {
+    /// `ServerPlayer.adjustSpawnLocation` around the world spawn, facing south. The start
+    /// of the search comes from a random source of its own.
+    pub(super) fn world_spawn_position(&self, world: &mut WorldBackend,
+        spawn: mc121_rust::commands::setworldspawn_command::WorldSpawn, border: CollisionBorder) -> Result<Position> {
+        let (x, z) = (f64::from(spawn.x), f64::from(spawn.z));
+        let facts = RespawnFacts {
+            spawn: [spawn.x, spawn.y, spawn.z],
+            spawn_radius: self.world_context.rules.integer("spawnRadius").context("spawnRadius missing")?,
+            distance_to_border: (x - border.min_x).min(border.max_x - x).min(z - border.min_z).min(border.max_z - z),
+            adventure_default: self.game_modes.default_mode == 2,
+        };
+        let mut spread = random_seed::create_random()?;
+        let [x, y, z] = respawn_position(&mut SpawnColumns(world), &facts, |bound| Ok(spread.next_bounded_i32(bound)?))?;
+        Ok(Position { x, y, z, yaw: 0., pitch: 0., on_ground: false })
+    }
+    /// The first position of a player without saved data. An imported world may lack
+    /// a chunk of the search; its players then start above the shared spawn.
+    pub(super) fn new_player_position(&self, world: &mut WorldBackend,
+        spawn: mc121_rust::commands::setworldspawn_command::WorldSpawn, border: CollisionBorder) -> Position {
+        self.world_spawn_position(world, spawn, border).unwrap_or_else(|error| {
+            main_world_interactions::report_once("spawn_search_unavailable", &format!("{error:#}"));
+            Position { x: f64::from(spawn.x) + 0.5, y: f64::from(spawn.y) + 1., z: f64::from(spawn.z) + 0.5,
+                yaw: 0., pitch: 0., on_ground: false }
+        })
+    }
     /// Give a respawned player its body once the chunks around it are loaded.
     pub(super) fn admit_respawned_body(&mut self, id: i32, world: &WorldBackend) -> Result<()> {
         if !self.combat(id)?.respawning { return Ok(()) }
@@ -202,4 +219,35 @@ impl LivePlayers {
 
 pub(super) fn position_vec(position: Position) -> Vec3 {
     Vec3::new(position.x, position.y, position.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence_smoke::{scratch, test_server};
+
+    #[tokio::test]
+    async fn new_players_spread_around_the_spawn_by_the_rule() {
+        let folder = scratch("spawn-position");
+        let server = test_server(&folder).await;
+        let spawn = server.world_spawn().unwrap();
+        let (_, border) = server.dig_context().unwrap();
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        let start = |players: &LivePlayers, world: &mut WorldBackend, border| {
+            let at = players.new_player_position(world, spawn, border);
+            assert_eq!((at.y, at.yaw, at.pitch), (64., 0., 0.));
+            ((at.x - 8.5) as i32, (at.z - 8.5) as i32)
+        };
+        let found = (0..200).map(|_| start(&players, &mut world, border)).collect::<BTreeSet<_>>();
+        assert!(found.len() > 20 && found.iter().all(|(x, z)| x.abs() <= 10 && z.abs() <= 10), "{found:?}");
+        players.world_context.rules.set("spawnRadius", mc121_rust::world_rules::RuleValue::Integer(0)).unwrap();
+        assert_eq!(start(&players, &mut world, border), (0, 0));
+        // A nearby border overrides the rule with a radius of 1.
+        let border = CollisionBorder { min_x: 7., min_z: 7., max_x: 10., max_z: 10. };
+        let found = (0..200).map(|_| start(&players, &mut world, border)).collect::<BTreeSet<_>>();
+        assert!(found.len() > 4 && found.iter().all(|(x, z)| x.abs() <= 1 && z.abs() <= 1), "{found:?}");
+        drop((players, world));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

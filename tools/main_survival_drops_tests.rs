@@ -26,7 +26,7 @@ impl TestServer {
     async fn new(name: &str) -> Self {
         let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let directory = std::env::temp_dir().join(format!("mc121-{name}-{}-{unique}", std::process::id()));
-        let server = persistence_smoke::native_server(&directory).await;
+        let server = persistence_smoke::test_server(&directory).await;
         {
             let mut players = server.players.write().unwrap();
             let mut math = LegacyRandomSource::new(1);

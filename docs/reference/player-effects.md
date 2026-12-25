@@ -86,8 +86,6 @@ graphical-client check or a claim of complete vanilla parity.
 - Two effects that act in the same tick run in registry order here and in a random
   order in the original.
 - Putting on armor makes no sound.
-- A player that joins for the first time stands one block above the ground at the
-  world spawn; the original looks for a random place around it. A respawn does.
 - The bottle of a potion that kills its drinker can be among the drops.
 - Advancement criteria about effects and used items have no listeners.
 - Players without a native body keep their effects, which do not tick.

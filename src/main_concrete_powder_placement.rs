@@ -27,7 +27,7 @@ pub(super) fn prepare_player_operation(world: &WorldBackend, source: &NativeEnti
     source.require_owned_callback_world(world)?;
     ensure!(matches!(world, WorldBackend::Fixture(_)), "powder placement lacks its actual native Level");
     let player = registry.get(actor).context("powder placement's actual player is absent")?;
-    ensure!(matches!(player.gamemode, 0 | 1) && (0..=1).contains(&hand) && !stack.is_empty(),
+    ensure!(matches!(player.gamemode, 0..=2) && (0..=1).contains(&hand) && !stack.is_empty(),
         "powder placement lacks an admitted building player/item operation");
     Ok(PlayerPowderOperation { actor, uuid: player.profile.uuid, item: stack.item_id, hand })
 }

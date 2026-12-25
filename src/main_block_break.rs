@@ -631,6 +631,12 @@ pub(super) fn detached_drops(world: &WorldBackend, at: BlockPos, state: u32, do_
     })
 }
 
+/// `WorldBorder.isWithinBounds(BlockPos)`: the north-west corner of the block.
+pub(super) fn within_border(border: CollisionBorder, at: BlockPos) -> bool {
+    let (x, z) = (f64::from(at.0), f64::from(at.2));
+    x >= border.min_x && x < border.max_x && z >= border.min_z && z < border.max_z
+}
+
 impl Server {
     /// `Level.mayInteract`: spawn protection, then the world border.
     pub(super) fn may_interact(&self, uuid: [u8; 16], at: BlockPos, border: CollisionBorder) -> Result<bool> {
@@ -641,8 +647,7 @@ impl Server {
             let distance = at.0.wrapping_sub(spawn.x).wrapping_abs().max(at.2.wrapping_sub(spawn.z).wrapping_abs());
             if distance <= self.spawn_protection { return Ok(false); }
         }
-        let (x, z) = (f64::from(at.0), f64::from(at.2));
-        Ok(x >= border.min_x && x < border.max_x && z >= border.min_z && z < border.max_z)
+        Ok(within_border(border, at))
     }
 
     /// The end of a block, fluid or random tick phase: the drops of the blocks
@@ -732,6 +737,14 @@ mod tests {
 
     fn border() -> CollisionBorder {
         CollisionBorder { min_x: -1e7, min_z: -1e7, max_x: 1e7, max_z: 1e7 }
+    }
+    #[test]
+    fn a_fractional_border_admits_a_block_by_its_corner() {
+        let border = CollisionBorder { min_x: -2.5, min_z: -2.5, max_x: 2.5, max_z: 2.5 };
+        for (block, inside) in [(-3, false), (-2, true), (2, true), (3, false)] {
+            assert_eq!(within_border(border, (block, 64, 0)), inside, "x {block}");
+            assert_eq!(within_border(border, (0, 64, block)), inside, "z {block}");
+        }
     }
     fn named(name: &str, properties: &[(&str, &str)]) -> u32 {
         let properties = properties.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
