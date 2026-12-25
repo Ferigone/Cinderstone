@@ -5,6 +5,7 @@
 //! feature flags, advancement/stat side effects and item entities are separate.
 use crate::{
     crafting::{precedes_in_manager, CraftResult, RecipeBook, RecipeContext, RecipeInput},
+    equipment::EquipmentSlot,
     inventory::{self, ItemStack, PlayerInventory, INVENTORY_SLOTS},
     protocol::{Packet, Reader, Writer},
 };
@@ -93,7 +94,23 @@ pub struct ClickOutcome {
     pub packets: Vec<Packet>,
     pub drops: Vec<DroppedStack>,
     pub crafted: Vec<String>,
+    pub equipped: Vec<EquippedStack>,
 }
+
+/// `LivingEntity.onEquipItem` of a stack that `Slot.setByPlayer` put into an
+/// armor slot or the offhand slot of the inventory menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EquippedStack {
+    pub slot: EquipmentSlot,
+    pub new: ItemStack,
+}
+const EQUIPMENT_SLOTS: [(usize, EquipmentSlot); 5] = [
+    (5, EquipmentSlot::Head),
+    (6, EquipmentSlot::Chest),
+    (7, EquipmentSlot::Legs),
+    (8, EquipmentSlot::Feet),
+    (45, EquipmentSlot::OffHand),
+];
 
 /// Original Player.drop arguments retained until the host creates the entity.
 /// Craft/close overflow and deliberate throwing have different trace/stat rules.
@@ -474,6 +491,20 @@ impl PlayerContainer {
         self.synchronize(&mut packets)?;
         Ok(packets)
     }
+    pub fn worn_stacks(&self) -> [ItemStack; 5] {
+        EQUIPMENT_SLOTS.map(|(slot, _)| self.inventory.slots()[slot].clone())
+    }
+    /// The armor and offhand slots that hold another item than in `before`.
+    pub fn equipped_since(&self, before: &[ItemStack; 5]) -> Result<Vec<EquippedStack>> {
+        let mut equipped = Vec::new();
+        for ((slot, equipment), old) in EQUIPMENT_SLOTS.into_iter().zip(before) {
+            let new = &self.inventory.slots()[slot];
+            if !(old.is_empty() && new.is_empty()) && !old.same_item_same_components(new)? {
+                equipped.push(EquippedStack { slot: equipment, new: new.clone() });
+            }
+        }
+        Ok(equipped)
+    }
     pub fn click(
         &mut self,
         click: &ContainerClick,
@@ -495,6 +526,7 @@ impl PlayerContainer {
         if context.unlocked.is_none() {
             self.refresh_crafting(context)?;
         }
+        let worn = self.worn_stacks();
         self.do_click(
             click.slot as i32,
             click.button as i32,
@@ -503,6 +535,11 @@ impl PlayerContainer {
             context,
             &mut outcome,
         )?;
+        outcome.equipped = self.equipped_since(&worn)?;
+        if click.kind == ClickType::Swap && click.button == 40 {
+            // The swap key writes the offhand through the inventory, not its slot.
+            outcome.equipped.retain(|equipped| equipped.slot != EquipmentSlot::OffHand);
+        }
         // Client predictions become the remote baseline, not authoritative items.
         for (slot, stack) in &click.changed_slots {
             if (0..INVENTORY_SLOTS as i16).contains(slot) {
@@ -1370,6 +1407,32 @@ mod tests {
             &RecipeContext::default(),
         )
         .unwrap()
+    }
+    #[test]
+    fn clicks_report_the_stacks_they_equip() {
+        use crate::loot::enchant::new_stack;
+        let mut menu = PlayerContainer::new();
+        let put = |menu: &mut PlayerContainer, slot: usize, item: &str| {
+            menu.set_inventory_slot(slot, new_stack(item).unwrap()).unwrap();
+        };
+        let slots = |outcome: ClickOutcome| {
+            outcome.equipped.into_iter().map(|equipped| (equipped.slot, equipped.new.is_empty())).collect::<Vec<_>>()
+        };
+        use {ClickType::*, EquipmentSlot::*};
+        put(&mut menu, 9, "minecraft:iron_boots");
+        assert_eq!(slots(click(&mut menu, 9, 0, QuickMove, false)), [(Feet, false)]);
+        assert_eq!(slots(click(&mut menu, 8, 0, QuickMove, false)), [(Feet, true)]);
+        // A number key over the armor slot, in and out.
+        put(&mut menu, 37, "minecraft:iron_helmet");
+        assert_eq!(slots(click(&mut menu, 5, 1, Swap, false)), [(Head, false)]);
+        assert_eq!(slots(click(&mut menu, 5, 1, Swap, false)), [(Head, true)]);
+        // The offhand slot reports a click, but not the swap key.
+        put(&mut menu, 10, "minecraft:shield");
+        assert_eq!(slots(click(&mut menu, 10, 40, Swap, false)), []);
+        assert!(!menu.inventory.slot(45).unwrap().is_empty());
+        assert_eq!(slots(click(&mut menu, 45, 0, Pickup, false)), [(OffHand, true)]);
+        assert_eq!(slots(click(&mut menu, 45, 0, Pickup, false)), [(OffHand, false)]);
+        assert_eq!(slots(click(&mut menu, 20, 0, Pickup, false)), []);
     }
     #[test]
     fn limited_crafting_shows_only_unlocked_and_special_results() {

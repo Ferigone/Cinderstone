@@ -14,3 +14,4 @@ pub mod death_message;
 pub mod enchantment_effects;
 #[cfg(test)]
 mod enchantment_owners;
+pub mod location_effects;

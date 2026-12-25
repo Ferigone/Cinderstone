@@ -15,7 +15,7 @@ const ATTRIBUTES: &str = "src/combat/attributes.rs";
 const RANGED: Owner = Issue(50);
 const MOBS: Owner = Issue(62);
 const EXPLOSIONS: Owner = Issue(39);
-const LOCATIONS: Owner = Issue(49);
+const LOCATIONS: &str = "src/main_location_effects.rs";
 
 const OWNERS: [(&str, &str, Owner); 50] = [
     ("aqua_affinity", "attributes", At(ATTRIBUTES, "\"aqua_affinity\"")),
@@ -37,7 +37,7 @@ const OWNERS: [(&str, &str, Owner); 50] = [
     ("fire_protection", "damage_protection", At(COMBAT, "\"minecraft:fire_protection\"")),
     ("flame", "projectile_spawned", RANGED),
     ("frost_walker", "damage_immunity", At(COMBAT, "\"minecraft:frost_walker\"")),
-    ("frost_walker", "location_changed", LOCATIONS),
+    ("frost_walker", "location_changed", At(LOCATIONS, "fn freeze_discs_locked")),
     ("impaling", "damage", At(COMBAT, "\"minecraft:impaling\"")),
     ("infinity", "ammo_use", RANGED),
     ("knockback", "knockback", At(COMBAT, "\"minecraft:knockback\"")),
@@ -61,8 +61,8 @@ const OWNERS: [(&str, &str, Owner); 50] = [
     ("sharpness", "damage", At(COMBAT, "\"minecraft:sharpness\"")),
     ("silk_touch", "block_experience", At("src/main_block_break.rs", "\"minecraft:silk_touch\"")),
     ("smite", "damage", At(COMBAT, "\"minecraft:smite\"")),
-    ("soul_speed", "location_changed", LOCATIONS),
-    ("soul_speed", "tick", LOCATIONS),
+    ("soul_speed", "location_changed", At(LOCATIONS, "fn soul_speed_level")),
+    ("soul_speed", "tick", At(LOCATIONS, "fn tick_location_effects")),
     ("sweeping_edge", "attributes", At(ATTRIBUTES, "\"sweeping_edge\"")),
     ("swift_sneak", "attributes", At(ATTRIBUTES, "\"swift_sneak\"")),
     ("thorns", "post_attack", At(COMBAT, "\"minecraft:thorns\"")),

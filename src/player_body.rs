@@ -115,9 +115,13 @@ impl PlayerBodyState {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum PlayerBodyPhase {
+    /// `EnchantmentHelper.tickEffects`, the start of `LivingEntity.baseTick`.
+    EnchantmentTick,
     /// `LivingEntity.baseTick` between the inherited tick and breathing:
     /// suffocation, or else damage outside the world border.
     WallAndBorder,
+    /// `LivingEntity.baseTick` after breathing: `onChangedBlock` of a new block.
+    BlockPosition,
     /// `tickEffects`, the end of `LivingEntity.baseTick`.
     Effects,
     ItemUse,
@@ -388,6 +392,7 @@ pub fn tick<H: PlayerBodyHooks>(
             && !frame.dead_or_dying,
         "unsupported Player body lifecycle"
     );
+    host.phase(PlayerBodyPhase::EnchantmentTick, m, world, body)?;
     let facts = m.body_move_facts(frame);
     let mut w = PlayerMoveWorld::new(world, &m.physical, entities, border, facts, host)?;
     entity_base::base_tick(&mut m.physical, &mut w, |s, w, source, amount| {
@@ -400,6 +405,8 @@ pub fn tick<H: PlayerBodyHooks>(
     w.host
         .phase(PlayerBodyPhase::WallAndBorder, m, w.world, body)?;
     breathe(m, &mut w)?;
+    w.host
+        .phase(PlayerBodyPhase::BlockPosition, m, w.world, body)?;
     extinguish(m, &mut w)?;
     w.host.phase(PlayerBodyPhase::Effects, m, w.world, body)?;
     w.host.phase(PlayerBodyPhase::ItemUse, m, w.world, body)?;
@@ -410,6 +417,7 @@ pub fn tick<H: PlayerBodyHooks>(
         (body.swim_amount - 0.09).max(0.)
     };
     w.host.phase(PlayerBodyPhase::Equipment, m, w.world, body)?;
+    w.facts.movement_efficiency = m.attributes.movement_efficiency;
     if body.swinging {
         body.swing_time += 1;
         if body.swing_time >= 6 + m.controls.extra_swing_ticks {

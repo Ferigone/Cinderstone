@@ -299,7 +299,7 @@ impl MainMotionHooks<'_> {
         Ok(())
     }
 }
-fn emit_motion_broadcast(
+pub(super) fn emit_motion_broadcast(
     registry: &EntityRegistry,
     events: &broadcast::Sender<PlayerEvent>,
     actor: &EntityPhysicalState,
@@ -547,8 +547,7 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         _: BlockPos,
     ) -> Result<()> {
         self.validate(state)?;
-        // Equipment was read from the actual menu before movement. No active
-        // enchantment/location-effect producer exists in this native profile.
+        // BodyHooks runs the location effects of the equipment after this check.
         self.gameplay.require_supported_floor()
     }
     fn fall_particles(
@@ -935,6 +934,7 @@ impl Server {
             },
             &self.entity_events,
         );
+        self.freeze_discs_locked(&mut world, &mut players, game_time, border);
         // A lethal fall is found by the packet that lands.
         self.process_deaths_locked(&mut world, &mut players, game_time, border);
         result

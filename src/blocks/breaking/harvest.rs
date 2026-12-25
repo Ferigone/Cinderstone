@@ -8,7 +8,7 @@ use crate::entity::Position;
 use crate::geometry::Vec3;
 use crate::inventory::ItemStack;
 use crate::item_entity::ItemState;
-use crate::loot::enchant::item_enchantment_level;
+use crate::loot::enchant::{item_enchantment_level, item_enchantments};
 use crate::loot::facts::{facts, Kind};
 use crate::loot::function::{max_damage, set_damage_value};
 use crate::loot::predicate::stack_item_id;
@@ -127,7 +127,10 @@ pub fn drop_resources(
     sequences: &mut RandomSequences,
 ) -> Result<Drops> {
     let block = block_facts(source.state)?;
-    if block.after_break == AfterBreak::Infested && source.do_tile_drops {
+    let quiet = item_enchantments(&source.tool, false)?
+        .iter()
+        .any(|(name, _)| in_tag(Kind::Enchantment, "minecraft:prevents_infested_spawns", name));
+    if block.after_break == AfterBreak::Infested && source.do_tile_drops && !quiet {
         bail!("{} releases a silverfish, which has no entity owner", block.name);
     }
     if block.overrides("getDrops") == Some("MovingPistonBlock") {

@@ -10,6 +10,7 @@ use crate::combat::attributes::{
 use crate::effects::attribute_instance::{AttributeInstance, Modifier, Operation};
 use crate::effects::definitions::BUILTIN_ATTRIBUTE_SPECS;
 use crate::equipment::{equipment_matches, EquipmentSlot, PlayerEquipment};
+use crate::inventory::ItemStack;
 use crate::protocol::{Packet, Writer};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,16 @@ impl SavedAttribute {
 }
 
 type Instance = AttributeInstance<Definition, Key>;
+
+/// A slot whose stack was replaced. Java starts and stops the location effects
+/// of the stacks once for each of their modifiers.
+#[derive(Clone, Debug)]
+pub struct ReplacedStack {
+    pub slot: EquipmentSlot,
+    pub old: ItemStack,
+    pub old_modifiers: usize,
+    pub new_modifiers: usize,
+}
 
 pub struct PlayerAttributes {
     instances: BTreeMap<i32, Instance>,
@@ -205,7 +216,7 @@ impl PlayerAttributes {
         &mut self,
         last: &mut PlayerEquipment,
         current: &PlayerEquipment,
-    ) -> Result<bool> {
+    ) -> Result<Vec<ReplacedStack>> {
         let mut changed = Vec::new();
         for slot in EquipmentSlot::ALL {
             if !equipment_matches(last.get(slot), current.get(slot))? {
@@ -223,8 +234,14 @@ impl PlayerAttributes {
                 }
             }
         }
-        let any = !changed.is_empty();
-        for (slot, _, new) in changed {
+        let mut replaced = Vec::new();
+        for (slot, old, new) in changed {
+            replaced.push(ReplacedStack {
+                slot,
+                old: last.get(slot).clone(),
+                old_modifiers: old.len(),
+                new_modifiers: new.len(),
+            });
             for (id, modifier) in new {
                 if let Some(attribute) = PlayerAttribute::from_id(id) {
                     self.put_modifier(attribute, modifier, false);
@@ -232,7 +249,7 @@ impl PlayerAttributes {
             }
             last.set(slot, current.get(slot).clone());
         }
-        Ok(any)
+        Ok(replaced)
     }
 
     /// `getAttributesToUpdate`, cleared as `refreshDirtyAttributes` does.
@@ -359,9 +376,10 @@ mod tests {
             let mut last = PlayerEquipment::default();
             let item = format!("minecraft:{item}");
             let equipment = worn(slot, &item, &format!("minecraft:{enchantment}"), level);
-            assert!(attributes.change_equipment(&mut last, &equipment).unwrap());
+            let replaced = attributes.change_equipment(&mut last, &equipment).unwrap();
+            assert_eq!(replaced.iter().map(|stack| stack.slot).collect::<Vec<_>>(), [slot]);
             assert_eq!(attributes.value(attribute), expected, "{enchantment}");
-            assert!(!attributes.change_equipment(&mut last, &equipment).unwrap());
+            assert!(attributes.change_equipment(&mut last, &equipment).unwrap().is_empty());
             attributes.change_equipment(&mut last, &PlayerEquipment::default()).unwrap();
             assert_eq!(attributes.value(attribute), base, "{enchantment}");
         }
