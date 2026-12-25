@@ -26,7 +26,8 @@ player, or when the state of the victim is on loan to the running tick. Queued
 hits are applied before the health packet of the same tick. Deaths are processed
 where the world is at hand: after the body tick, after a movement packet, after
 the falling-block phase and after an attack or `/kill`. A dead player has no body
-tick. Its movement, digging, item use, attacks and menu clicks are ignored; chat
+tick, but its food, time statistics and private health and experience packets go on
+until the respawn. Its movement, digging, item use, attacks and menu clicks are ignored; chat
 and the respawn button work.
 
 When the body vanishes, or at the respawn, the session forgets its entities and

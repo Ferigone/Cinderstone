@@ -91,6 +91,11 @@ impl MainExperienceRuntime {
     pub(super) fn begin_player_tick(&mut self, id: i32) {
         if let Some(delay) = self.pickup_delay.get_mut(&id) { if *delay > 0 { *delay -= 1; } }
     }
+    /// The new `ServerPlayer` of a respawn: no pickup delay, no last level-up
+    /// sound, and `restoreFrom` asks for the experience packet.
+    pub(super) fn start_new_life(&mut self, id: i32) {
+        self.pickup_delay.remove(&id); self.last_level_up.remove(&id); self.last_sent_experience.insert(id, -1);
+    }
     pub(super) fn forget_player(&mut self, id: i32) {
         self.pickup_delay.remove(&id); self.last_level_up.remove(&id); self.last_sent_experience.remove(&id);
         for orb in self.orbs.values_mut() { orb.seen.remove(&id); }
@@ -453,6 +458,25 @@ impl RuntimeItemHost for OrbServices<'_> {
     fn discarded(&mut self, _: &EntityPhysicalState, _: &ItemStack, _: i32) -> Result<()> { bail!("XP must not use ItemEntity discard hooks") }
 }
 
+fn following_player(p: &PlayerState) -> Option<FollowingPlayer> {
+    let dimensions = player_physics::player_dimensions(p.metadata.pose, 1.).ok()?;
+    Some(FollowingPlayer { entity_id: p.entity_id, position: Vec3::new(p.position.x,p.position.y,p.position.z),
+        eye_height: dimensions.eye_height, spectator: p.gamemode == 3,
+        dead: !matches!(p.entity_data.get(9),Some(MetadataValue::Float(v))if *v>0.) })
+}
+/// `EntityGetter.getNearestPlayer`: only spectators are left out. A dead player
+/// stays in the level until the body vanishes, and the orb then drops the target.
+fn nearest_player(registry: &EntityRegistry, at: Vec3, radius: f64) -> Option<FollowingPlayer> {
+    let mut distance = radius*radius; let mut result = None;
+    for p in registry.snapshot().iter().filter(|p| !p.removed) {
+        if let Some(p) = following_player(p).filter(|p| !p.spectator) {
+            let d = p.position.subtract(at).length_squared();
+            if d < distance { distance=d; result=Some(p); }
+        }
+    }
+    result
+}
+
 struct OrbWorld<'a> {
     world: &'a mut WorldBackend,
     services: OrbServices<'a>,
@@ -464,11 +488,7 @@ impl<'w> OrbWorld<'w> {
         RuntimeItemWorld::new_experience_orb(self.world, s, random, &mut self.services, self.facts, &[])
     }
     fn following(&self, id: i32) -> Option<FollowingPlayer> {
-        let p = self.services.hooks.registry.get(id)?;
-        let dimensions = player_physics::player_dimensions(p.metadata.pose, 1.).ok()?;
-        Some(FollowingPlayer { entity_id: id, position: Vec3::new(p.position.x,p.position.y,p.position.z),
-            eye_height: dimensions.eye_height, spectator: p.gamemode == 3,
-            dead: !matches!(p.entity_data.get(9),Some(MetadataValue::Float(v))if *v>0.) })
+        following_player(self.services.hooks.registry.get(id)?)
     }
 }
 impl ExperienceOrbWorld for OrbWorld<'_> {
@@ -495,14 +515,7 @@ impl ExperienceOrbWorld for OrbWorld<'_> {
         mc121_rust::item_entity::move_towards_closest_space(&mut orb.physical, point, &mut provider)
     }
     fn nearest_player(&mut self, orb: &ExperienceOrbState, radius: f64) -> Result<Option<FollowingPlayer>> {
-        let mut distance = radius*radius; let mut result = None;
-        for p in self.services.hooks.registry.snapshot() {
-            if let Some(p) = self.following(p.entity_id).filter(|p| !p.spectator && !p.dead) {
-                let d = p.position.subtract(orb.position_vec()).length_squared();
-                if d < distance { distance=d; result=Some(p); }
-            }
-        }
-        Ok(result)
+        Ok(nearest_player(&self.services.hooks.registry, orb.position_vec(), radius))
     }
     fn player(&mut self, id: i32) -> Result<Option<FollowingPlayer>> { Ok(self.following(id)) }
     fn merge_neighbours(&mut self, orb: &mut ExperienceOrbState) -> Result<()> {
@@ -632,11 +645,96 @@ impl LivePlayers {
             &mut self.player_lifecycle,&self.containers,
             self.player_random.get_mut(&id).context("XP player random missing")?,events)
     }
-    pub(super) fn pickup_native_experience_for_player(&mut self,id:i32,physical:&EntityPhysicalState,
+    /// `Player.aiStep` touches one random orb of those in reach. The draw is
+    /// also made for a single orb and while the pickup delay runs.
+    pub(super) fn touch_one_experience_orb(&mut self,orbs:&[EntityHandle],id:i32,physical:&EntityPhysicalState,
         events:&broadcast::Sender<PlayerEvent>)->Result<()> {
-        let runtime=&self.experience_runtime;
-        let candidates=self.item_runtime.query_experience_orbs(physical.bounds.inflate(Vec3::new(1.,0.5,1.)),|h|Ok(runtime.bounds(h)))?;
-        for handle in candidates {self.pickup_one_native_experience(handle,id,physical,events)?;}
+        if orbs.is_empty() {return Ok(());}
+        let random=self.player_random.get_mut(&id).context("XP player random missing")?;
+        let chosen=random.next_bounded_i32(i32::try_from(orbs.len())?)? as usize;
+        self.pickup_one_native_experience(orbs[chosen],id,physical,events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc121_rust::{entity::PlayerProfile, world_rules::WorldRules};
+
+    const AT: Position = Position { x: 0.5, y: 64., z: 0.5, yaw: 0., pitch: 0., on_ground: true };
+    fn player(id: i32, name: &str, x: f64) -> PlayerState {
+        PlayerState::new(id, PlayerProfile::offline(name).unwrap(), Position { x, ..AT }).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_player_touches_one_random_orb_a_tick() -> Result<()> {
+        let capture = fixtures(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json")).await?;
+        let (events, _receiver) = broadcast::channel(16);
+        let mut players = LivePlayers::new(LegacyRandomSource::new(1), LegacyRandomSource::new(2),
+            WorldContext::new(capture.dimension_facts, WorldRules::default(), WeatherState::default()), 2, true, events.clone());
+        let mut player = player(42, "Collector", 0.5);
+        player.gamemode = 0;
+        let lifecycle = PlayerLifecycle::new("minecraft:overworld", 0)?;
+        players.player_motion_runtime.register_native(&player, &lifecycle, &Default::default(), Vec3::ZERO, [0.1, 0.2, 0.3])?;
+        let physical = players.player_motion_runtime.physical(42).unwrap().clone();
+        let uuid = player.profile.uuid;
+        players.player_lifecycle.insert(uuid, lifecycle);
+        players.registry.register(player)?;
+        players.containers.insert(42, SharedContainer::new().0);
+        players.player_random.insert(42, LegacyRandomSource::new(9));
+        let mut random = LegacyRandomSource::new(3);
+        let saved = [(50, 1), (51, 2), (52, 4)].map(|(id, value)| {
+            let state = ExperienceOrbState::new(id, Vec3::new(0.5, 64., 0.5), value, &mut random).unwrap();
+            SavedExperienceOrb { state, random_state48: 5 }
+        });
+        players.experience_runtime = MainExperienceRuntime::restore(saved.to_vec(), &mut players.item_runtime)?;
+        let orbs = players.experience_runtime.orbs.values().map(|orb| orb.handle.unwrap()).collect::<Vec<_>>();
+        let mut expected = LegacyRandomSource::new(9);
+
+        let chosen = expected.next_bounded_i32(3)? as usize;
+        players.touch_one_experience_orb(&orbs, 42, &physical, &events)?;
+        assert_eq!(players.player_lifecycle[&uuid].experience.total, [1, 2, 4][chosen]);
+        assert!(players.experience_runtime.bounds(orbs[chosen]).is_none());
+        assert_eq!(players.experience_runtime.count(), 2);
+
+        // During the pickup delay the draw is made, but no orb is taken.
+        let left = orbs.iter().copied().filter(|orb| *orb != orbs[chosen]).collect::<Vec<_>>();
+        expected.next_bounded_i32(2)?;
+        players.touch_one_experience_orb(&left, 42, &physical, &events)?;
+        expected.next_bounded_i32(1)?;
+        players.touch_one_experience_orb(&left[..1], 42, &physical, &events)?;
+        players.touch_one_experience_orb(&[], 42, &physical, &events)?;
+        assert_eq!(players.experience_runtime.count(), 2);
+        assert_eq!(players.player_random[&42].state48(), expected.state48());
+        Ok(())
+    }
+    #[test]
+    fn a_new_life_has_no_pickup_delay_and_plays_level_up_sounds_again() {
+        let mut runtime = MainExperienceRuntime::default();
+        for (id, tick) in [(1, 5_000), (2, 6_000)] {
+            runtime.initialize_player_cache(id);
+            runtime.pickup_delay.insert(id, 2);
+            runtime.last_level_up.insert(id, tick);
+        }
+        runtime.start_new_life(1);
+        assert_eq!((runtime.pickup_delay.get(&1), runtime.last_level_up_tick(1), runtime.last_sent_experience[&1]), (None, 0, -1));
+        assert_eq!((runtime.pickup_delay[&2], runtime.last_level_up_tick(2)), (2, 6_000));
+    }
+    #[test]
+    fn a_dead_player_still_is_the_nearest_until_the_body_vanishes() -> Result<()> {
+        let mut registry = EntityRegistry::default();
+        let mut dead = player(1, "Dead", 1.);
+        dead.entity_data.set(9, MetadataValue::Float(0.), false)?;
+        let mut spectator = player(2, "Spectator", 0.);
+        spectator.gamemode = 3;
+        for player in [dead.clone(), spectator, player(3, "Alive", 4.)] { registry.register(player)?; }
+        let nearest = |registry: &EntityRegistry, radius| nearest_player(registry, Vec3::new(0., 64., 0.5), radius);
+        let target = nearest(&registry, 8.).unwrap();
+        assert!(target.entity_id == 1 && target.dead);
+        dead.removed = true;
+        registry.replace(dead)?;
+        assert_eq!(nearest(&registry, 8.).unwrap().entity_id, 3);
+        assert!(nearest(&registry, 4.).is_none());
         Ok(())
     }
 }

@@ -643,6 +643,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                     let LivePlayers { item_runtime, experience_runtime, .. } = &mut *self.players;
                     item_runtime.native_pickup_candidates(pickup, |handle| Ok(experience_runtime.bounds(handle)))?
                 };
+                let mut orbs = Vec::new();
                 for handle in candidates {
                     match self.players.item_runtime.entity_kind(handle) {
                         Some(mc121_rust::runtime_entity_index::EntityKind::Item) => {
@@ -742,11 +743,12 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                             item_runtime.player_touch_item(handle, pickup, &mut host)?;
                         }
                         Some(mc121_rust::runtime_entity_index::EntityKind::ExperienceOrb) => {
-                            self.players.pickup_one_native_experience(handle, self.id, &m.physical, self.events)?;
+                            orbs.push(handle);
                         }
                         _ => {}
                     }
                 }
+                self.players.touch_one_experience_orb(&orbs, self.id, &m.physical, self.events)?;
                 Ok(())
             }
             PlayerBodyPhase::FinishPlayerTick => {

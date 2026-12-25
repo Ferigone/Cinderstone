@@ -115,7 +115,9 @@ impl Server {
         players.item_use_runtime.remove(id);
         players.item_use_runtime.register_native(&player)?;
         players.player_random.insert(id, random_seed::create_random()?);
-        *players.experience_runtime.last_sent_experience_mut(id)? = -1;
+        players.experience_runtime.start_new_life(id);
+        // Its criteria are recorded anew.
+        players.scoreboard_trackers.remove(&id);
         players.player_combat.players.insert(id, main_player_damage::PlayerCombatState::respawned());
         players.native_body_ready.remove(&id);
         players.flying.remove(&id);

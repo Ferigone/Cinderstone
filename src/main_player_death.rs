@@ -19,6 +19,7 @@ use mc121_rust::{
     },
     components::text::Component,
     item_entity::spawn_player_drop_with_factory,
+    loot::sequences::RandomSequences,
     living_entities::{
         death_loot::JAVA_INVENTORY_TO_MENU_SLOT,
         death_tick::{tick_death, DeathTickHost},
@@ -109,10 +110,13 @@ impl DeathHost<'_> {
     /// `LivingEntity.dropAllDeathLoot` for a player. The player loot table is
     /// empty, and `keepInventory` keeps the items and the experience.
     fn drop_everything(&mut self) -> Result<()> {
+        if self.rule("doMobLoot")? {
+            if let Some(sequences) = &mut self.players.random_sequences { roll_player_loot(sequences); }
+        }
         if self.rule("keepInventory")? { return Ok(()); }
         let id = self.id();
         let lifecycle = self.players.player_lifecycle.get(&self.player.profile.uuid).context("dead lifecycle missing")?;
-        let experience = lifecycle.experience.level.saturating_mul(7).min(100);
+        let experience = death_experience(lifecycle.experience.level);
         let inventory = self.players.containers.get(&id).context("dead inventory missing")?.clone();
         let stacks = inventory.read(|menu| {
             let mut stacks = Vec::new();
@@ -128,7 +132,7 @@ impl DeathHost<'_> {
             Ok(((), vec![]))
         });
         let position = self.player.position;
-        if (stacks.is_empty() && experience == 0) || !(f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y) {
+        if (stacks.is_empty() && experience <= 0) || !(f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y) {
             return clear();
         }
         let mut drop = self.players.certify_player_drop(self.world, self.player.profile.uuid, position,
@@ -150,6 +154,12 @@ impl DeathHost<'_> {
         clear()
     }
 }
+/// `Player.getBaseExperienceReward`. The product overflows for extreme levels,
+/// and a negative amount spawns no orb.
+fn death_experience(level: i32) -> i32 { level.wrapping_mul(7).min(100) }
+/// The table `entities/player` has no pools: a roll only creates its sequence.
+fn roll_player_loot(sequences: &mut RandomSequences) { sequences.get("minecraft:entities/player"); }
+
 impl ServerPlayerDeathHost for DeathHost<'_> {
     type Error = anyhow::Error;
     type Source = DamageSource;
@@ -340,6 +350,7 @@ impl DeathTickHost for BodyDecay<'_> {
 }
 impl LivePlayers {
     /// The tick of a dead player: no body, only the 20 ticks until it vanishes.
+    /// Food, time statistics and the private packets go on until the respawn.
     pub(super) fn tick_dead_player(&mut self, id: i32, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
         let uuid = self.registry.get(id).context("dead player missing")?.profile.uuid;
         if !self.combat(id)?.removed {
@@ -348,6 +359,62 @@ impl LivePlayers {
             self.update_equipment_attributes(id);
             self.with_registered_effects(id, events, |host| player_effects::refresh_dirty_attributes(host));
         }
-        self.send_player_health(id, events)
+        let ticked = self.tick_native_food_slice(id, events);
+        if ticked.is_err() { self.send_player_health(id, events)?; }
+        self.finish_native_experience_player_tick(id, events)?;
+        ticked
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc121_rust::{entity::PlayerProfile, player_stats::stat_key, world_rules::WorldRules};
+
+    #[tokio::test]
+    async fn a_dead_player_keeps_its_time_statistics_and_private_packets() -> Result<()> {
+        let capture = fixtures(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json")).await?;
+        let (events, mut sent) = broadcast::channel(64);
+        let mut players = LivePlayers::new(LegacyRandomSource::new(1), LegacyRandomSource::new(2),
+            WorldContext::new(capture.dimension_facts, WorldRules::default(), WeatherState::default()), 2, true, events.clone());
+        let id = 42;
+        let position = Position { x: 0.5, y: 64., z: 0.5, yaw: 0., pitch: 0., on_ground: true };
+        let mut player = PlayerState::new(id, PlayerProfile::offline("Dead")?, position)?;
+        player.gamemode = 0;
+        player.entity_data.set(9, MetadataValue::Float(0.), false)?;
+        let uuid = player.profile.uuid;
+        let mut lifecycle = PlayerLifecycle::new("minecraft:overworld", 0)?;
+        lifecycle.experience.total = 5;
+        players.player_motion_runtime.register_native(&player, &lifecycle, &Default::default(), Vec3::ZERO, [0.1, 0.2, 0.3])?;
+        players.player_food_runtime.register_native(&player, &lifecycle)?;
+        players.player_effects.insert(id, Default::default());
+        players.registry.register(player)?;
+        players.register_runtime_player(id, position, 1, LegacyRandomSource::new(9), uuid)?;
+        players.player_lifecycle.insert(uuid, lifecycle);
+        players.combat(id)?.removed = true;
+
+        for _ in 0..2 { players.tick_dead_player(id, &events)?; }
+        let stats = players.gameplay.stats_mut(uuid)?;
+        let ticks = |name: &str| stats.get(stat_key("minecraft:custom", &format!("minecraft:{name}")).unwrap());
+        assert_eq!([ticks("play_time"), ticks("total_world_time"), ticks("time_since_rest"), ticks("time_since_death")], [2, 2, 2, 0]);
+        let mut packets = Vec::new();
+        while let Ok(PlayerEvent::WorldAudience { recipients, packets: batch }) = sent.try_recv() {
+            assert_eq!(*recipients, [id]);
+            packets.extend(batch.iter().map(|packet| packet.id));
+        }
+        assert_eq!(packets, [0x5d, 0x5c], "health, then experience, once");
+        Ok(())
+    }
+    #[test]
+    fn death_experience_overflows_like_the_original() {
+        assert_eq!([0, 3, 14, 15, 1_000].map(death_experience), [0, 21, 98, 100, 100]);
+        assert!(death_experience(306_783_379) < 0);
+    }
+    #[test]
+    fn the_empty_player_table_creates_its_sequence_without_a_draw() {
+        let mut sequences = RandomSequences::new(42);
+        roll_player_loot(&mut sequences);
+        assert!(sequences.state("minecraft:entities/player").is_some());
+        assert!(!sequences.is_dirty());
     }
 }
