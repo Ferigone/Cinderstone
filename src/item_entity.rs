@@ -640,6 +640,33 @@ pub fn spawn_player_drop_with_factory(
     Ok(Some((item, entity_random)))
 }
 
+/// `new ItemEntity(level, x, y, z, stack)`: the level draws the velocity before
+/// the entity draws its UUID, bob offset and yaw. There is no pickup delay.
+pub fn spawn_at_with_factory(
+    entity_id: i32,
+    at: Vec3,
+    stack: ItemStack,
+    world_random: &mut impl RandomSource,
+    factory: impl FnOnce() -> Result<LegacyRandomSource>,
+) -> Result<(ItemState, LegacyRandomSource)> {
+    let x = world_random.next_f64() * 0.2 - 0.1;
+    let z = world_random.next_f64() * 0.2 - 0.1;
+    let mut entity_random = factory()?;
+    let uuid = random_uuid(&mut entity_random);
+    let bob_offset = entity_random.next_f32() * std::f32::consts::PI * 2f32;
+    let position = Position {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        yaw: entity_random.next_f32() * 360f32,
+        pitch: 0.,
+        on_ground: false,
+    };
+    let mut item = ItemState::new(entity_id, uuid, position, Vec3::new(x, 0.2, z), stack)?;
+    item.bob_offset = bob_offset;
+    Ok((item, entity_random))
+}
+
 fn spawn_player_drop_after_world_draws(
     entity_id: i32,
     drop: PlayerDrop,

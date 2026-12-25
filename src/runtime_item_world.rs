@@ -114,6 +114,15 @@ pub trait RuntimeItemHost {
         health: i32,
         causing_entity: Option<i32>,
     ) -> Result<()>;
+    /// ItemUtils.onContainerDestroyed: add one item entity for each stack at the
+    /// position of the destroyed item, before that item is removed.
+    fn contents_released(
+        &mut self,
+        _state: &EntityPhysicalState,
+        _stacks: Vec<ItemStack>,
+    ) -> Result<()> {
+        bail!("actual item entity creation owner is unavailable")
+    }
     /// Original level callback onRemove(DISCARDED), with removed=true, after the
     /// stack destruction hook. Remove spatial/tick registration synchronously;
     /// the current original item tick may still execute its remaining phases.
@@ -857,13 +866,17 @@ impl<R: RandomSource, H: RuntimeItemHost> ItemDamageWorld for RuntimeItemWorld<'
     }
     fn on_destroyed(
         &mut self,
-        _state: &mut EntityPhysicalState,
+        state: &mut EntityPhysicalState,
         stack: &mut ItemStack,
         _health: &mut i32,
     ) -> Result<()> {
-        // This mutates BlockItem's CONTAINER patch in place. ItemStack's
+        // This mutates the stack's component patch in place. ItemStack's
         // metadata reference and dirty slot 8 are deliberately untouched.
-        item_damage::apply_supported_destruction(stack)
+        let released = item_damage::apply_supported_destruction(stack)?;
+        if released.is_empty() {
+            return Ok(());
+        }
+        self.host.contents_released(state, released)
     }
     fn discarded(
         &mut self,

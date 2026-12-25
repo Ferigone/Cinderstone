@@ -1739,7 +1739,7 @@ impl Server {
             .players
             .write()
             .map_err(|_| anyhow!("player registry lock poisoned"))?;
-        players.simulate_native_entities_with_player_menus(&mut world, game_time, border, &self.entity_events, Some(&self.changes),
+        players.simulate_native_entities_with_player_menus(&mut world, game_time, border, &self.entity_events, Some(&self.changes), Some(&self.entities),
             |players, world, id| {
                 self.tick_native_furnace_menu_for_player_locked(world, players, id, game_time, border)?;
                 self.tick_native_stonecutter_menu_for_player_locked(world, players, id, game_time, border)?;

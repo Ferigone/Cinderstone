@@ -294,3 +294,53 @@ fn main_rain_requires_actual_owner_and_persistent_settled_source_before_tick() {
         .require_current_full((99, 99))
         .is_err());
 }
+
+#[test]
+fn a_burnt_shulker_box_leaves_its_contents_in_the_level() {
+    let fixture = corpus();
+    let query = fixture["scenes"].as_array().unwrap().iter().map(|scene| &scene["query"])
+        .find(|query| query["name"] == "clear_fire10").unwrap();
+    let (mut players, mut world, sender, mut receiver) = setup(query);
+    settle(&mut players, &mut world, &sender);
+    let at = vector(&query["position"]);
+    let mut contents = vec![2];
+    contents.extend(ItemStack::new(28, 5).unwrap().encode());
+    contents.extend(ItemStack::new(1, 64).unwrap().encode());
+    let mut stack = ItemStack::new(522, 1).unwrap();
+    stack.components.push(inventory::Component { type_id: 52, data: contents });
+    let position = Position { x: at.x, y: at.y, z: at.z, yaw: 0., pitch: 0., on_ground: false };
+    let mut item = ItemState::new(900, [2; 16], position, Vec3::ZERO, stack).unwrap();
+    item.remaining_fire_ticks = 20;
+    item.health = 1;
+    players.item_runtime.insert_item(item, LegacyRandomSource::new(1)).unwrap();
+    while receiver.try_recv().is_ok() {}
+
+    let counter = AtomicI32::new(1000);
+    let mut level_random = players.item_runtime.world_random_mut().clone();
+    players.simulate_native_entities_with_player_menus(&mut world, 1, CollisionBorder::default(), &sender,
+        None, Some(&counter), |_, _, _| Ok(()), |_, _, _| bail!("no falling block")).unwrap();
+
+    assert_eq!(counter.load(Ordering::Relaxed), 1002);
+    assert!(players.item_runtime.item(900).is_none());
+    for (id, item_id, count) in [(1000, 28, 5), (1001, 1, 64)] {
+        let released = players.item_runtime.item(id).unwrap();
+        assert_eq!((released.stack.item_id, released.stack.count), (item_id, count));
+        assert_eq!(released.position_vec(), at);
+        let velocity = Vec3::new(level_random.next_f64() * 0.2 - 0.1, 0.2, level_random.next_f64() * 0.2 - 0.1);
+        assert_eq!(released.velocity, velocity);
+        // It belongs to the next pass over the entities.
+        assert_eq!((released.tick_count, released.pickup_delay, released.health), (0, 0, 5));
+    }
+    assert_eq!(players.item_runtime.world_random_mut().state48(), level_random.state48());
+    let mut order = Vec::new();
+    while let Ok(event) = receiver.try_recv() {
+        let PlayerEvent::Item(event) = event else { continue };
+        match &*event {
+            RuntimeEntityEvent::Update { snapshot, .. } => order.push((snapshot.entity.entity_id, true)),
+            RuntimeEntityEvent::Removed { entity_id, .. } => order.push((*entity_id, false)),
+            _ => {}
+        }
+    }
+    order.retain(|(id, _)| *id >= 900);
+    assert_eq!(order, [(1000, true), (1001, true), (900, false)]);
+}

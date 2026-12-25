@@ -7,6 +7,7 @@ use crate::{
     entity_base::BaseDamage,
     entity_state::EntityPhysicalState,
     inventory::{self, ItemStack},
+    protocol::Reader,
 };
 use anyhow::{bail, Result};
 use serde::Deserialize;
@@ -184,32 +185,54 @@ pub fn is_proved_no_op_destruction(stack: &ItemStack) -> bool {
     destruction_hook(id).is_some_and(ItemDestructionHook::is_base_no_op)
 }
 
-/// The bounded original destruction dispatch. BlockItem's absent-CONTAINER
-/// branch performs an in-place set(CONTAINER,EMPTY), then skips dropping because
-/// the previous value was null. No metadata setter or world/RNG call occurs.
-pub fn apply_supported_destruction(stack: &mut ItemStack) -> Result<()> {
+const BUNDLE_CONTENTS: i32 = 30;
+const CONTAINER: i32 = 52;
+
+/// The stream codecs of both components: a count and that many stacks.
+fn stored_stacks(bytes: &[u8]) -> Result<Vec<ItemStack>> {
+    let mut reader = Reader::new(bytes);
+    let mut stacks = Vec::new();
+    for _ in 0..reader.varint()? {
+        let (stack, used) = ItemStack::decode(reader.remaining())?;
+        reader.bytes(used)?;
+        if !stack.is_empty() {
+            stacks.push(stack);
+        }
+    }
+    reader.finish()?;
+    Ok(stacks)
+}
+
+/// The original destruction dispatch. Returns the stacks which the caller hands
+/// to `ItemUtils.onContainerDestroyed`, in order. BlockItem sets CONTAINER to
+/// EMPTY even when it was absent, BundleItem only replaces a present value.
+/// Both mutate the stack in place, without a metadata setter.
+pub fn apply_supported_destruction(stack: &mut ItemStack) -> Result<Vec<ItemStack>> {
     let id = if stack.is_empty() { 0 } else { stack.item_id };
     let Some(hook) = destruction_hook(id) else {
         bail!("unknown item destruction target {id}");
     };
     if hook.is_base_no_op() {
-        return Ok(());
+        return Ok(vec![]);
     }
-    if hook.declaring_class == "cso" && stack.effective_component_bytes(52).is_none() {
-        stack.components.retain(|component| component.type_id != 52);
-        stack.removed_components.retain(|id| *id != 52);
-        stack.components.push(inventory::Component {
-            type_id: 52,
-            data: vec![0],
-        });
-        stack.normalize_patch();
-        return Ok(());
-    }
-    bail!(
-        "unported item destruction hook {} for {}",
-        hook.declaring_class,
-        hook.item_name
-    )
+    let type_id = match hook.declaring_class.as_str() {
+        "cso" => CONTAINER,
+        "csw" => BUNDLE_CONTENTS,
+        class => bail!("unported item destruction hook {class} for {}", hook.item_name),
+    };
+    let released = match stack.effective_component_bytes(type_id) {
+        Some(bytes) => stored_stacks(bytes)?,
+        None if type_id == BUNDLE_CONTENTS => return Ok(vec![]),
+        None => vec![],
+    };
+    stack.components.retain(|component| component.type_id != type_id);
+    stack.removed_components.retain(|id| *id != type_id);
+    stack.components.push(inventory::Component {
+        type_id,
+        data: vec![0],
+    });
+    stack.normalize_patch();
+    Ok(released)
 }
 
 #[cfg(test)]

@@ -169,41 +169,58 @@ fn original_destruction_dispatch_and_exact_supported_stack_mutations() {
             .decode(wire.as_str().unwrap())
             .unwrap()
     };
-    let mut supported = 0;
     let mut mutated = 0;
-    let mut deferred = 0;
     for row in facts["items"].as_array().unwrap() {
-        let before = decode(&row["stack_wire_before"]);
-        let mut stack = ItemStack::decode_exact(&before).unwrap();
+        let mut stack = ItemStack::decode_exact(&decode(&row["stack_wire_before"])).unwrap();
         let is_base = row["declaring_class"] == "cul";
         assert_eq!(is_proved_no_op_destruction(&stack), is_base);
-        let allowed = is_base
-            || (row["declaring_class"] == "cso"
-                && row["default_stack_contains_container"] == false);
-        let result = apply_supported_destruction(&mut stack);
-        if allowed {
-            result.unwrap();
-            assert_eq!(
-                stack.encode(),
-                decode(&row["stack_wire_after"]),
-                "actual destruction stack {}",
-                row["item_name"]
-            );
-            supported += 1;
-            mutated += usize::from(!is_base);
-        } else {
-            assert!(
-                result.is_err(),
-                "unported destruction must fail {}",
-                row["item_name"]
-            );
-            assert_eq!(stack.encode(), before, "rejected hook mutated stack");
-            deferred += 1;
-        }
+        assert!(apply_supported_destruction(&mut stack).unwrap().is_empty());
+        assert_eq!(
+            stack.encode(),
+            decode(&row["stack_wire_after"]),
+            "actual destruction stack {}",
+            row["item_name"]
+        );
+        mutated += usize::from(row["stack_wire_before"] != row["stack_wire_after"]);
     }
-    assert_eq!((supported, mutated, deferred), (1300, 893, 33));
+    assert_eq!(mutated, 893);
     println!(
         "ITEM_DESTRUCTION_CONFORMANCE:{}",
-        json!({"ok":true,"original_registry_items":1333,"exact_supported_stack_states":supported,"in_place_container_mutations":mutated,"explicitly_deferred":deferred,"mismatches":0})
+        json!({"ok":true,"original_registry_items":1333,"in_place_container_mutations":mutated,"mismatches":0})
     );
+}
+
+#[test]
+fn destroyed_containers_and_bundles_release_their_stacks_in_order() {
+    let id = |name: &str| (0..1333).find(|id| inventory::item_name(*id).is_some_and(|item| item == name)).unwrap();
+    let stored = |stacks: &[ItemStack]| {
+        let mut data = vec![stacks.len() as u8];
+        stacks.iter().for_each(|stack| data.extend(stack.encode()));
+        data
+    };
+    let with = |name: &str, type_id, data| {
+        let mut stack = ItemStack::new(id(name), 1).unwrap();
+        stack.components.push(inventory::Component { type_id, data });
+        stack
+    };
+    let (dirt, stone) = (ItemStack::new(28, 5).unwrap(), ItemStack::new(1, 64).unwrap());
+    let inner = with("red_shulker_box", 52, stored(&[stone.clone()]));
+
+    // A box inside the box keeps its own contents.
+    let mut shulker = with("shulker_box", 52, stored(&[ItemStack::empty(), dirt.clone(), inner.clone()]));
+    assert_eq!(apply_supported_destruction(&mut shulker).unwrap(), [dirt.clone(), inner]);
+    assert_eq!(shulker, ItemStack::new(id("shulker_box"), 1).unwrap());
+    assert!(apply_supported_destruction(&mut shulker).unwrap().is_empty());
+
+    let mut bundle = with("bundle", 30, stored(&[stone.clone(), dirt.clone()]));
+    assert_eq!(apply_supported_destruction(&mut bundle).unwrap(), [stone, dirt.clone()]);
+    assert_eq!(bundle, ItemStack::new(id("bundle"), 1).unwrap());
+    // A bundle without the component stays without it, a block item gains it.
+    bundle.removed_components.push(30);
+    assert!(apply_supported_destruction(&mut bundle).unwrap().is_empty());
+    assert_eq!(bundle.removed_components, [30]);
+    // Any block item may hold a container component.
+    let mut block = with("stone", 52, stored(&[dirt.clone()]));
+    assert_eq!(apply_supported_destruction(&mut block).unwrap(), [dirt]);
+    assert_eq!(block.effective_component_bytes(52), Some(&[0][..]));
 }

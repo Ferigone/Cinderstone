@@ -10,6 +10,7 @@ struct DamageHost {
     events: Vec<Value>,
     damage_stacks: Vec<Vec<u8>>,
     discarded_stacks: Vec<Vec<u8>>,
+    released: Vec<ItemStack>,
     reject_damage: bool,
 }
 impl RuntimeItemHost for DamageHost {
@@ -37,6 +38,11 @@ impl RuntimeItemHost for DamageHost {
             .push(json!({"event":"minecraft:entity_damage", "health":health,
             "hurt_marked":state.hurt_marked, "removed":state.removed}));
         self.damage_stacks.push(stack.encode());
+        Ok(())
+    }
+    fn contents_released(&mut self, state: &EntityPhysicalState, stacks: Vec<ItemStack>) -> Result<()> {
+        assert!(!state.removed);
+        self.released.extend(stacks);
         Ok(())
     }
     fn discarded(&mut self, state: &EntityPhysicalState, stack: &ItemStack, _: i32) -> Result<()> {
@@ -325,44 +331,29 @@ fn concrete_damage_requires_real_host_effects_and_supported_removal_context() {
 }
 
 #[test]
-fn concrete_damage_rejects_unported_container_and_bundle_destruction() {
-    let dispatch: Value =
-        serde_json::from_str(include_str!("../fixtures/item-destroyed-facts.json")).unwrap();
-    let mut rejected = 0;
-    for fact in dispatch["items"].as_array().unwrap() {
-        if fact["declaring_class"] == "cul"
-            || (fact["declaring_class"] == "cso"
-                && !fact["default_stack_contains_container"].as_bool().unwrap())
-        {
-            continue;
-        }
-        let mut item = item(ItemStack::new(fact["item_id"].as_i64().unwrap() as i32, 1).unwrap());
+fn destroyed_shulker_box_hands_its_contents_to_the_host_before_removal() {
+    let shulker = |contents: &[u8]| {
+        let mut stack = ItemStack::new(522, 1).unwrap();
+        stack.components.push(crate::inventory::Component { type_id: 52, data: contents.to_vec() });
+        stack
+    };
+    let hurt = |stack: ItemStack, host: &mut DamageHost| {
+        let mut item = item(stack);
         let mut world = RuntimeWorld::Fixture(FlatWorld::new(0, 1, 10, 9, 39));
         let mut random = LegacyRandomSource::new(12345);
-        let mut host = DamageHost::default();
-        let mut provider = RuntimeItemWorld::new(
-            &mut world,
-            &item.physical,
-            &mut random,
-            &mut host,
-            facts(),
-            &[],
-        )
-        .unwrap();
-        let error = item_damage::hurt_item(
-            &mut item.physical,
-            &mut item.stack,
-            &mut item.health,
-            &mut DamageSourceFacts::default(),
-            5.,
-            &mut provider,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("unported item destruction hook"));
-        assert!(!item.removed);
-        assert_eq!(host.events.len(), 1);
-        assert!(host.discarded_stacks.is_empty());
-        rejected += 1;
-    }
-    assert_eq!(rejected, 33);
+        let mut provider =
+            RuntimeItemWorld::new(&mut world, &item.physical, &mut random, host, facts(), &[]).unwrap();
+        item_damage::hurt_item(&mut item.physical, &mut item.stack, &mut item.health,
+            &mut DamageSourceFacts::default(), 5., &mut provider)
+    };
+    let mut host = DamageHost::default();
+    let mut contents = vec![1];
+    contents.extend(ItemStack::new(1, 3).unwrap().encode());
+    assert!(hurt(shulker(&contents), &mut host).unwrap());
+    assert_eq!(host.released, [ItemStack::new(1, 3).unwrap()]);
+    assert_eq!(host.discarded_stacks, [ItemStack::new(522, 1).unwrap().encode()]);
+    // An empty one needs no owner for new entities.
+    let mut host = DamageHost::default();
+    assert!(hurt(shulker(&[0]), &mut host).unwrap());
+    assert!(host.released.is_empty());
 }

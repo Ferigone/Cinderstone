@@ -16,13 +16,17 @@ use crate::{
     metadata::MetadataValue,
     player_inventory::SharedContainer,
     protocol::Packet,
+    random::LegacyRandomSource,
     runtime_entities::{EffectDelivery, PickupPlayer, RuntimeEntityHost, RuntimeEntityQuerySound},
     runtime_entity_index::EntityHandle,
     runtime_item_world::RuntimeItemEffect,
     runtime_world::RuntimeWorld,
 };
 use anyhow::{ensure, Context, Result};
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicI32, Ordering},
+};
 
 /// These methods have no default no-op implementations. The embedding runtime
 /// must execute its actual callbacks or explicitly return an unsupported error.
@@ -129,6 +133,7 @@ pub struct RuntimeInventoryHost<'a, H: RuntimeGameplayHooks + ?Sized> {
     external_menu_player: Option<i32>,
     external_menu_sync: Option<ExternalMenuSync<'a, H>>,
     world_callbacks: Option<RuntimeInventoryWorldCallbacks<H>>,
+    entity_counter: Option<&'a AtomicI32>,
 }
 
 impl<'a, H: RuntimeGameplayHooks + ?Sized> RuntimeInventoryHost<'a, H> {
@@ -144,7 +149,13 @@ impl<'a, H: RuntimeGameplayHooks + ?Sized> RuntimeInventoryHost<'a, H> {
             external_menu_player: None,
             external_menu_sync: None,
             world_callbacks: None,
+            entity_counter: None,
         }
+    }
+    /// The level's counter of entity IDs. It holds the next unused one.
+    pub fn with_entity_counter(mut self, counter: Option<&'a AtomicI32>) -> Self {
+        self.entity_counter = counter;
+        self
     }
     pub fn with_world_callbacks(mut self, callbacks: RuntimeInventoryWorldCallbacks<H>) -> Self {
         self.world_callbacks = Some(callbacks);
@@ -284,6 +295,14 @@ impl<H: RuntimeGameplayHooks + ?Sized> RuntimeEntityHost for RuntimeInventoryHos
         let callback = self.world_callbacks.as_ref()
             .context("actual inventory rain owner is not attached")?.rain_exposure;
         callback(&mut *self.hooks, world, state)
+    }
+    fn new_entity(&mut self) -> Result<(i32, LegacyRandomSource)> {
+        let counter = self.entity_counter.context("actual entity ID counter is not attached")?;
+        let random = crate::random_seed::create_random()?;
+        let id = counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
+            .map_err(|_| anyhow::anyhow!("entity ID space exhausted"))?;
+        Ok((id, random))
     }
     fn level_player_tick(&mut self, player: EntityHandle) -> Result<()> {
         self.hooks.level_player_tick(player)?;
