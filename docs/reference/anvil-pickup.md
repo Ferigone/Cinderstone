@@ -47,7 +47,7 @@ not open a replacement menu or borrow an invented anvil world/repair/XP host.
 
 `preflight_anvil_pickup(players,id,candidate)` requires the actual active anvil
 and captured binding to agree on player ID/UUID, position, dimension and window.
-It certifies the alive creative Overworld, unmounted admitted native-body and
+It certifies the alive Overworld, unmounted admitted native-body and
 default-effect profile against actual player/lifecycle/body owners, together
 with Main's supported empty-criteria gameplay floor. It deliberately performs
 no current-block/reach check: even a removed anvil receives the immediate

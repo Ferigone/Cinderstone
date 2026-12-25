@@ -15,6 +15,7 @@ use mc121_rust::{
     container_workstation_anvil::{AnvilMenuAction, AnvilMenuHost, AnvilMenuToken, AnvilPhase},
     inventory::{self, ItemStack, PlayerInventory},
     nbt::{JavaString, Tag},
+    player_data::ExperienceData,
     protocol::Reader,
     random::LegacyRandomSource,
     workstations::{
@@ -204,13 +205,30 @@ impl NativeAnvilEvent {
     }
 }
 
+/// The world as it is without the block edit of a take, or what that edit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AnvilWear {
+    /// The edit has no owner, so the anvil keeps its state.
+    Unavailable,
+    /// The next wear draw may change the block.
+    Ready,
+    Damaged(u32),
+    Destroyed,
+}
+
+/// The draw of `AnvilMenu.onTake` with its chance of 12 percent.
+pub(super) fn wears(random: &mut LegacyRandomSource) -> bool {
+    random.next_f32() < 0.12
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct NativeAnvilStage {
     pub(super) inventory: PlayerInventory,
     pub(super) player_random: LegacyRandomSource,
     pub(super) instabuild: bool,
-    pub(super) experience_level: i32,
+    pub(super) experience: ExperienceData,
     pub(super) block: u32,
+    pub(super) wear: AnvilWear,
     pub(super) events: Vec<NativeAnvilEvent>,
 }
 
@@ -437,8 +455,9 @@ impl<'a> NativeAnvilHost<'a> {
         inventory: PlayerInventory,
         player_random: LegacyRandomSource,
         instabuild: bool,
-        experience_level: i32,
+        experience: ExperienceData,
         block: u32,
+        wear: AnvilWear,
         _gameplay: NativeAnvilGameplayCertificate,
         publish: impl FnOnce(NativeAnvilStage, AnvilMenuToken, AnvilMenuAction) -> Result<()> + 'a,
     ) -> Result<Self> {
@@ -447,7 +466,7 @@ impl<'a> NativeAnvilHost<'a> {
             "native anvil requires its actual external Overworld binding"
         );
         ensure!(
-            experience_level >= 0,
+            experience.level >= 0,
             "invalid actual player experience level"
         );
         require_anvil_inventory_context(&inventory)?;
@@ -459,8 +478,9 @@ impl<'a> NativeAnvilHost<'a> {
                 inventory,
                 player_random,
                 instabuild,
-                experience_level,
+                experience,
                 block,
+                wear,
                 events: Vec::new(),
             },
             phase: None,
@@ -473,6 +493,17 @@ impl<'a> NativeAnvilHost<'a> {
             self.prepared.is_some(),
             "anvil callback requires a detached source action"
         );
+        Ok(())
+    }
+    fn stage_wear(&mut self, wear: AnvilWear, block: u32) -> Result<()> {
+        self.require_staged()?;
+        if self.stage.wear == AnvilWear::Unavailable {
+            super::main_world_interactions::report_once("anvil_wear_unavailable", "the edit of the worn anvil has no owner");
+            return Ok(());
+        }
+        ensure!(self.stage.wear == AnvilWear::Ready, "an anvil wears only once in one action");
+        self.stage.wear = wear;
+        self.stage.block = block;
         Ok(())
     }
     fn require_phase(phase: &AnvilPhase) -> Result<()> {
@@ -532,25 +563,27 @@ impl AnvilWorldAccess for NativeAnvilHost<'_> {
         Ok(super::main_anvil_dispatch::is_anvil(*state))
     }
     fn player_random_next_float(&mut self) -> Result<f32> {
-        // Creative source short-circuits before this wear draw. Even though
-        // the actual player stream is captured, survival wear is not admitted.
-        bail!("native anvil wear requires actual noncreative player/world ownership")
+        self.require_staged()?;
+        Ok(self.stage.player_random.next_f32())
     }
-    fn damaged_state(&self, _: &u32) -> Result<Option<u32>> {
-        bail!("native anvil wear-state mutation is outside the admitted creative profile")
+    fn damaged_state(&self, state: &u32) -> Result<Option<u32>> {
+        super::main_falling_block_damage::damaged_anvil_state(*state)
     }
     fn destroy_block_without_drop(&mut self) -> Result<()> {
-        bail!("native anvil destruction is outside the admitted creative profile")
+        self.stage_wear(AnvilWear::Destroyed, 0)
     }
-    fn set_block(&mut self, _: u32, _: i32) -> Result<()> {
-        bail!("native anvil block mutation is outside the admitted creative profile")
+    fn set_block(&mut self, state: u32, flags: i32) -> Result<()> {
+        ensure!(flags == 2, "anvil wear changed its block flags");
+        self.stage_wear(AnvilWear::Damaged(state), state)
     }
     fn level_event(&mut self, event: i32, data: i32) -> Result<()> {
         self.require_staged()?;
         ensure!(
-            self.stage.instabuild && event == 1030 && data == 0,
-            "native anvil world callback is outside the admitted creative finish path"
+            matches!(event, 1029 | 1030) && data == 0,
+            "native anvil world callback is outside the finish path"
         );
+        // An anvil that stays in the world must not sound destroyed.
+        let event = if self.stage.wear == AnvilWear::Unavailable { 1030 } else { event };
         let phase = self
             .phase
             .clone()
@@ -625,20 +658,11 @@ impl AnvilMenuHost for NativeAnvilHost<'_> {
     fn player(&self) -> Result<AnvilPlayer> {
         Ok(AnvilPlayer {
             instabuild: self.stage.instabuild,
-            experience_level: self.stage.experience_level,
+            experience_level: self.stage.experience.level,
         })
     }
-    fn preflight_menu_action(&mut self, action: AnvilMenuAction) -> Result<()> {
+    fn preflight_menu_action(&mut self, _: AnvilMenuAction) -> Result<()> {
         self.require_staged()?;
-        if matches!(
-            action,
-            AnvilMenuAction::Initialize | AnvilMenuAction::Rename | AnvilMenuAction::Click(_)
-        ) {
-            ensure!(
-                self.stage.instabuild,
-                "native anvil mutable action requires the actual admitted creative profile"
-            );
-        }
         require_anvil_inventory_context(&self.stage.inventory)
     }
     fn observe_menu_phase(&mut self, phase: &AnvilPhase) -> Result<()> {
@@ -677,8 +701,11 @@ impl AnvilMenuHost for NativeAnvilHost<'_> {
         self.stage.inventory.set_changed();
         Ok(())
     }
-    fn give_experience_levels(&mut self, _: i32, _: &AnvilPhase) -> Result<()> {
-        bail!("native anvil XP mutation requires the actual noncreative Player.giveExperienceLevels owner")
+    fn give_experience_levels(&mut self, delta: i32, phase: &AnvilPhase) -> Result<()> {
+        self.observe_menu_phase(phase)?;
+        ensure!(delta <= 0, "an anvil only takes levels");
+        mc121_rust::experience::take_experience_levels(&mut self.stage.experience, delta);
+        Ok(())
     }
     fn add_to_player_inventory(
         &mut self,
@@ -797,8 +824,9 @@ mod tests {
                     inventory,
                     player_random: LegacyRandomSource::new(2718),
                     instabuild: true,
-                    experience_level: 37,
+                    experience: ExperienceData { level: 37, total: 2500, progress: 0.25 },
                     block,
+                    wear: AnvilWear::Ready,
                     events: Vec::new(),
                 })),
                 fail_publish: Rc::new(RefCell::new(false)),
@@ -824,8 +852,9 @@ mod tests {
                 stage.inventory,
                 stage.player_random,
                 stage.instabuild,
-                stage.experience_level,
+                stage.experience,
                 stage.block,
+                stage.wear,
                 certificate,
                 move |next, _, _| {
                     ensure!(!*fail.borrow(), "fixture rejects all actual publication");
@@ -976,7 +1005,7 @@ mod tests {
         let actual = fixture.actual.borrow();
         assert_eq!(menu.carried().item_id, item("iron_sword", 1).item_id);
         assert_eq!(menu.carried().damage_value()?, 76); // two floor(250/4) repairs
-        assert_eq!(actual.experience_level, 37); // actual creative XP is read, unchanged
+        assert_eq!(actual.experience.level, 37); // actual creative XP is read, unchanged
         assert_eq!(
             actual.player_random.state48(),
             before.player_random.state48()
@@ -1013,6 +1042,84 @@ mod tests {
                 .get_times_changed()
                 .wrapping_add(counters.len() as i32)
         );
+        Ok(())
+    }
+
+    /// A survival player with both repair inputs in the anvil. `wears` selects
+    /// the outcome of the next draw of the player's stream.
+    fn paying(level: i32, wears: bool, name: &str) -> Result<(Fixture, AnvilMenu<NativeAnvilBinding>)> {
+        let mut fixture = Fixture::new()?;
+        {
+            let mut actual = fixture.actual.borrow_mut();
+            actual.instabuild = false;
+            actual.experience.level = level;
+            actual.block = inventory::item_default_block_state(item(name, 1).item_id).unwrap();
+            actual.player_random = (0..)
+                .map(LegacyRandomSource::new)
+                .find(|random| super::wears(&mut random.clone()) == wears)
+                .unwrap();
+        }
+        let mut menu = AnvilMenu::new(7, &fixture.host()?)?;
+        menu.initialize(&mut fixture.host()?)?;
+        for slot in [3, 0, 4, 1] {
+            fixture.take(&mut menu, slot)?;
+        }
+        Ok((fixture, menu))
+    }
+    fn level_events(stage: &NativeAnvilStage) -> Vec<i32> {
+        stage.events.iter().filter_map(|event| match event {
+            NativeAnvilEvent::LevelEvent { event, .. } => Some(*event),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn a_survival_take_costs_levels_and_one_draw() -> Result<()> {
+        let (mut fixture, mut menu) = paying(2, false, "anvil")?;
+        assert_eq!(menu.phase().level_cost, 2);
+        let mut random = fixture.actual.borrow().player_random.clone();
+        fixture.take(&mut menu, 2)?;
+        let actual = fixture.actual.borrow();
+        assert_eq!(menu.carried().damage_value()?, 76);
+        assert_eq!((actual.experience.level, actual.experience.total, actual.experience.progress), (0, 2500, 0.25));
+        random.next_f32();
+        assert_eq!(actual.player_random.state48(), random.state48());
+        assert_eq!((actual.wear, level_events(&actual)), (AnvilWear::Ready, vec![1030]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_result_beyond_the_level_stays_in_the_anvil() -> Result<()> {
+        let (mut fixture, mut menu) = paying(1, true, "anvil")?;
+        let random = fixture.actual.borrow().player_random.state48();
+        fixture.take(&mut menu, 2)?;
+        let actual = fixture.actual.borrow();
+        assert!(menu.carried().is_empty() && !menu.phase().result_preview.is_empty());
+        assert_eq!((actual.experience.level, actual.player_random.state48()), (1, random));
+        assert_eq!((actual.wear, level_events(&actual)), (AnvilWear::Ready, vec![]));
+        Ok(())
+    }
+
+    #[test]
+    fn wear_damages_the_anvil_and_destroys_the_last_state() -> Result<()> {
+        let state = |name: &str| inventory::item_default_block_state(item(name, 1).item_id).unwrap();
+        for (name, wear, block, event) in [
+            ("anvil", AnvilWear::Damaged(state("chipped_anvil")), state("chipped_anvil"), 1030),
+            ("chipped_anvil", AnvilWear::Damaged(state("damaged_anvil")), state("damaged_anvil"), 1030),
+            ("damaged_anvil", AnvilWear::Destroyed, 0, 1029),
+        ] {
+            let (mut fixture, mut menu) = paying(30, true, name)?;
+            fixture.take(&mut menu, 2)?;
+            let actual = fixture.actual.borrow();
+            assert_eq!((actual.wear, actual.block, level_events(&actual)), (wear, block, vec![event]), "{name}");
+        }
+        // Without an owner of the block edit the take itself still completes.
+        let (mut fixture, mut menu) = paying(30, true, "damaged_anvil")?;
+        let before = fixture.actual.borrow().block;
+        fixture.actual.borrow_mut().wear = AnvilWear::Unavailable;
+        fixture.take(&mut menu, 2)?;
+        let actual = fixture.actual.borrow();
+        assert_eq!((actual.experience.level, actual.block, level_events(&actual)), (28, before, vec![1030]));
         Ok(())
     }
 

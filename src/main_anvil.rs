@@ -5,7 +5,7 @@
 //! actual owner capabilities. Packet/drop callbacks retain their source order.
 use super::*;
 use crate::main_anvil_context::{
-    NativeAnvilBinding, NativeAnvilEvent, NativeAnvilGameplayCertificate, NativeAnvilHost,
+    AnvilWear, NativeAnvilBinding, NativeAnvilEvent, NativeAnvilGameplayCertificate, NativeAnvilHost,
     NativeAnvilStage,
 };
 use main_item_gameplay::MainItemGameplay;
@@ -15,6 +15,7 @@ use mc121_rust::{
     inventory::PlayerInventory,
     item_entity::{spawn_player_drop_with_factory, PlayerDrop},
     nbt::JavaString,
+    player_data::ExperienceData,
     player_stats::{DropStatEvent, PlayerStats},
     runtime_entities::{ItemBatchPublication, PreparedItemBatch},
     workstations::menu::{SyncEvent, WorkstationKind},
@@ -106,6 +107,15 @@ struct PreparedAnvilCommit<'a> {
     level_packets: BTreeMap<usize, Packet>,
     level_recipients: Arc<Vec<i32>>,
     prefix: Vec<Packet>,
+    /// Player.experience*, its next value and lastSentExp, if a take was paid.
+    experience: Option<(&'a mut ExperienceData, ExperienceData, &'a mut i32)>,
+    worn: bool,
+}
+/// The block edit that a wear draw below 12 percent makes.
+struct PreparedAnvilWear {
+    state: u32,
+    plan: mc121_rust::world_interactions::InteractionPlan,
+    detached: Vec<main_fluid_simulation::DetachedBlock>,
 }
 impl PreparedAnvilCommit<'_> {
     /// The retained actual UI has already been installed before this starts.
@@ -132,7 +142,14 @@ impl PreparedAnvilCommit<'_> {
             level_packets,
             level_recipients,
             prefix,
+            experience,
+            worn: _,
         } = self;
+        if let Some((current, next, last_sent)) = experience {
+            // ServerPlayer.giveExperienceLevels: the next doTick sends the packet.
+            *current = next;
+            *last_sent = -1;
+        }
         *player_random = next_player_random;
         entity_counter.store(next_entity_id, Ordering::Relaxed);
         publish(events, id, prefix);
@@ -328,8 +345,8 @@ impl Server {
             return Ok(());
         }
         if matches!(&request, AnvilRequest::Click(_) | AnvilRequest::Rename(_)) {
-            // The next tick retires a menu whose player left creative mode.
-            if players.registry.get(id).is_some_and(|player| player.gamemode != 1) {
+            // The next tick retires the menu of a new spectator.
+            if players.registry.get(id).is_some_and(|player| player.gamemode == 3) {
                 return Ok(());
             }
             main_anvil_dispatch::require_anvil_actor(players, id)?;
@@ -397,6 +414,61 @@ impl Server {
         result
     }
 
+    /// AnvilBlock.damage and setBlock with flags 2, or removeBlock for the last
+    /// state. `Err` leaves the anvil as it is.
+    fn prepare_anvil_wear(
+        &self,
+        world: &mut WorldBackend,
+        players: &mut LivePlayers,
+        position: (i32, i32, i32),
+        block: u32,
+        border: CollisionBorder,
+    ) -> Result<PreparedAnvilWear> {
+        use mc121_rust::world_interactions::InteractionEvent;
+        ensure!(!self.shutting_down.load(Ordering::Acquire), "the server is stopping");
+        let (state, flags) = main_falling_block_damage::damaged_anvil_state(block)?.map_or((0, 3), |state| (state, 2));
+        let source = players.entity_source.as_ref().context("native edit source is absent")?;
+        let mut plan = main_concrete_powder_placement::plan_edit_with_powder(
+            world, source, &players.block_runtime, position, state, flags, border)?;
+        let mut detached = Vec::new();
+        plan.events.retain(|event| match event {
+            InteractionEvent::DropResources { position, state } => {
+                detached.push(main_fluid_simulation::DetachedBlock { at: *position, state: *state, drops: None });
+                false
+            }
+            _ => true,
+        });
+        ensure!(!plan.has_required_hooks(), "the edit reaches an unsupported block callback");
+        players.prepare_required_native_source_edit(world, &plan)?;
+        players.world_interactions.can_append(plan.events.len())?;
+        Ok(PreparedAnvilWear { state, plan, detached })
+    }
+
+    /// The take is complete before this, so a refused edit is only reported.
+    fn commit_anvil_wear(
+        &self,
+        world: &mut WorldBackend,
+        players: &mut LivePlayers,
+        id: i32,
+        position: (i32, i32, i32),
+        wear: PreparedAnvilWear,
+        now: i64,
+        border: CollisionBorder,
+    ) {
+        let result = (|| -> Result<()> {
+            let committed = self.commit_world_interaction(world, players, id, wear.plan);
+            if world.block(position.0, position.1, position.2)? == wear.state {
+                players.fluid_drops.extend(wear.detached);
+            }
+            self.finish_block_phase(world, players, now, border)?;
+            ensure!(committed? == main_world_interactions::MainInteractionResult::Applied, "the block edit was refused");
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("{}", json!({"event":"anvil_wear_incomplete","position":position,"reason":format!("{error:#}")}));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_anvil_transaction(
         &self,
@@ -430,7 +502,7 @@ impl Server {
             .get(&player.profile.uuid)
             .context("anvil lifecycle missing")?;
         let instabuild = lifecycle.abilities.instant_build;
-        let experience_level = lifecycle.experience.level;
+        let experience = lifecycle.experience.clone();
         let (position, window) = opening.unwrap_or_else(|| {
             let held = retained.borrow();
             let open = held.as_ref().expect("retained anvil");
@@ -515,22 +587,47 @@ impl Server {
                 payload: fields.into_inner(),
             });
         }
+        // The draw is fixed as long as the player's stream is, so the edit it
+        // leads to is prepared before anything of the take can change.
+        let mut next_draw = players.player_random.get(&id).context("anvil actual player RNG missing")?.clone();
+        let mut prepared_wear = None;
+        let mut wear = AnvilWear::Ready;
+        if matches!(&request, Some(AnvilRequest::Click(_)))
+            && !instabuild
+            && main_anvil_dispatch::is_anvil(block)
+            && main_anvil_context::wears(&mut next_draw)
+        {
+            match self.prepare_anvil_wear(world, players, position, block, border) {
+                Ok(prepared) => prepared_wear = Some(prepared),
+                Err(_) => wear = AnvilWear::Unavailable,
+            }
+        }
+        let next_block = prepared_wear.as_ref().map(|prepared| prepared.state);
+        let mut worn = false;
         let LivePlayers {
             item_runtime,
             player_random,
+            player_lifecycle,
+            experience_runtime,
             gameplay,
             anvils,
             chunk_runtime,
             chunk_transports,
             ..
-        } = players;
+        } = &mut *players;
+        let actual_experience = &mut player_lifecycle
+            .get_mut(&player.profile.uuid)
+            .context("anvil lifecycle missing")?
+            .experience;
+        let last_sent_experience = experience_runtime.last_sent_experience_mut(id)?;
         let actual_random = player_random
             .get_mut(&id)
             .context("anvil actual player RNG missing")?;
         let next_player_random = actual_random.clone();
         let ready = Rc::new(RefCell::new(None));
         let ready_prepare = Rc::clone(&ready);
-        shared.transact_with_menu_commit(
+        let level = &mut *world;
+        let result = shared.transact_with_menu_commit(
             |canonical| {
                 // Closing transfers only the unchanged native sync baselines.
                 // Prepare it before native removal/adoption; publish it after.
@@ -550,17 +647,30 @@ impl Server {
                     inventory,
                     next_player_random,
                     instabuild,
-                    experience_level,
+                    experience.clone(),
                     block,
+                    wear,
                     certificate,
                     move |stage: NativeAnvilStage, _token, action| {
                         certificate.validate(gameplay)?;
                         gameplay.validate_active_player(id, player.profile.uuid)?;
+                        let paid = {
+                            let bits = |value: &ExperienceData| (value.level, value.total, value.progress.to_bits());
+                            bits(&stage.experience) != bits(&experience)
+                        };
                         ensure!(
                             stage.instabuild == instabuild
-                                && stage.experience_level == experience_level
-                                && stage.block == block,
-                            "anvil attempted an unowned XP/ability/block mutation"
+                                && (!instabuild || !paid),
+                            "anvil attempted an unowned XP/ability mutation"
+                        );
+                        let worn = match stage.wear {
+                            AnvilWear::Damaged(state) => Some(state),
+                            AnvilWear::Destroyed => Some(0),
+                            AnvilWear::Ready | AnvilWear::Unavailable => None,
+                        };
+                        ensure!(
+                            stage.block == worn.unwrap_or(block) && (worn.is_none() || worn == next_block),
+                            "anvil wear differs from its prepared block edit"
                         );
                         ensure!(
                             matches!(action, AnvilMenuAction::Close(_)) == close,
@@ -592,11 +702,10 @@ impl Server {
                                     ..
                                 } => {
                                     ensure!(
-                                        instabuild
-                                            && *event == 1030
+                                        (*event == 1030 || (*event == 1029 && worn == Some(0)))
                                             && *data == 0
                                             && *at == position,
-                                        "anvil requires the captured actual creative LevelEvent"
+                                        "anvil requires the captured actual LevelEvent"
                                     );
                                     level_packets.insert(
                                         index,
@@ -612,7 +721,7 @@ impl Server {
                         if !drop_order.is_empty() {
                             ensure!(rain_available, "anvil drop requires actual rain context");
                             chunk_runtime.certify_current_query_region(
-                                world,
+                                level,
                                 chunk_transports,
                                 &self.entity_events,
                                 now,
@@ -687,6 +796,9 @@ impl Server {
                             level_packets,
                             level_recipients,
                             prefix,
+                            experience: paid
+                                .then_some((actual_experience, stage.experience, last_sent_experience)),
+                            worn: worn.is_some(),
                         });
                         Ok(())
                     },
@@ -732,9 +844,14 @@ impl Server {
                 if !close {
                     anvils.menus.insert(id, open);
                 }
+                worn = prepared.worn;
                 prepared.commit(id, player.profile.uuid, &self.entity_events, canonical);
             },
-        )
+        );
+        if let (true, Some(wear)) = (worn, prepared_wear) {
+            self.commit_anvil_wear(world, players, id, position, wear, now, border);
+        }
+        result
     }
 }
 
@@ -817,6 +934,9 @@ mod tests {
         let expected_player_random = player_random.state48();
         let next_player_random = player_random.clone();
         let entity_counter = AtomicI32::new(97);
+        let mut experience = ExperienceData { level: 5, total: 60, progress: 0.5 };
+        let paid = ExperienceData { level: 2, ..experience.clone() };
+        let mut last_sent = 60;
         let prepared = PreparedAnvilCommit {
             items: runtime.prepare_items(vec![])?,
             player_random: &mut player_random,
@@ -832,6 +952,8 @@ mod tests {
             level_packets: BTreeMap::new(),
             level_recipients: Arc::new(vec![]),
             prefix: vec![],
+            experience: Some((&mut experience, paid.clone(), &mut last_sent)),
+            worn: false,
         };
         let (events, mut receiver) = broadcast::channel(16);
         let mut canonical = PlayerContainer::from_inventory(
@@ -845,6 +967,7 @@ mod tests {
             initial_counter.wrapping_add(1)
         );
         assert_eq!(entity_counter.load(Ordering::Relaxed), 97);
+        assert_eq!((experience.level, experience.total, experience.progress, last_sent), (paid.level, 60, 0.5, -1));
         assert_eq!(player_random.state48(), expected_player_random);
         assert_eq!(runtime.world_random_state48(), expected_world_random);
         assert!(receiver.try_recv().is_err());

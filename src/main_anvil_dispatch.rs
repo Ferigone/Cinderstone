@@ -24,8 +24,8 @@ pub(super) fn decode_anvil_rename(payload: &[u8]) -> Result<JavaString> {
     Ok(JavaString::from(name.as_str()))
 }
 
-/// Mutable production slice: actual native alive, unmounted creative player in
-/// the Overworld, with its real default-effect/body and equipped reach profile.
+/// Mutable production slice: actual native alive, unmounted player in the
+/// Overworld, with its real default-effect/body and equipped reach profile.
 /// A caller cannot manufacture this capability from a packet's creative flag.
 pub(super) fn require_anvil_actor(players: &LivePlayers, id: i32) -> Result<()> {
     let player = players.registry.get(id).context("anvil actor missing")?;
@@ -39,10 +39,6 @@ pub(super) fn require_anvil_actor(players: &LivePlayers, id: i32) -> Result<()> 
         .get(&player.profile.uuid)
         .context("anvil actual player lifecycle missing")?;
     main_player_motion_hooks::require_native_profile(player, lifecycle)?;
-    ensure!(
-        player.gamemode == 1,
-        "anvil level cost and wear have no owner for this game mode"
-    );
     let physical = players
         .player_motion_runtime
         .physical(id)
@@ -140,9 +136,8 @@ impl Server {
             return Ok(false);
         }
         ensure!((0..=1).contains(&hand), "invalid anvil interaction hand");
-        // The admitted runtime currently owns the actual creative/body slice.
-        // Broader player modes require their actual owners, never guessed flags.
-        if player.gamemode != 1 {
+        // A spectator's read-only view of the menu has no owner yet.
+        if player.gamemode == 3 {
             println!(
                 "{}",
                 json!({"event":"native_menu_unavailable","menu":"anvil","entity_id":id,"gamemode":player.gamemode})
@@ -171,9 +166,19 @@ impl Server {
         }
         players.require_current_native_source(&world)?;
         players.gameplay.require_supported_floor()?;
-        shared.read(|menu| {
+        if let Err(error) = shared.read(|menu| {
             main_anvil_context::require_anvil_inventory_context(&menu.inventory)
-        })??;
+        })? {
+            if !error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
+                && !error.is::<main_workstation_components::UnsupportedFoodIdentity>() {
+                return Err(error);
+            }
+            eprintln!("{}", json!({
+                "event":"native_menu_open_refused", "menu":"anvil", "entity_id":id,
+                "native_limit":"unsupported_inventory_stack", "reason":format!("{error:#}"),
+            }));
+            return Ok(true);
+        }
         // Resolve the actual source stat owner before any screen handoff. The
         // real native empty-criteria registry is held stable by these locks.
         let stat =
