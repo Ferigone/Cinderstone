@@ -246,12 +246,7 @@ impl MainDigHost<'_> {
             let retired = self.players.furnaces.prepare_removal_retirement(&snapshot, &retention)?;
             return Ok(Contents::Furnace { snapshot, retention, retired });
         }
-        let Some(kind) = native_block_entities::container_kind(state) else { return Ok(Contents::Nothing) };
-        ensure!(kind != native_block_entities::ContainerKind::Barrel
-            || inventory::block_state_property(state, "open").as_deref() == Some("false"),
-            "removing an open barrel is not supported");
-        // A spectator's menu is not in the opener counter.
-        ensure!(!self.players.native_containers.has_menu_at(at), "the container is open");
+        if native_block_entities::container_kind(state).is_none() { return Ok(Contents::Nothing) }
         Ok(Contents::Container(owners.prepare_container_removal(at, state, replacement)?
             .context("container removal keeps the block")?))
     }

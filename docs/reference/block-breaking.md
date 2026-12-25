@@ -60,9 +60,8 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 
 - `/gamemode spectator` is refused. The anvil can be used in creative mode only.
 - `can_place_on` is not evaluated, so adventure players cannot place blocks.
-- Not breakable: open barrels, containers with an open menu, infested blocks, the
-  dragon egg, and blocks with a block entity that has no native owner. Attacking a
-  note block does not play it.
+- Not breakable: infested blocks, the dragon egg, and blocks with a block entity
+  that has no native owner. Attacking a note block does not play it.
 - Vines, glow lichen, dripstone, mushrooms, sugar cane, cactus, snow layers and
   bells do not yet leave with their support.
 - Redstone torches, plants without static collision, and blocks that act on an

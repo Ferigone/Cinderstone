@@ -263,3 +263,119 @@ async fn drops_outside_the_build_height_fall_like_any_other() {
         assert!(orbs.iter().all(|orb| (64. ..65.).contains(&orb.position.y)));
     }
 }
+
+async fn fill(server: &Server, at: (i32, i32, i32), stacks: &[ItemStack]) {
+    let mut world = server.world.write().await;
+    let mut players = server.players.write().unwrap();
+    let WorldBackend::Fixture(flat) = &mut *world else { unreachable!() };
+    let owners = flat.native_block_entities_mut();
+    let before = owners.images();
+    let mut slots = vec![ItemStack::empty(); 27];
+    slots[..stacks.len()].clone_from_slice(stacks);
+    owners.write_slots(&mc121_rust::native_block_entities::ContainerKey(vec![at]), &slots).unwrap();
+    players.entity_source.as_mut().unwrap().observe_owned_container_change(&world, &before).unwrap();
+}
+async fn viewers(server: &Server, at: (i32, i32, i32)) -> usize {
+    match &*server.world.read().await {
+        WorldBackend::Fixture(flat) => {
+            let removal = flat.native_block_entities().prepare_container_removal(at,
+                flat.block(at.0, at.1, at.2), 0).unwrap().unwrap();
+            removal.viewers().len()
+        }
+        _ => unreachable!(),
+    }
+}
+fn counts(stacks: impl IntoIterator<Item = ItemStack>, name: &str) -> i32 {
+    let id = stack(name, 1).item_id;
+    stacks.into_iter().filter(|stack| stack.item_id == id).map(|stack| stack.count).sum()
+}
+
+#[tokio::test]
+async fn breaking_half_of_an_open_double_chest_drops_its_contents_and_closes_the_menu() {
+    let mut test = TestServer::new("open-chest").await;
+    test.join(PLAYER, 1, (8.5, 64., 6.5)).await;
+    test.join(8, 1, (9.5, 64., 6.5)).await;
+    let broken = test.place(PLAYER, "chest", 9, 8).await;
+    let kept = test.place(PLAYER, "chest", 10, 8).await;
+    let server = test.server.clone();
+    fill(&server, broken, &[stack("dirt", 20), stack("stone", 7)]).await;
+    fill(&server, kept, &[stack("cobblestone", 5)]).await;
+    assert!(server.use_native_container(PLAYER, 0, kept).await.unwrap());
+    let window = server.players.read().unwrap().native_containers.window_id(PLAYER).unwrap();
+    assert_eq!((viewers(&server, broken).await, viewers(&server, kept).await), (1, 1));
+    let top = {
+        let container = server.players.read().unwrap().containers[&PLAYER].clone();
+        container.transact(|menu| { menu.set_hand_stack(0, ItemStack::empty())?; Ok(((), vec![])) }).unwrap();
+        match &*server.world.read().await {
+            WorldBackend::Fixture(flat) => {
+                let owners = flat.native_block_entities();
+                owners.read_slots(&owners.resolve(kept, |p| Ok(flat.block(p.0, p.1, p.2))).unwrap()).unwrap()
+            }
+            _ => unreachable!(),
+        }
+    };
+    let slot = |name: &str| top.iter().position(|slot| slot.item_id == stack(name, 1).item_id).unwrap() as i16;
+    // The viewer has the stone on the cursor when the chest breaks.
+    assert!(server.click_native_container(PLAYER, &click(window, 1, slot("stone"), 0, ClickType::Pickup)).await.unwrap());
+    test.packets();
+
+    server.handle_block_break(8, broken, mc121_rust::blocks::breaking::session::DigAction::Start).await.unwrap();
+    assert_eq!(test.block(broken).await, 0);
+    let dropped = || test.items().into_iter().map(|item| item.stack).collect::<Vec<_>>();
+    assert_eq!((counts(dropped(), "dirt"), counts(dropped(), "stone"), dropped().len()), (20, 0, 1));
+
+    // A click that crosses the break finds nothing to take.
+    assert!(server.click_native_container(PLAYER, &click(window, 1, slot("dirt"), 0, ClickType::QuickMove)).await.unwrap());
+    assert!(server.players.read().unwrap().native_containers.has_open(PLAYER));
+    test.packets();
+    server.tick_native_containers().await.unwrap();
+    assert!(!server.players.read().unwrap().native_containers.has_open(PLAYER));
+    // The emptied slot, the close, and the lid and sound of the other half.
+    let packets = test.packets();
+    let position = |id| packets.iter().position(|packet| *packet == id);
+    assert!(position(0x15).unwrap() < position(0x12).unwrap());
+    assert!(position(0x12).unwrap() < position(0x68).unwrap());
+    assert_eq!(packets.iter().filter(|packet| **packet == 0x08).count(), 1);
+    assert_eq!(viewers(&server, kept).await, 0);
+
+    let inventory = server.players.read().unwrap().containers[&PLAYER]
+        .read(|menu| (0..46).filter_map(|slot| menu.inventory.slot(slot).cloned()).collect::<Vec<_>>()).unwrap();
+    let dropped = test.items().into_iter().map(|item| item.stack).collect::<Vec<_>>();
+    assert_eq!((counts(inventory.clone(), "stone"), counts(inventory, "dirt")), (7, 0));
+    assert_eq!((counts(dropped.clone(), "dirt"), dropped.len()), (20, 1));
+    match &*server.world.read().await {
+        WorldBackend::Fixture(flat) =>
+            assert_eq!(counts(flat.native_block_entities().entry(kept).unwrap().image.slots.clone(), "cobblestone"), 5),
+        _ => unreachable!(),
+    };
+}
+
+#[tokio::test]
+async fn a_new_barrel_does_not_continue_the_menu_of_the_broken_one() {
+    let test = TestServer::new("open-barrel").await;
+    test.join(PLAYER, 1, (8.5, 64., 6.5)).await;
+    test.join(8, 1, (9.5, 64., 6.5)).await;
+    let at = test.place(8, "barrel", 9, 8).await;
+    let server = test.server.clone();
+    fill(&server, at, &[stack("dirt", 3)]).await;
+    assert!(server.use_native_container(PLAYER, 0, at).await.unwrap());
+    let open = |state| inventory::block_state_property(state, "open").unwrap();
+    assert_eq!(open(test.block(at).await), "true");
+
+    server.handle_block_break(8, at, mc121_rust::blocks::breaking::session::DigAction::Start).await.unwrap();
+    assert_eq!(test.block(at).await, 0);
+    assert_eq!(test.place(8, "barrel", 9, 8).await, at);
+    fill(&server, at, &[stack("stone", 4)]).await;
+    assert!(server.players.read().unwrap().native_containers.has_open(PLAYER));
+    for _ in 0..8 {
+        server.clock.write().unwrap().advance();
+        server.poll_chunk_runtime().await.unwrap();
+        server.tick_block_world().await.unwrap();
+        server.tick_native_containers().await.unwrap();
+        assert!(!server.players.read().unwrap().native_containers.has_open(PLAYER));
+        assert_eq!(open(test.block(at).await), "false");
+    }
+    assert_eq!(viewers(&server, at).await, 0);
+    let dropped = test.items().into_iter().map(|item| item.stack).collect::<Vec<_>>();
+    assert_eq!((counts(dropped.clone(), "dirt"), dropped.len()), (3, 1));
+}
