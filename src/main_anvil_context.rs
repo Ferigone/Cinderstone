@@ -9,21 +9,22 @@ use super::{
     main_anvil_dispatch::ActualAnvilAccess, main_item_gameplay::MainItemGameplay,
     main_workstation_components,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use mc121_rust::{
     container::{ContainerClick, DroppedStack, PlayerContainer},
     container_workstation_anvil::{AnvilMenuAction, AnvilMenuHost, AnvilMenuToken, AnvilPhase},
-    inventory::{self, ItemStack, PlayerInventory},
-    nbt::{JavaString, Tag},
+    inventory::{ItemStack, PlayerInventory},
+    item_names,
+    nbt::JavaString,
     player_data::ExperienceData,
-    protocol::Reader,
     random::LegacyRandomSource,
     workstations::{
-        anvil::{AnvilContext, AnvilEnchantmentSnapshot, AnvilPlayer, AnvilWorldAccess},
+        anvil::{AnvilContext, AnvilEnchantmentSession, AnvilEnchantmentSnapshot, AnvilPlayer, AnvilWorldAccess},
+        anvil_enchantments,
         menu::{SyncEvent, WorkstationAccess, WorkstationKind},
     },
 };
-use std::{cell::RefCell, fmt::Debug, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct NativeAnvilBinding {
@@ -58,87 +59,14 @@ impl NativeAnvilGameplayCertificate {
     }
 }
 
-#[derive(Debug)]
-pub(super) struct UnsupportedAnvilEnchantmentContext;
-impl std::fmt::Display for UnsupportedAnvilEnchantmentContext {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("native anvil enchantment components require their actual configured registry/holder identity owner")
-    }
-}
-impl std::error::Error for UnsupportedAnvilEnchantmentContext {}
-
-/// Finite pre-existing native capability limits. These are minted only at the
-/// exact unsupported Item/text/tag/iteration query, never around a whole world
-/// transaction or an actor/registry/binding failure.
-#[derive(Debug)]
-pub(super) enum UnsupportedAnvilProfile {
-    RepairItemMethod,
-    RepairTag(&'static str),
-    ItemName,
-    TextContent,
-    TextNesting,
-    DragOrder,
-}
-impl std::fmt::Display for UnsupportedAnvilProfile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::RepairItemMethod => formatter.write_str("anvil repair Item method is outside the certified original item set"),
-            Self::RepairTag(tag) => write!(formatter, "anvil repair requires the actual configured {tag} tag owner"),
-            Self::ItemName => formatter.write_str("anvil hover name requires its actual Item/Language owner"),
-            Self::TextContent => formatter.write_str("anvil hover text requires its actual nonliteral content owner"),
-            Self::TextNesting => formatter.write_str("anvil literal text nesting exceeds native admission"),
-            Self::DragOrder => formatter.write_str("anvil multi-slot drag requires actual Slot identity HashSet encounter order"),
-        }
-    }
-}
-impl std::error::Error for UnsupportedAnvilProfile {}
-
-/// The initial Main slice is deliberately unenchanted while the canonical
-/// configured holder provider is unavailable. Preserving bytes is insufficient
-/// to establish source holder identity for generic component comparisons.
+/// Component identities the workstation menus cannot compare yet.
 pub(super) fn require_anvil_stack_context(stack: &ItemStack) -> Result<()> {
-    main_workstation_components::require_supported_stack(stack)?;
-    fn inspect(stack: &ItemStack, depth: usize, visits: &mut usize) -> Result<()> {
-        *visits += 1;
-        ensure!(
-            depth <= 128 && *visits <= 262_144,
-            "anvil component context exceeds native admission budget"
-        );
-        if stack.is_empty() {
-            return Ok(());
-        }
-        for id in [9, 23] {
-            if let Some(payload) = stack.effective_component_bytes(id) {
-                let mut fields = Reader::new(payload);
-                let count = fields.varint()?;
-                ensure!(count >= 0, "invalid anvil enchantment component count");
-                if count > 0 {
-                    return Err(UnsupportedAnvilEnchantmentContext.into());
-                }
-                fields.bool()?; // copied empty-map tooltip has no holder keys
-                fields.finish()?;
-            }
-        }
-        for id in [29, 30, 52] {
-            let Some(payload) = stack.effective_component_bytes(id) else {
-                continue;
-            };
-            let mut fields = Reader::new(payload);
-            let count = fields.varint()?;
-            ensure!(
-                (0..=65_536).contains(&count),
-                "invalid anvil nested-item component count"
-            );
-            for _ in 0..count {
-                let (child, used) = ItemStack::decode(fields.remaining())?;
-                fields.bytes(used)?;
-                inspect(&child, depth + 1, visits)?;
-            }
-            fields.finish()?;
-        }
-        Ok(())
-    }
-    inspect(stack, 0, &mut 0)
+    main_workstation_components::require_supported_stack(stack)
+}
+/// A refusal of the menu action, not a broken menu: the client is resynced.
+pub(super) fn is_anvil_refusal(error: &anyhow::Error) -> bool {
+    error.is::<item_names::UnsupportedText>()
+        || error.is::<main_workstation_components::UnsupportedFoodIdentity>()
 }
 pub(super) fn require_anvil_inventory_context(inventory: &PlayerInventory) -> Result<()> {
     for stack in inventory.slots().iter().chain([inventory.carried()]) {
@@ -232,205 +160,6 @@ pub(super) struct NativeAnvilStage {
     pub(super) events: Vec<NativeAnvilEvent>,
 }
 
-/// Read-only source Item methods. This service does not own stacks, mutable
-/// registry holders, player XP or callbacks. The native profile below is a
-/// finite port of verified original methods, not a permissive item registry.
-pub(super) trait NativeAnvilItemMethods: Debug + Send + Sync {
-    fn is_valid_repair_item(&self, base: &ItemStack, addition: &ItemStack) -> Result<bool>;
-    fn hover_name(&self, item: &ItemStack) -> Result<JavaString>;
-}
-#[derive(Debug)]
-pub(super) struct PinnedNativeAnvilItems;
-
-// Original bootstrap/runtime observations: each table row's runtime class and
-// repair-method declaring class, and actual ItemStack.getHoverName().getString.
-// See anvil-context.md. This is deliberately not the whole language asset.
-const ITEM_FACTS: &[(&str, &str)] = &[
-    ("stone", "Stone"),
-    ("paper", "Paper"),
-    ("iron_ingot", "Iron Ingot"),
-    ("gold_ingot", "Gold Ingot"),
-    ("diamond", "Diamond"),
-    ("netherite_ingot", "Netherite Ingot"),
-    ("leather", "Leather"),
-    ("turtle_scute", "Turtle Scute"),
-    ("armadillo_scute", "Armadillo Scute"),
-    ("phantom_membrane", "Phantom Membrane"),
-    ("breeze_rod", "Breeze Rod"),
-    ("bow", "Bow"),
-    ("crossbow", "Crossbow"),
-    ("fishing_rod", "Fishing Rod"),
-    ("flint_and_steel", "Flint and Steel"),
-    ("shears", "Shears"),
-    ("brush", "Brush"),
-    ("trident", "Trident"),
-    ("elytra", "Elytra"),
-    ("mace", "Mace"),
-    ("shield", "Shield"),
-    ("wolf_armor", "Wolf Armor"),
-    ("turtle_helmet", "Turtle Shell"),
-    ("wooden_sword", "Wooden Sword"),
-    ("wooden_pickaxe", "Wooden Pickaxe"),
-    ("wooden_axe", "Wooden Axe"),
-    ("wooden_shovel", "Wooden Shovel"),
-    ("wooden_hoe", "Wooden Hoe"),
-    ("stone_sword", "Stone Sword"),
-    ("stone_pickaxe", "Stone Pickaxe"),
-    ("stone_axe", "Stone Axe"),
-    ("stone_shovel", "Stone Shovel"),
-    ("stone_hoe", "Stone Hoe"),
-    ("iron_sword", "Iron Sword"),
-    ("iron_pickaxe", "Iron Pickaxe"),
-    ("iron_axe", "Iron Axe"),
-    ("iron_shovel", "Iron Shovel"),
-    ("iron_hoe", "Iron Hoe"),
-    ("golden_sword", "Golden Sword"),
-    ("golden_pickaxe", "Golden Pickaxe"),
-    ("golden_axe", "Golden Axe"),
-    ("golden_shovel", "Golden Shovel"),
-    ("golden_hoe", "Golden Hoe"),
-    ("diamond_sword", "Diamond Sword"),
-    ("diamond_pickaxe", "Diamond Pickaxe"),
-    ("diamond_axe", "Diamond Axe"),
-    ("diamond_shovel", "Diamond Shovel"),
-    ("diamond_hoe", "Diamond Hoe"),
-    ("netherite_sword", "Netherite Sword"),
-    ("netherite_pickaxe", "Netherite Pickaxe"),
-    ("netherite_axe", "Netherite Axe"),
-    ("netherite_shovel", "Netherite Shovel"),
-    ("netherite_hoe", "Netherite Hoe"),
-    ("leather_helmet", "Leather Cap"),
-    ("leather_chestplate", "Leather Tunic"),
-    ("leather_leggings", "Leather Pants"),
-    ("leather_boots", "Leather Boots"),
-    ("chainmail_helmet", "Chainmail Helmet"),
-    ("chainmail_chestplate", "Chainmail Chestplate"),
-    ("chainmail_leggings", "Chainmail Leggings"),
-    ("chainmail_boots", "Chainmail Boots"),
-    ("iron_helmet", "Iron Helmet"),
-    ("iron_chestplate", "Iron Chestplate"),
-    ("iron_leggings", "Iron Leggings"),
-    ("iron_boots", "Iron Boots"),
-    ("golden_helmet", "Golden Helmet"),
-    ("golden_chestplate", "Golden Chestplate"),
-    ("golden_leggings", "Golden Leggings"),
-    ("golden_boots", "Golden Boots"),
-    ("diamond_helmet", "Diamond Helmet"),
-    ("diamond_chestplate", "Diamond Chestplate"),
-    ("diamond_leggings", "Diamond Leggings"),
-    ("diamond_boots", "Diamond Boots"),
-    ("netherite_helmet", "Netherite Helmet"),
-    ("netherite_chestplate", "Netherite Chestplate"),
-    ("netherite_leggings", "Netherite Leggings"),
-    ("netherite_boots", "Netherite Boots"),
-];
-fn item_key(item: &ItemStack) -> Result<&'static str> {
-    ensure!(
-        !item.is_empty(),
-        "anvil Item method requires a nonempty actual stack"
-    );
-    let name =
-        inventory::item_name(item.item_id).context("unknown native anvil Item registry binding")?;
-    Ok(name.strip_prefix("minecraft:").unwrap_or(name))
-}
-impl NativeAnvilItemMethods for PinnedNativeAnvilItems {
-    fn is_valid_repair_item(&self, base: &ItemStack, addition: &ItemStack) -> Result<bool> {
-        let base = item_key(base)?;
-        if !ITEM_FACTS.iter().any(|(name, _)| *name == base) {
-            return Err(UnsupportedAnvilProfile::RepairItemMethod.into());
-        }
-        let material = match base {
-            "bow" | "crossbow" | "fishing_rod" | "flint_and_steel" | "shears" | "brush"
-            | "trident" | "stone" | "paper" | "iron_ingot" | "gold_ingot" | "diamond"
-            | "netherite_ingot" | "leather" | "turtle_scute" | "armadillo_scute"
-            | "phantom_membrane" | "breeze_rod" => return Ok(false),
-            "elytra" => "phantom_membrane",
-            "mace" => "breeze_rod",
-            "wolf_armor" => "armadillo_scute",
-            "turtle_helmet" => "turtle_scute",
-            "shield" => return Err(UnsupportedAnvilProfile::RepairTag("minecraft:planks").into()),
-            value if value.starts_with("wooden_") => {
-                return Err(UnsupportedAnvilProfile::RepairTag("minecraft:planks").into());
-            }
-            value if value.starts_with("stone_") => return Err(UnsupportedAnvilProfile::RepairTag("minecraft:stone_tool_materials").into()),
-            value if value.starts_with("leather_") => "leather",
-            value if value.starts_with("chainmail_") || value.starts_with("iron_") => "iron_ingot",
-            value if value.starts_with("golden_") => "gold_ingot",
-            value if value.starts_with("diamond_") => "diamond",
-            value if value.starts_with("netherite_") => "netherite_ingot",
-            _ => bail!("uncertified original anvil repair Item method: {base}"),
-        };
-        // Ingredient.of(ItemLike) and ItemStack.is(Item) test item identity;
-        // the addition's count/components do not change this predicate.
-        Ok(!addition.is_empty() && item_key(addition)? == material)
-    }
-    fn hover_name(&self, item: &ItemStack) -> Result<JavaString> {
-        // Source first CUSTOM_NAME, then ITEM_NAME, then Item.getName(stack).
-        for id in [5, 6] {
-            if let Some(bytes) = item.effective_component_bytes(id) {
-                return literal_component_string(&Tag::decode_anonymous(bytes)?, 0);
-            }
-        }
-        let key = item_key(item)?;
-        if key == "shield" && item.effective_component_bytes(50).is_some() {
-            return Err(UnsupportedAnvilProfile::ItemName.into());
-        }
-        let (_, name) = ITEM_FACTS
-            .iter()
-            .find(|(candidate, _)| *candidate == key)
-            .ok_or(UnsupportedAnvilProfile::ItemName)?;
-        Ok((*name).into())
-    }
-}
-
-/// Component.getString visits content then siblings and ignores style. No
-/// lossy UTF-16 conversion; unresolved translation/keybind/selector/NBT content
-/// needs the actual text owner instead of an invented English approximation.
-fn literal_component_string(tag: &Tag, depth: usize) -> Result<JavaString> {
-    if depth > 128 { return Err(UnsupportedAnvilProfile::TextNesting.into()); }
-    if let Tag::String(text) = tag {
-        return Ok(text.clone());
-    }
-    if matches!(tag, Tag::List { .. }) {
-        return Err(UnsupportedAnvilProfile::TextContent.into());
-    }
-    let Tag::Compound(fields) = tag else {
-        bail!("anvil text requires literal component ownership");
-    };
-    for (name, value) in fields {
-        match name.as_str() {
-            Some(
-                "text" | "extra" | "bold" | "italic" | "underlined" | "strikethrough"
-                | "obfuscated" | "color" | "font" | "insertion",
-            ) => {}
-            Some("type") if matches!(value, Tag::String(kind) if kind == "text") => {}
-            Some("type") if !matches!(value, Tag::String(_)) => {
-                bail!("invalid anvil text component type discriminator");
-            }
-            None => bail!("invalid anvil text component key"),
-            _ => return Err(UnsupportedAnvilProfile::TextContent.into()),
-        }
-    }
-    let Some(Tag::String(text)) = tag.get("text") else {
-        bail!("anvil hover text is not literal content");
-    };
-    let mut units = text.iter_units().collect::<Vec<_>>();
-    if let Some(extra) = tag.get("extra") {
-        let Tag::List { values, .. } = extra else {
-            bail!("invalid anvil text siblings");
-        };
-        for sibling in values {
-            // NBT ComponentSerialization wraps heterogeneous-list elements.
-            let sibling = match sibling {
-                Tag::Compound(fields) if fields.len() == 1 && fields[0].0 == "" => &fields[0].1,
-                _ => sibling,
-            };
-            units.extend(literal_component_string(sibling, depth + 1)?.iter_units());
-        }
-    }
-    Ok(JavaString::from_utf16_lossless(units))
-}
-
 type Publication<'a> =
     dyn FnOnce(NativeAnvilStage, AnvilMenuToken, AnvilMenuAction) -> Result<()> + 'a;
 type CommitCapability<'a> = Rc<RefCell<Option<Box<Publication<'a>>>>>;
@@ -441,7 +170,6 @@ type CommitCapability<'a> = Rc<RefCell<Option<Box<Publication<'a>>>>>;
 pub(super) struct NativeAnvilHost<'a> {
     binding: NativeAnvilBinding,
     access: Rc<ActualAnvilAccess>,
-    items: Arc<dyn NativeAnvilItemMethods>,
     stage: NativeAnvilStage,
     phase: Option<AnvilPhase>,
     prepared: Option<(AnvilMenuToken, AnvilMenuAction)>,
@@ -473,7 +201,6 @@ impl<'a> NativeAnvilHost<'a> {
         Ok(Self {
             binding,
             access: Rc::new(access),
-            items: Arc::new(PinnedNativeAnvilItems),
             stage: NativeAnvilStage {
                 inventory,
                 player_random,
@@ -519,31 +246,28 @@ impl<'a> NativeAnvilHost<'a> {
 }
 impl AnvilContext for NativeAnvilHost<'_> {
     fn enchantment_snapshot(&self) -> Result<Option<AnvilEnchantmentSnapshot>> {
-        // Construction observes an absent capability. During computation the
-        // original STORED_ENCHANTMENTS *presence* branch requests its actual
-        // registry even for an empty map. Type that exact unsupported query;
-        // unused empty maps elsewhere remain admitted by the stack guard.
-        if self.prepared.is_some() && self.phase.as_ref().is_some_and(|phase|
-            phase.inputs[1].effective_component_bytes(23).is_some()) {
-            return Err(UnsupportedAnvilEnchantmentContext.into());
-        }
-        Ok(None)
+        Ok(Some(anvil_enchantments::snapshot()))
     }
     fn validate_enchantment_snapshot(&self, snapshot: Option<&AnvilEnchantmentSnapshot>) -> Result<()> {
-        // This sealed native factory has no registry-owner injection path.
-        // Checking its captured absence is not a new merge/snapshot query.
-        ensure!(snapshot.is_none(), "native anvil captured an unexpected enchantment registry owner");
-        Ok(())
+        anvil_enchantments::validate_snapshot(snapshot)
+    }
+    fn begin_enchantment_merge(
+        &mut self,
+        base: &ItemStack,
+        addition: &ItemStack,
+        _: &AnvilEnchantmentSnapshot,
+    ) -> Result<Box<dyn AnvilEnchantmentSession>> {
+        self.require_staged()?;
+        anvil_enchantments::begin_merge(base, addition)
     }
     fn is_valid_repair_item(&mut self, base: &ItemStack, addition: &ItemStack) -> Result<bool> {
         self.require_staged()?;
-        self.items.is_valid_repair_item(base, addition)
+        item_names::is_valid_repair_item(base, addition)
     }
     fn hover_name(&mut self, item: &ItemStack) -> Result<JavaString> {
         self.require_staged()?;
-        self.items.hover_name(item)
+        item_names::hover_name(item)
     }
-    // No protocol-ID holder stand-ins or synthetic merge session exist.
 }
 impl WorkstationAccess for NativeAnvilHost<'_> {
     fn block_matches(&self, kind: WorkstationKind) -> Result<bool> {
@@ -613,7 +337,6 @@ impl AnvilMenuHost for NativeAnvilHost<'_> {
         Ok(Self {
             binding: self.binding.clone(),
             access: self.access.clone(),
-            items: self.items.clone(),
             stage,
             phase: None,
             prepared: Some((token, action)),
@@ -629,8 +352,7 @@ impl AnvilMenuHost for NativeAnvilHost<'_> {
                 && expected == token
                 && self.binding == staged.binding
                 && Rc::ptr_eq(&self.publish, &staged.publish)
-                && Rc::ptr_eq(&self.access, &staged.access)
-                && Arc::ptr_eq(&self.items, &staged.items),
+                && Rc::ptr_eq(&self.access, &staged.access),
             "native anvil publication owner/token mismatch"
         );
         require_anvil_inventory_context(&staged.stage.inventory)?;
@@ -732,8 +454,9 @@ impl AnvilMenuHost for NativeAnvilHost<'_> {
         Ok(())
     }
     fn quickcraft_iteration_order(&self, selected: &[usize]) -> Result<Vec<usize>> {
-        ensure!(selected.len() > 1, "unexpected native anvil multi-target order query");
-        Err(UnsupportedAnvilProfile::DragOrder.into())
+        // Java walks a HashSet of Slots hashed by identity, so any order is one
+        // of its orders, and the count per slot does not depend on it.
+        Ok(selected.to_vec())
     }
 }
 
@@ -746,7 +469,7 @@ mod tests {
         container_workstation_anvil::AnvilMenu,
         crafting::RecipeBook,
         entity::{PlayerProfile, PlayerState, Position},
-        inventory::Component,
+        inventory::{self, Component},
         protocol::Writer,
         runtime_world::RuntimeWorld,
         world::FlatWorld,
@@ -875,83 +598,6 @@ mod tests {
     }
 
     #[test]
-    fn actual_source_item_methods_and_literal_utf16_boundaries() -> Result<()> {
-        let items = PinnedNativeAnvilItems;
-        assert!(items.is_valid_repair_item(&item("iron_sword", 1), &item("iron_ingot", 3))?);
-        assert!(items.is_valid_repair_item(&item("chainmail_boots", 1), &item("iron_ingot", 1))?);
-        assert!(items.is_valid_repair_item(&item("wolf_armor", 1), &item("armadillo_scute", 1))?);
-        assert!(!items.is_valid_repair_item(&item("bow", 1), &item("bow", 1))?);
-        assert!(items
-            .is_valid_repair_item(&item("wooden_axe", 1), &item("oak_planks", 1))
-            .is_err());
-        assert!(items
-            .is_valid_repair_item(&item("shield", 1), &item("oak_planks", 1))
-            .is_err());
-        for (name, expected) in ITEM_FACTS {
-            assert_eq!(
-                items.hover_name(&item(name, 1))?,
-                JavaString::from(*expected)
-            );
-        }
-        let mut unknown = item("apple", 1);
-        assert!(items.hover_name(&unknown).is_err());
-        let name = Tag::Compound(vec![
-            (
-                "text".into(),
-                Tag::String(JavaString::from_utf16_lossless(vec![0xd800])),
-            ),
-            ("bold".into(), Tag::Byte(1)),
-            (
-                "extra".into(),
-                Tag::List {
-                    element_type: 8,
-                    values: vec![Tag::String("tail".into())],
-                },
-            ),
-        ]);
-        unknown.components.push(Component {
-            type_id: 5,
-            data: name.encode_network_anonymous()?,
-        });
-        assert_eq!(
-            items.hover_name(&unknown)?.iter_units().collect::<Vec<_>>(),
-            vec![0xd800, 116, 97, 105, 108]
-        );
-        let mut shield = item("shield", 1);
-        int_component(&mut shield, 50, 0);
-        assert!(items.hover_name(&shield).is_err());
-        let mut enchanted = item("iron_sword", 1);
-        let mut fields = Writer::new();
-        fields.varint(1).varint(0).varint(1).bool(true);
-        enchanted.components.push(Component {
-            type_id: 9,
-            data: fields.into_inner(),
-        });
-        assert!(require_anvil_stack_context(&enchanted)
-            .unwrap_err()
-            .is::<UnsupportedAnvilEnchantmentContext>());
-        let mut nested = item("shulker_box", 1);
-        let mut fields = Writer::new();
-        fields.varint(1).raw(&enchanted.encode_canonical()?);
-        nested.components.push(Component {
-            type_id: 52,
-            data: fields.into_inner(),
-        });
-        assert!(require_anvil_stack_context(&nested)
-            .unwrap_err()
-            .is::<UnsupportedAnvilEnchantmentContext>());
-        let mut empty_map = item("iron_sword", 1);
-        let mut fields = Writer::new();
-        fields.varint(0).bool(false);
-        empty_map.components.push(Component {
-            type_id: 9,
-            data: fields.into_inner(),
-        });
-        require_anvil_stack_context(&empty_map)?;
-        Ok(())
-    }
-
-    #[test]
     fn native_context_creative_repair_stages_phases_once_and_rejects_late_publish() -> Result<()> {
         let mut fixture = Fixture::new()?;
         let mut menu = AnvilMenu::new(7, &fixture.host()?)?;
@@ -1042,6 +688,84 @@ mod tests {
                 .get_times_changed()
                 .wrapping_add(counters.len() as i32)
         );
+        Ok(())
+    }
+
+    fn enchanted(name: &str, enchantments: &[(&str, i32)]) -> ItemStack {
+        let mut stack = item(name, 1);
+        for (enchantment, level) in enchantments {
+            mc121_rust::loot::enchant::enchant(&mut stack, enchantment, *level).unwrap();
+        }
+        stack
+    }
+
+    #[test]
+    fn a_book_enchants_a_sword_next_to_enchanted_luggage() -> Result<()> {
+        let mut fixture = Fixture::new()?;
+        let mut box_of_books = item("shulker_box", 1);
+        let mut fields = Writer::new();
+        fields.varint(1).raw(&enchanted("enchanted_book", &[("minecraft:mending", 1)]).encode_canonical()?);
+        box_of_books.components.push(Component { type_id: 52, data: fields.into_inner() });
+        {
+            let mut actual = fixture.actual.borrow_mut();
+            actual.instabuild = false;
+            actual.experience.level = 30;
+            actual.inventory.set_creative_slot(9, enchanted("iron_sword", &[("minecraft:sharpness", 3)]))?;
+            actual.inventory.set_creative_slot(10, enchanted("enchanted_book", &[("minecraft:sharpness", 3), ("minecraft:looting", 2), ("minecraft:smite", 1)]))?;
+            actual.inventory.set_creative_slot(11, box_of_books)?;
+        }
+        let mut menu = AnvilMenu::new(7, &fixture.host()?)?;
+        menu.initialize(&mut fixture.host()?)?;
+        for slot in [3, 0, 4, 1] {
+            fixture.take(&mut menu, slot)?;
+        }
+        // Sharpness 4 costs 4, looting 2 costs 4 at half price, smite conflicts for 1.
+        assert_eq!(menu.phase().level_cost, 9);
+        fixture.take(&mut menu, 2)?;
+        assert!(menu.carried().same_item_same_components(&{
+            let mut sword = enchanted("iron_sword", &[("minecraft:sharpness", 4), ("minecraft:looting", 2)]);
+            int_component(&mut sword, 16, 1);
+            sword
+        })?);
+        assert_eq!(fixture.actual.borrow().experience.level, 21);
+        assert!(menu.phase().inputs.iter().all(ItemStack::is_empty));
+        Ok(())
+    }
+
+    #[test]
+    fn a_drag_over_several_slots_keeps_every_item() -> Result<()> {
+        for (kind, amount, left) in [(0, 3, 1), (4, 1, 7)] {
+            let mut fixture = Fixture::new()?;
+            fixture.actual.borrow_mut().inventory.set_creative_slot(9, item("dirt", 10))?;
+            let mut menu = AnvilMenu::new(7, &fixture.host()?)?;
+            menu.initialize(&mut fixture.host()?)?;
+            fixture.take(&mut menu, 3)?;
+            for (button, slot) in [(kind, -999), (kind + 1, 20), (kind + 1, 0), (kind + 1, 12), (kind + 2, -999)] {
+                let drag = ContainerClick { button, kind: ClickType::QuickCraft, ..click(7, menu.state_id(), slot) };
+                menu.click(menu.token(), &drag, &mut fixture.host()?)?;
+            }
+            let actual = fixture.actual.borrow();
+            assert_eq!(menu.phase().inputs[0].count, amount);
+            assert_eq!([18, 26].map(|slot| actual.inventory.slot(slot).unwrap().count), [amount; 2]);
+            assert_eq!(menu.carried().count, left);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_name_without_an_owner_refuses_the_rename_only() -> Result<()> {
+        let mut fixture = Fixture::new()?;
+        let mut dirt = item("dirt", 5);
+        let name = mc121_rust::nbt::Tag::Compound(vec![("keybind".into(), mc121_rust::nbt::Tag::String("key.jump".into()))]);
+        dirt.components.push(Component { type_id: 6, data: name.encode_network_anonymous()? });
+        fixture.actual.borrow_mut().inventory.set_creative_slot(9, dirt)?;
+        let mut menu = AnvilMenu::new(7, &fixture.host()?)?;
+        menu.initialize(&mut fixture.host()?)?;
+        fixture.take(&mut menu, 3)?;
+        fixture.take(&mut menu, 0)?;
+        let error = menu.set_item_name(menu.token(), &"Earth".into(), &mut fixture.host()?).unwrap_err();
+        assert!(is_anvil_refusal(&error));
+        assert_eq!(menu.phase().inputs[0].count, 5);
         Ok(())
     }
 

@@ -6,6 +6,7 @@ pub mod smithing;
 pub mod special_context;
 pub mod anvil;
 pub mod anvil_block;
+pub mod anvil_enchantments;
 pub mod grindstone;
 pub mod loom;
 pub mod cartography;

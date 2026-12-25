@@ -348,9 +348,7 @@ mod tests {
             type_id: 9,
             data: fields.into_inner(),
         });
-        assert!(require_pickup_components(&inventory, &phase(), &enchanted)
-            .unwrap_err()
-            .is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>());
+        require_pickup_components(&inventory, &phase(), &enchanted)?;
         Ok(())
     }
 

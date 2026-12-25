@@ -713,8 +713,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                                 if let Some(candidate) = candidate {
                                     match anvils.preflight_inventory_pickup(actor_id, pickup, inventory, candidate, hooks) {
                                         Ok(()) => Ok(ExternalMenuPickupResult::Admit),
-                                        Err(error) if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                                            || error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
+                                        Err(error) if error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
                                             Ok(ExternalMenuPickupResult::Refuse),
                                         Err(error) => Err(error),
                                     }

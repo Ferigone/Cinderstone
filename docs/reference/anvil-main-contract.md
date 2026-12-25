@@ -290,17 +290,15 @@ that were Java behavior.
 - **Hover-name owner beyond the bounded context:** codecs in `item_nbt` and
   `Reader::string` are not `ItemStack.getHoverName().getString` resolution.
   Actual custom/item name components, translations, children and Java-string
-  semantics require their real text/item owner. The granted finite original
-  item strings and literal-component handling below do not resolve arbitrary
-  translations or nonliteral text. Do not substitute an item ID, translation
+  semantics require their real text/item owner. `src/item_names.rs` resolves literals and the captured
+  translation keys, not arbitrary translations or other text contents. Do not substitute an item ID, translation
   key, assumed English name or the test host's string.
-- **Enchantment owner is unavailable in Main:** frozen source0fa exposes
+- **Enchantment owner:** `src/workstations/anvil_enchantments.rs` over the static
+  vanilla registry; it provides
   `enchantment_snapshot`, `validate_enchantment_snapshot` and
-  `begin_enchantment_merge` plus actual holder/session encounter-order,
-  definitions, compatibility, supported-item and write-back operations. Bind a
-  real captured registry/tag/component owner. Default None explicitly lacks the
-  capability; it does not turn empty components or fixture holder IDs into a
-  production registry. Unsupported merge/reload contexts reject before effects.
+  `begin_enchantment_merge` with definitions, compatibility, supported items and
+  write-back. A host without it (default None) still rejects a merge before
+  effects.
 
 The central `NativeStonecutterRecipes` provider is a recipe-owner binding,
 not an anvil repair/text/enchantment provider. The current default connection
@@ -310,17 +308,10 @@ named bounded provider and declares its supported component/profile slice. Openi
 UI, compiling this binding, or exercising fixture-only callbacks is not proof
 of native rename/repair/enchantment operation.
 
-The granted initial Main slice uses the context owner's finite
-`PinnedNativeAnvilItems` repair/hover-name methods and literal text handling;
-its own source ledger pins the original observations and exact supported
-catalogue. It deliberately admits an unenchanted profile. Its recursive
+Main takes the repair materials and names of all items from
+`src/item_names.rs` and admits enchanted stacks. Its recursive
 `require_anvil_stack_context`, `require_anvil_inventory_context` and prediction
-guard reject every nonempty ordinary/stored enchantment map with the typed
-`UnsupportedAnvilEnchantmentContext`, including inventory, cursor, incoming
-pickup and nested contents. The generic kernel's ability to retain a base
-enchantment map does not supply the actual configured holder equality owner
-for Main synchronization. No empty or protocol-ID holder provider substitutes
-for that unavailable owner.
+guard still reject an explicit FOOD override.
 
 ## Review/validation boundary
 
