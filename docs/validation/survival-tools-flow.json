@@ -402,7 +402,7 @@
    "worn": "diamond_chestplate 1; damage 3; thorns 7"
   },
   "short fall": {
-   "lost": 1.1333332061767578,
+   "lost": 1.7999992370605469,
    "own": 0,
    "vertical": [],
    "sounds": [
@@ -413,7 +413,7 @@
    "worn": "mace 1; damage 1"
   },
   "mace smash": {
-   "lost": 6.133333206176758,
+   "lost": 6.300000190734863,
    "own": 0,
    "vertical": [
     79
@@ -1008,7 +1008,7 @@
    "worn": "diamond_chestplate 1; damage 3; thorns 7"
   },
   "short fall": {
-   "lost": 1.1333332061767578,
+   "lost": 1.7999992370605469,
    "own": 0,
    "vertical": [],
    "sounds": [
@@ -1019,7 +1019,7 @@
    "worn": "mace 1; damage 1"
   },
   "mace smash": {
-   "lost": 6.133333206176758,
+   "lost": 6.300000190734863,
    "own": 0,
    "vertical": [
     79

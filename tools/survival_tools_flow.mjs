@@ -104,6 +104,8 @@ await compare('tools', [25767, 25768], async ({keeper, rival, stage, until, seen
 
   for (const [name, weapon, height] of [['short fall', ['mace'], 2], ['mace smash', ['mace'], 5], ['mace with density', ['mace', 1, [enchanted({density: 5})]], 5]]) await stage(name, async () => {
     await clear(rival); await clear(keeper); await keeper.give(36, ...weapon); await keeper.select(0); await face(keeper, rival); const {x, z} = keeper.at;
+    // Healing from an earlier stage would change the measured health.
+    await keeper.say('gamerule naturalRegeneration false');
     await rival.say('effect give Rival minecraft:resistance 60 3'); await rival.say('gamemode survival'); await pause(1500);
     const base = GROUND;
     for (let h = 1; h <= height; h++) await move(keeper, x, base + h, z, false, 60);
@@ -116,7 +118,7 @@ await compare('tools', [25767, 25768], async ({keeper, rival, stage, until, seen
     keeper.client.write('use_entity', {target: rival.id, mouse: 1, sneaking: false}); await pause(150);
     await move(keeper, x, base, z, true, 400);
     const result = {lost: Math.fround(full - rival.health), own: own - keeper.health, vertical: keeper.vertical, sounds: heard(keeper).map(s => s[0]), events: keeper.events.filter(e => e[0] === 2013), worn: keeper.stacks['0:36']};
-    await keeper.say('gamemode creative'); await rival.say('gamemode creative'); await rival.say('effect clear Rival'); await pause(300);
+    await keeper.say('gamemode creative'); await rival.say('gamemode creative'); await rival.say('effect clear Rival'); await keeper.say('gamerule naturalRegeneration true'); await pause(300);
     return result;
   });
 
