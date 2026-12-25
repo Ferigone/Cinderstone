@@ -123,6 +123,7 @@ def scenarios():
     trace("bookshelf/axe", "bookshelf", mined(8), stack("diamond_axe"))
     trace("glass/hand", "glass", mined(9))
     trace("glass/silk", "glass", mined(9), SILK)
+    trace("infested_stone/silk", "infested_stone", mined(3), SILK)
     trace("grass_block/hand", "grass_block", mined(18))
     trace("snow/layers", block("snow", layers=5), mined(4), stack("diamond_shovel"))
     trace("slab/double", block("oak_slab", type="double", waterlogged=False), mined(60))
