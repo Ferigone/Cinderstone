@@ -77,6 +77,7 @@ impl Server {
             };
             let _ = self.entity_events.send(PlayerEvent::WorldAudience { recipients: Arc::new(vec![id]), packets: Arc::new(vec![packet]) });
         }
+        if action.rule == "spawnChunkRadius" { self.set_default_spawn(&mut players, self.world_spawn()?)?; }
         drop(players);
         if let ("doDaylightCycle", RuleValue::Boolean(on)) = (action.rule, value) {
             self.clock.write().map_err(|_| anyhow!("world clock lock poisoned"))?.daylight_cycle = on;
@@ -88,7 +89,6 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::persistence_smoke::{received, scratch, test_server};
 
     #[tokio::test]

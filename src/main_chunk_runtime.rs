@@ -4,6 +4,7 @@
 use super::*;
 use mc121_rust::{
     chunk_readiness::{ChunkOutcome, HolderRef, ReadinessEffect, ReadinessError},
+    entity_ticking_range::TicketKind,
     runtime_chunk_manager::{
         ChunkManagerHost, EmptyWorldFact, FreshFixtureFacts, HolderOrder, HolderOrderScope,
         ManagerEvent, PollOutcome, PriorityOrderScope, PriorityPoll, RuntimeChunkActions,
@@ -12,7 +13,8 @@ use mc121_rust::{
 };
 use std::collections::VecDeque;
 
-const MAX_POLL_TURNS: usize = 16_384;
+/// Moving the largest spawn area, `spawnChunkRadius` 32, takes about 30,000 turns.
+const MAX_POLL_TURNS: usize = 65_536;
 const MAX_DIAGNOSTIC_MESSAGES: usize = 4;
 const MAX_DIAGNOSTIC_CHARS: usize = 320;
 
@@ -147,6 +149,8 @@ pub(super) struct MainChunkRuntime {
     pub manager: RuntimeChunkManager,
     sources: RuntimeWorldSources,
     lighting: NativeFixtureLighting,
+    /// `ServerLevel.lastSpawnChunkRadius`.
+    last_spawn_radius: i32,
 }
 /// An actual current-FULL/readiness proof for one locked movement operation.
 /// Pending ticket input does not replace or invalidate the observed futures.
@@ -177,7 +181,23 @@ impl MainChunkRuntime {
                 global_upgrade_fixers: fact,
             }),
             lighting: NativeFixtureLighting::new(fresh_unedited),
+            last_spawn_radius: 0,
         }
+    }
+    /// The START ticket of `ServerLevel.setDefaultSpawnPos`, which keeps the chunks
+    /// around the world spawn ticking without a player.
+    pub fn move_spawn_ticket(&mut self, old: (i32, i32), new: (i32, i32), radius: i32) -> Result<()> {
+        // Without a native lighting owner these chunks are never polled.
+        if !self.has_native_lighting_owner() { return Ok(()); }
+        if self.last_spawn_radius > 1 {
+            self.manager.remove_region_ticket(TicketKind::Start, old, self.last_spawn_radius)?;
+        }
+        // A saved rule can lie outside the range of the command.
+        self.last_spawn_radius = radius.clamp(0, 32) + 1;
+        if self.last_spawn_radius > 1 {
+            self.manager.add_region_ticket(TicketKind::Start, new, self.last_spawn_radius)?;
+        }
+        Ok(())
     }
     pub fn invalidate_lighting(&mut self) {
         self.lighting.invalidate();

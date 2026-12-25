@@ -3368,6 +3368,9 @@ async fn main() -> Result<()> {
         shutting_down: AtomicBool::new(false),
         stop_requested: tokio::sync::Notify::new(),
     });
+    // MinecraftServer.prepareLevels loads the chunks around the spawn before a player can join.
+    server.set_default_spawn(&mut *server.players.write().map_err(|_|anyhow!("player registry lock poisoned"))?,world_spawn)?;
+    server.poll_chunk_runtime().await?;
     main_chat_keys::start_key_refresh(Arc::clone(&server), service_key_source);
     let permits = Arc::new(Semaphore::new(64));
     println!(
