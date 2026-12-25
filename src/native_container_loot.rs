@@ -81,9 +81,25 @@ pub struct ContainerOpener<'a> {
     pub entity: &'a dyn LootEntity,
     pub luck: f32,
 }
-/// Every level fact outside the captured defaults answers `Unsupported`, which refuses the unpack.
+/// Other level facts outside the captured defaults answer `Unsupported`, which refuses the unpack.
 struct UnownedLevelFacts;
-impl LootLevel for UnownedLevelFacts {}
+impl LootLevel for UnownedLevelFacts {
+    /// The native world generates no structures, so the search finds nothing and
+    /// the plain map stays. Structure generation needs the real search here.
+    #[allow(clippy::too_many_arguments)]
+    fn exploration_map(
+        &self,
+        _origin: [f64; 3],
+        _destination: &str,
+        _decoration: &str,
+        _zoom: i32,
+        _search_radius: i32,
+        _skip_known_structures: bool,
+        stack: ItemStack,
+    ) -> crate::loot::Result<ItemStack> {
+        Ok(stack)
+    }
+}
 
 impl NativeBlockEntities {
     pub fn has_unresolved_loot(&self, key: &ContainerKey) -> Result<bool> {

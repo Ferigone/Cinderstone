@@ -379,3 +379,35 @@ async fn a_new_barrel_does_not_continue_the_menu_of_the_broken_one() {
     let dropped = test.items().into_iter().map(|item| item.stack).collect::<Vec<_>>();
     assert_eq!((counts(dropped.clone(), "dirt"), dropped.len()), (3, 1));
 }
+
+#[tokio::test]
+async fn a_treasure_map_chest_opens_and_breaks() {
+    let test = TestServer::new("map-chest").await;
+    test.join(PLAYER, 1, (8.5, 64., 6.5)).await;
+    let server = test.server.clone();
+    let map = stack("map", 1).item_id;
+    for (x, open) in [(7, true), (10, false)] {
+        let at = test.place(PLAYER, "chest", x, 8).await;
+        {
+            let mut world = server.world.write().await;
+            let mut players = server.players.write().unwrap();
+            let WorldBackend::Fixture(flat) = &mut *world else { unreachable!() };
+            let state = flat.block(at.0, at.1, at.2);
+            let owners = flat.native_block_entities_mut();
+            let before = owners.images();
+            let table = Tag::Compound(vec![("LootTable".into(), Tag::String("minecraft:chests/shipwreck_map".into()))]);
+            owners.load_nbt(at, state, table).unwrap();
+            players.entity_source.as_mut().unwrap().observe_owned_container_change(&world, &before).unwrap();
+        }
+        if open {
+            assert!(server.use_native_container(PLAYER, 0, at).await.unwrap());
+            assert!(server.players.read().unwrap().native_containers.has_open(PLAYER));
+        }
+        server.handle_block_break(PLAYER, at, mc121_rust::blocks::breaking::session::DigAction::Start).await.unwrap();
+        assert_eq!(test.block(at).await, 0);
+        let maps = test.items().iter()
+            .filter(|item| item.stack.item_id == map && item.stack.components.len() == 1)
+            .map(|item| item.stack.count).sum::<i32>();
+        assert_eq!(maps, if open { 1 } else { 2 });
+    }
+}
