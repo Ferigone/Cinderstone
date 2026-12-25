@@ -1,0 +1,198 @@
+//! Drops of a whole native server: thrown furnace output, deaths and throws
+//! above the build height, and containers that are broken while open.
+use super::*;
+use mc121_rust::{
+    container::{ClickType, ContainerClick},
+    entity::PlayerProfile,
+    furnace::FurnaceKind,
+    player_stats::{StatKey, ITEM_DROPPED},
+};
+
+struct TestServer {
+    server: Arc<Server>,
+    directory: PathBuf,
+    events: broadcast::Receiver<PlayerEvent>,
+}
+impl Drop for TestServer {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.directory); }
+}
+const PLAYER: i32 = 7;
+const GROUND: i32 = 63;
+const ADD_ENTITY: i32 = 0x01;
+const ADD_ORB: i32 = 0x02;
+const REMOVE_ENTITIES: i32 = 0x42;
+
+impl TestServer {
+    async fn new(name: &str) -> Self {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let directory = std::env::temp_dir().join(format!("mc121-{name}-{}-{unique}", std::process::id()));
+        let server = persistence_smoke::native_server(&directory).await;
+        {
+            let mut players = server.players.write().unwrap();
+            let mut math = LegacyRandomSource::new(1);
+            players.math_random = Some(mc121_rust::item_use::JdkMathRandom::fresh().unwrap());
+            players.math_random.as_ref().unwrap()
+                .with_random(|random| { std::mem::swap(random, &mut math); Ok(()) }).unwrap();
+            players.native_difficulty = mc121_rust::survival::Difficulty::from_id(2);
+            let falling = main_falling_block_damage::NativeFallingDamageTypes::capture(&server.fixtures).unwrap();
+            let powder = main_falling_block_powder::NativeConcretePowderOwner::capture(&server.fixtures).unwrap();
+            players.block_runtime.install_falling_owner(falling).unwrap();
+            players.block_runtime.install_concrete_powder_owner(powder).unwrap();
+            players.world_interactions.block_ticks =
+                Some(main_block_ticks::EditBlockTicks::installed(&players.block_runtime).unwrap());
+            players.random_sequences = Some(mc121_rust::loot::sequences::RandomSequences::new(0));
+        }
+        let events = server.entity_events.subscribe();
+        Self { server, directory, events }
+    }
+    /// The parts of an admission which the drops need.
+    async fn join(&self, id: i32, gamemode: i32, at: (f64, f64, f64)) {
+        let profile = PlayerProfile::offline(&format!("Dropper{id}")).unwrap();
+        let uuid = profile.uuid;
+        let position = Position { x: at.0, y: at.1, z: at.2, yaw: 0., pitch: 0., on_ground: true };
+        let mut player = PlayerState::new(id, profile, position).unwrap();
+        player.gamemode = gamemode;
+        let mut lifecycle = PlayerLifecycle::new("minecraft:overworld", gamemode).unwrap();
+        lifecycle.abilities.apply_game_mode(gamemode);
+        {
+            let mut players = self.server.players.write().unwrap();
+            players.player_motion_runtime.register_native(&player, &lifecycle, &Default::default(),
+                Vec3::ZERO, [0.1, 0.2, 0.3]).unwrap();
+            players.player_food_runtime.register_native(&player, &lifecycle).unwrap();
+            players.item_use_runtime.register_native(&player).unwrap();
+            players.player_effects.insert(id, Default::default());
+            players.registry.register(player).unwrap();
+            players.register_runtime_player(id, position, id as u64, LegacyRandomSource::new(90), uuid).unwrap();
+            players.gameplay.install_player_stats(uuid, PlayerStats::default()).unwrap();
+            players.player_lifecycle.insert(uuid, lifecycle);
+            players.recipe_books.insert(uuid, Default::default());
+            players.containers.insert(id, SharedContainer::new().0);
+            let observer = players.observer_for(id, position, 2, 2).unwrap();
+            players.observers.insert(id, observer);
+        }
+        for _ in 0..200 { self.server.poll_chunk_runtime().await.unwrap(); }
+        self.server.players.write().unwrap().native_body_ready.insert(id);
+        let chunk = ((at.0.floor() as i32).div_euclid(16), (at.2.floor() as i32).div_euclid(16));
+        self.server.queue_chunk_view(id, chunk, 2, true).unwrap();
+        for _ in 0..10 { self.server.send_chunk_phase().await.unwrap(); }
+    }
+    fn give(&self, id: i32, stack: ItemStack) {
+        self.server.players.read().unwrap().containers[&id]
+            .transact(|menu| { menu.set_hand_stack(0, stack)?; Ok(((), vec![])) }).unwrap();
+    }
+    async fn block(&self, at: (i32, i32, i32)) -> u32 {
+        self.server.world.write().await.block(at.0, at.1, at.2).unwrap()
+    }
+    /// A creative player places one block on the ground.
+    async fn place(&self, id: i32, item: &str, x: i32, z: i32) -> (i32, i32, i32) {
+        self.give(id, stack(item, 1));
+        let hit = Vec3::new(f64::from(x) + 0.5, f64::from(GROUND) + 1., f64::from(z) + 0.5);
+        let result = self.server.interact_world_block(id, 0, (x, GROUND, z), geometry::Direction::Up, hit).await.unwrap();
+        assert_eq!(result, main_world_interactions::MainInteractionResult::Applied);
+        for _ in 0..50 {
+            self.server.poll_chunk_runtime().await.unwrap();
+            self.server.drain_world_interaction_phase().await.unwrap();
+        }
+        self.give(id, ItemStack::empty());
+        (x, GROUND + 1, z)
+    }
+    /// The IDs of all queued packets for the test player, an item that appears
+    /// as `ADD_ENTITY` and one that disappears as `REMOVE_ENTITIES`.
+    fn packets(&mut self) -> Vec<i32> {
+        let mut out = Vec::new();
+        loop {
+            match self.events.try_recv() {
+                Ok(PlayerEvent::WorldAudience { recipients, packets }) if recipients.contains(&PLAYER) =>
+                    out.extend(packets.iter().map(|packet| packet.id)),
+                Ok(PlayerEvent::Item(event)) => match &*event {
+                    RuntimeEntityEvent::Update { .. } => out.push(ADD_ENTITY),
+                    RuntimeEntityEvent::Removed { .. } => out.push(REMOVE_ENTITIES),
+                    _ => {}
+                },
+                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => return out,
+            }
+        }
+    }
+    fn orbs(&self) -> Vec<mc121_rust::experience::ExperienceOrbState> {
+        self.server.players.read().unwrap().experience_runtime.snapshot().unwrap()
+            .into_iter().map(|saved| saved.state).collect()
+    }
+    fn items(&self) -> Vec<ItemState> {
+        self.server.players.read().unwrap().item_runtime.item_states().cloned().collect()
+    }
+}
+fn stack(item: &str, count: i32) -> ItemStack {
+    let id = (0..1333).find(|id| inventory::item_name(*id).is_some_and(|name| name == item)).unwrap();
+    ItemStack::new(id, count).unwrap()
+}
+fn click(window_id: u8, state_id: i32, slot: i16, button: i8, kind: ClickType) -> ContainerClick {
+    ContainerClick { window_id, state_id, slot, button, kind, changed_slots: BTreeMap::new(), carried: ItemStack::empty() }
+}
+
+#[tokio::test]
+async fn throwing_furnace_output_awards_its_experience_before_the_item() {
+    let mut test = TestServer::new("furnace-throw").await;
+    test.join(PLAYER, 1, (8.5, 64., 8.5)).await;
+    let at = test.place(PLAYER, "furnace", 10, 8).await;
+    let server = test.server.clone();
+    {
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        let before = match &*world {
+            WorldBackend::Fixture(flat) => flat.native_block_entities().furnace_images(),
+            _ => unreachable!(),
+        };
+        let WorldBackend::Fixture(flat) = &mut *world else { unreachable!() };
+        let owners = flat.native_block_entities_mut();
+        let mut state = mc121_rust::furnace::FurnaceState::new(FurnaceKind::Furnace);
+        // Iron ingots of twelve smelted raw iron, 0.7 experience each.
+        state.slots[2] = stack("iron_ingot", 10);
+        state.record_recipe_used("minecraft:iron_ingot_from_smelting_raw_iron", 12).unwrap();
+        owners.furnace_set_state(at, state).unwrap();
+        players.entity_source.as_mut().unwrap().observe_owned_furnace_change(&world, &before).unwrap();
+    }
+    assert!(server.use_native_furnace(PLAYER, 0, at).await.unwrap());
+    let window = server.players.read().unwrap().furnaces.window_id(PLAYER).unwrap();
+    let ingot = stack("iron_ingot", 1).item_id;
+    let uuid = server.players.read().unwrap().registry.get(PLAYER).unwrap().profile.uuid;
+    let first_id = server.entities.load(Ordering::Relaxed);
+    test.packets();
+
+    // Q takes one ingot. 12 * 0.7 is 8.4: orbs of 7 and 1, or 7, 1 and 1.
+    assert!(server.click_native_furnace(PLAYER, &click(window, 1, 2, 0, ClickType::Throw)).await.unwrap());
+    let items = test.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!((items[0].stack.item_id, items[0].stack.count, items[0].thrower), (ingot, 1, Some(uuid)));
+    let orbs = test.orbs();
+    let total: i32 = orbs.iter().map(|orb| orb.value * orb.count).sum();
+    assert!((8..=9).contains(&total), "{total}");
+    assert!(orbs.iter().all(|orb| orb.position_vec() == Vec3::new(8.5, 64., 8.5)));
+    // The orbs have the lower IDs and are announced first.
+    assert!(orbs.iter().all(|orb| orb.entity_id < items[0].entity_id));
+    assert_eq!(orbs.iter().map(|orb| orb.entity_id).min(), Some(first_id));
+    assert_eq!(server.entities.load(Ordering::Relaxed), items[0].entity_id + 1);
+    // Orbs, the recipe unlock, the item and then the emptied slot.
+    let mut packets = test.packets();
+    packets.retain(|id| *id != 0x5a);
+    packets.dedup();
+    assert_eq!(packets, [ADD_ORB, 0x41, ADD_ENTITY, 0x15]);
+    let output = |world: &WorldBackend| match world {
+        WorldBackend::Fixture(flat) => {
+            let state = &flat.native_block_entities().furnace_entry(at).unwrap().image.furnace_state;
+            (state.slots[2].count, state.recipes_used.len())
+        }
+        _ => unreachable!(),
+    };
+    assert_eq!(output(&*server.world.read().await), (9, 0));
+
+    // Ctrl+Q takes the rest, which has no experience left.
+    assert!(server.click_native_furnace(PLAYER, &click(window, 1, 2, 1, ClickType::Throw)).await.unwrap());
+    assert_eq!(test.items().iter().map(|item| item.stack.count).collect::<Vec<_>>(), [1, 9]);
+    assert_eq!(test.orbs().len(), orbs.len());
+    assert_eq!(output(&*server.world.read().await), (0, 0));
+    let mut players = server.players.write().unwrap();
+    let stats = players.gameplay.stats_mut(uuid).unwrap();
+    assert_eq!(stats.get(StatKey::new(1, ingot).unwrap()), 10);
+    assert_eq!(stats.get(StatKey::new(ITEM_DROPPED, ingot).unwrap()), 10);
+}
