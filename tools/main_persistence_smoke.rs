@@ -14,18 +14,22 @@ async fn wait_for_cleanup(server: &Arc<Server>, entity_id: i32) {
     panic!("player cleanup for entity {entity_id} did not finish");
 }
 
-#[tokio::test]
-async fn native_main_save_rejoin_and_stale_presence_smoke() {
-    let directory = std::env::temp_dir().join(format!(
-        "mc121-main-save-{}-{}",
+/// A directory of its own for each test.
+pub(super) fn scratch(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "mc121-{name}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos()
-    ));
+    ))
+}
+
+/// The production server state over a fresh native world, without a listener.
+pub(super) async fn test_server(directory: &Path) -> Arc<Server> {
     let options = Options {
-        difficulty: 1,
+        difficulty: None,
         max_chained_neighbor_updates: 1_000_000,
         bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
         port: 0,
@@ -38,7 +42,7 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         view_distance: 2,
         resource_pack: None,
         resource_pack_required: false,
-        server_directory: Some(directory.clone()),
+        server_directory: Some(directory.to_owned()),
         max_players: 20,
         enforce_whitelist: false,
         op_permission_level: 4,
@@ -54,7 +58,7 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         ..Default::default()
     };
     let administration = main_administration::Administration::load(
-        directory.clone(),
+        directory.to_owned(),
         main_administration::AdminSettings {
             max_players: options.max_players,
             whitelist_enabled: false,
@@ -87,10 +91,16 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         events.clone(),
     );
     players.entity_source = Some(source);
+    players.level_random_position_value = Some(1);
     let actual_fixtures = fixtures(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json"),
     ).await.unwrap();
-    let server = Arc::new(Server {
+    players.block_runtime.install_falling_owner(
+        main_falling_block_damage::NativeFallingDamageTypes::capture(&actual_fixtures).unwrap()).unwrap();
+    players.block_runtime.install_concrete_powder_owner(
+        main_falling_block_powder::NativeConcretePowderOwner::capture(&actual_fixtures).unwrap()).unwrap();
+    players.world_interactions.block_ticks = Some(main_block_ticks::EditBlockTicks::installed(&players.block_runtime).unwrap());
+    Arc::new(Server {
         spawn_protection: 0,
         options,
         connection_settings,
@@ -118,7 +128,6 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         tick_events,
         epoch: Instant::now(),
         level: None,
-        difficulty_locked: false,
         hardcore: false,
         world_spawn: StdRwLock::new(mc121_rust::commands::setworldspawn_command::WorldSpawn::default()),
         border: StdRwLock::new(WorldBorder::default()),
@@ -126,7 +135,33 @@ async fn native_main_save_rejoin_and_stale_presence_smoke() {
         entity_store,
         shutting_down: AtomicBool::new(false),
         stop_requested: tokio::sync::Notify::new(),
-    });
+    })
+}
+
+/// Register a player that commands can see and answer.
+pub(super) fn join(server: &Server, id: i32, name: &str) {
+    let profile = PlayerProfile::offline(name).unwrap();
+    server.administration.write().unwrap().remember_profile(mc121_rust::access_lists::AccessProfile {
+        uuid: profile.uuid, name: profile.name.clone() });
+    let position = Position { x: 8.5, y: 64., z: 8.5, yaw: 0., pitch: 0., on_ground: true };
+    let mut players = server.players.write().unwrap();
+    players.chat.register(id, &profile, main_chat::MainChatSettings::default()).unwrap();
+    players.connection_addresses.insert(id, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1));
+    players.registry.register(PlayerState::new(id, profile, position).unwrap()).unwrap();
+}
+/// The packets each recipient got since the last call.
+pub(super) fn received(events: &mut broadcast::Receiver<PlayerEvent>) -> Vec<(Vec<i32>, Vec<Packet>)> {
+    std::iter::from_fn(|| events.try_recv().ok()).filter_map(|event| match event {
+        PlayerEvent::WorldAudience { recipients, packets } => Some((recipients.to_vec(), packets.to_vec())),
+        PlayerEvent::World { packets, .. } => Some((vec![], packets.to_vec())),
+        _ => None,
+    }).collect()
+}
+
+#[tokio::test]
+async fn native_main_save_rejoin_and_stale_presence_smoke() {
+    let directory = scratch("main-save");
+    let server = test_server(&directory).await;
     let before_seed_clock = *server.clock.read().unwrap();
     let before_seed_random = server.players.read().unwrap().item_runtime.world_random_state48();
     server.execute_seed_command("seed", None, 4).unwrap();

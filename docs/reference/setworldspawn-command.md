@@ -11,10 +11,15 @@ Overworld compass target), later admissions and dynamic console coordinates.
 Native checkpoints gain an optional `world_spawn` field; missing fields preserve
 the legacy `(8,64,8,0)` default. Imported worlds load and save the existing
 SpawnX/Y/Z/Angle fields via the original save transaction. Other level.dat fields
-are retained. Saved-player positions take precedence on rejoin. Fresh native
-actors use the existing one-block-above admission profile anchored at shared
-spawn; full vanilla safe/randomized placement, respawn, other dimensions and
-spawn-ticket/generation migration remain out of scope.
+are retained. Saved-player positions take precedence on rejoin. A new player
+starts where the respawn search around the spawn (`spawnRadius`) ends, facing
+south. In native worlds a START ticket keeps the chunks around the spawn loaded
+and ticking without a player; it follows the spawn and `spawnChunkRadius`.
+Setting the spawn it already has sends no packet. Blocks and fluids of the
+outermost ticking chunks wait, because their edits need two more loaded chunks
+around them; furnaces there wait too. Without players, entities and furnaces stop
+after 300 ticks, as in Java. Imported worlds have no spawn ticket, and there are
+no other dimensions.
 
 The shared save-command feedback adapter now also accepts a typed Component.
 This retains the original Integer coordinate and Float angle arguments without
@@ -40,6 +45,8 @@ explicit-save feedback, native restart and legacy checkpoint defaults. Its
 synthetic current-version imported metadata case uses console/status and
 checks level.dat spawn/unknown-field preservation through restart; it does not
 claim imported gameplay. [Report](../validation/setworldspawn-runtime.json).
+The recorded run is older than the random first position; the flow still expects
+new players one block above the spawn with its angle.
 
 Full #24/#41 and aggregate checklist rows remain open. Scope_version1,
 denominator100 and counts58/53 are unchanged. Hosted verification is under #19.

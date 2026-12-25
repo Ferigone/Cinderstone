@@ -15,7 +15,6 @@ use mc121_rust::{
     entity_state::{java_floor, EntityPhysicalState},
     equipment::EquipmentSlot,
     geometry::{vanilla_cos, vanilla_sin},
-    runtime_entity_index::EntityKind,
 };
 
 const DAMAGE_INDICATOR: i32 = 6;
@@ -248,20 +247,21 @@ impl Server {
         let mut world = self.world.write().await;
         let mut players = self.players.write().map_err(|_| anyhow!("player registry lock poisoned"))?;
         let players = &mut *players;
-        let kind = players.item_runtime.entity_handle(interaction.target).and_then(|handle| players.item_runtime.entity_kind(handle));
-        if interaction.target == id || matches!(kind, Some(EntityKind::Item | EntityKind::ExperienceOrb)) {
-            return Ok(AttackOutcome { invalid: true, ..AttackOutcome::default() });
-        }
+        let handle = players.item_runtime.entity_handle(interaction.target);
+        let item = players.item_runtime.item(interaction.target).map(|item| &item.physical);
+        let orb = handle.and_then(|handle| players.experience_runtime.physical(handle));
         let gone = players.player_combat.players.get(&interaction.target).map_or(true, |state| state.removed);
+        let invalid = interaction.target == id || item.is_some() || orb.is_some();
         let (Some(body), Some(target)) = (players.player_motion_runtime.physical(id),
-            players.player_motion_runtime.physical(interaction.target)) else { return Ok(AttackOutcome::default()) };
-        let (x, z) = (f64::from(java_floor(target.position.x)), f64::from(java_floor(target.position.z)));
-        let inside = x + 1. > border.min_x && x < border.max_x && z + 1. > border.min_z && z < border.max_z;
+            players.player_motion_runtime.physical(interaction.target).or(item).or(orb)) else { return Ok(AttackOutcome { invalid, ..AttackOutcome::default() }) };
+        let block = (java_floor(target.position.x), java_floor(target.position.y), java_floor(target.position.z));
         let eyes = Vec3::new(body.position.x, body.eye_y(), body.position.z);
         let reach = players.attribute(id, PlayerAttribute::EntityInteractionRange)? + 1.;
-        if gone || players.is_dead(id) || !inside || target.bounds.distance_squared(eyes) >= reach * reach {
+        if !main_block_break::within_border(border, block) || target.bounds.distance_squared(eyes) >= reach * reach {
             return Ok(AttackOutcome::default());
         }
+        if invalid { return Ok(AttackOutcome { invalid: true, ..AttackOutcome::default() }); }
+        if gone || players.is_dead(id) { return Ok(AttackOutcome::default()); }
         let result = players.attack_player(id, interaction.target, &self.entity_events);
         self.process_deaths_locked(&mut world, players, now, border);
         // The death message still names a weapon that breaks on this hit.

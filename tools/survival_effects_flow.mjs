@@ -9,7 +9,7 @@ import {md, pause, scratchServer} from './survival_client.mjs';
 const [binary, output] = process.argv.slice(2);
 assert.ok(output, 'BINARY REPORT');
 const {folder, start, stop, join, log, process: server} = await scratchServer({
-  binary, port: 25751, operator: 'Keeper', properties: 'gamemode=creative\nspawn-protection=0\ndifficulty=normal\n'});
+  binary, port: 25755, operator: 'Keeper', properties: 'gamemode=creative\nspawn-protection=0\ndifficulty=normal\n'});
 const report = {ok: false, checks: {}};
 const checks = report.checks;
 const effect = name => md.effectsArray.find(e => e.name === name).id;
@@ -20,6 +20,12 @@ try {
   // A first join is one block above the ground, and this client has no gravity.
   const land = async p => { while (p.at.y > 64) { p.move(p.at.x, Math.max(64, p.at.y - .25), p.at.z, p.at.y <= 64.25); await pause(50); } };
   await land(keeper); await land(rival);
+  // Both start in a random column within the spawn radius: Rival walks over.
+  for (let left; (left = Math.hypot(keeper.at.x - rival.at.x, keeper.at.z - rival.at.z)) > 0; await pause(60)) {
+    const share = Math.min(1, 4 / left);
+    if (share === 1) rival.move(keeper.at.x, 64, keeper.at.z, true);
+    else rival.move(rival.at.x + (keeper.at.x - rival.at.x) * share, 64, rival.at.z + (keeper.at.z - rival.at.z) * share, true);
+  }
   const command = async (text, p, test) => { const mark = p.events.length; keeper.command(text); await p.wait(() => p.events.slice(mark).some(test), text); };
   const give = (p, name, seconds, amplifier) => command(`effect give ${p === keeper ? 'Keeper' : 'Rival'} ${name} ${seconds} ${amplifier}`, p,
     e => e[0] === 'effect' && e[1] === p.id && e[3] === amplifier);

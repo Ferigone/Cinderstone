@@ -1276,17 +1276,15 @@ impl RuntimeChunkManager {
             self.level_changes.is_empty(),
             "priority level changes must be serviced before dispatch"
         );
-        let pending = self.pending_priority_tasks();
-        let minimum = pending
-            .iter()
-            .map(|(_, level, _)| *level)
+        let queue_level = |id: &HolderId| self.holders[id].core.as_ref().map_or(45, |c| c.queue_level());
+        let minimum = self
+            .priority
+            .keys()
+            .map(queue_level)
             .min()
             .ok_or_else(|| anyhow!("no pending priority tasks"))?;
-        let level = pending
-            .iter()
-            .find(|(candidate, _, _)| candidate.id == holder)
-            .ok_or_else(|| anyhow!("unknown priority holder"))?
-            .1;
+        ensure!(self.priority.contains_key(&holder), "unknown priority holder");
+        let level = queue_level(&holder);
         ensure!(
             level == minimum,
             "priority dispatch must preserve minimum current holder queue level"
@@ -1309,6 +1307,10 @@ impl RuntimeChunkManager {
                 "native priority tie policy must preserve chunk insertion order"
             );
         }
+        self.dispatch_batch(holder, level, scope);
+        Ok(())
+    }
+    fn dispatch_batch(&mut self, holder: HolderId, level: i32, scope: PriorityOrderScope) {
         let lane = self.priority.remove(&holder).unwrap();
         let tasks: Vec<_> = lane.tasks.into_iter().collect();
         for task in &tasks {
@@ -1321,7 +1323,6 @@ impl RuntimeChunkManager {
             queue_level: level,
             tasks,
         });
-        Ok(())
     }
     pub fn poll_priority_one(&mut self, scope: PriorityOrderScope) -> Result<PriorityPoll> {
         self.healthy()?;
@@ -1341,21 +1342,16 @@ impl RuntimeChunkManager {
             scope == PriorityOrderScope::NativeStablePriorityScope,
             "observed priority dispatch requires explicit holder input"
         );
-        let holder = self
+        let (level, _, holder) = self
             .priority
             .iter()
-            .min_by_key(|(id, lane)| {
-                (
-                    self.holders[id]
-                        .core
-                        .as_ref()
-                        .map_or(45, |c| c.queue_level()),
-                    lane.first,
-                )
+            .map(|(id, lane)| {
+                let core = self.holders[id].core.as_ref();
+                (core.map_or(45, |c| c.queue_level()), lane.first, *id)
             })
-            .map(|(id, _)| *id)
+            .min()
             .unwrap();
-        self.dispatch_priority_batch(holder, scope)?;
+        self.dispatch_batch(holder, level, scope);
         Ok(PriorityPoll::BatchDispatched(holder))
     }
 }

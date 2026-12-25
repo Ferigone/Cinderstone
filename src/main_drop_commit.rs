@@ -1,10 +1,12 @@
 //! Atomic application-side menu/drop commit over the proved core seam.
 //! Caller owns the registry lock and its global unused entity-ID counter.
 use super::*;
+use crate::main_block_break::{commit_entities, StagedDrops};
 use mc121_rust::{
     container::DroppedStack,
     item_entity::{spawn_player_drop_with_factory, PlayerDrop},
     player_stats::{DropStatEvent, PlayerStats},
+    runtime_entities::{NativeEntityAddition, PreparedItemBatch, PreparedNativeEntityBatch},
 };
 
 pub(super) struct DropCommitOwner<'a> {
@@ -20,9 +22,65 @@ pub(super) struct DropCommitCallbacks<F, B, C> {
     pub commit: C,
 }
 
+/// Experience that the operation awarded before it drops its items. The staged
+/// orbs, their level random and entity IDs come first, then those of the items.
+pub(super) struct DropCommitAwards<'a> {
+    pub staged: StagedDrops,
+    pub runtime: &'a mut main_experience::MainExperienceRuntime,
+    pub events: &'a broadcast::Sender<PlayerEvent>,
+    /// Runs between the last orb and the first item.
+    pub awarded: Box<dyn FnOnce() + 'a>,
+}
+enum PreparedEntities<'a> {
+    Items(PreparedItemBatch<'a>),
+    Awarded {
+        entities: PreparedNativeEntityBatch<'a>,
+        orbs: usize,
+        awards: Vec<std::ops::Range<usize>>,
+        experience: main_experience::NativeMenuExperienceStage,
+        runtime: &'a mut main_experience::MainExperienceRuntime,
+        events: &'a broadcast::Sender<PlayerEvent>,
+        awarded: Box<dyn FnOnce() + 'a>,
+    },
+}
+impl PreparedEntities<'_> {
+    fn commit(self, world_random: LegacyRandomSource) {
+        match self {
+            Self::Items(items) => { items.commit_with_world_random(world_random); }
+            Self::Awarded { entities, orbs, awards, experience, runtime, events, awarded } => {
+                let mut awarded = Some(awarded);
+                commit_entities(entities, world_random, awards, experience, runtime, events, |ordinal| {
+                    if ordinal == orbs {
+                        if let Some(awarded) = awarded.take() { awarded(); }
+                    }
+                });
+            }
+        }
+    }
+}
+
 pub(super) fn menu_action_with_items<J, F, B, C>(
     container: &SharedContainer,
     owner: DropCommitOwner<'_>,
+    player: PlayerDrop,
+    operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
+    readiness: impl FnOnce(&[DroppedStack]) -> Result<()>,
+    factory: impl FnMut() -> Result<LegacyRandomSource>,
+    callbacks: DropCommitCallbacks<F, B, C>,
+) -> Result<()>
+where
+    F: FnOnce(&mut PlayerContainer, PlayerStats) -> Result<J>,
+    B: FnOnce(),
+    C: FnOnce(J),
+{
+    menu_action_with_awards_and_items(container, owner, None, player, operation, readiness, factory, callbacks)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn menu_action_with_awards_and_items<J, F, B, C>(
+    container: &SharedContainer,
+    owner: DropCommitOwner<'_>,
+    awards: Option<DropCommitAwards<'_>>,
     player: PlayerDrop,
     operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
     readiness: impl FnOnce(&[DroppedStack]) -> Result<()>,
@@ -46,9 +104,11 @@ where
         entity_counter,
     } = owner;
     let mut staged_player = player_random.clone();
-    let mut staged_world = runtime.world_random_mut().clone();
+    let (mut staged_world, first_id) = match &awards {
+        Some(awards) => (awards.staged.level_random.clone(), awards.staged.next_id),
+        None => (runtime.world_random_mut().clone(), entity_counter.load(Ordering::Relaxed)),
+    };
     let mut staged_stats = stats;
-    let first_id = entity_counter.load(Ordering::Relaxed);
     container.transact_with_commit(
         move |menu| {
             let outcome = operation(menu)?;
@@ -104,7 +164,19 @@ where
                 id == next_id,
                 "drop construction count changed after validation"
             );
-            let prepared = runtime.prepare_items(entries)?;
+            let prepared = match awards {
+                None => PreparedEntities::Items(runtime.prepare_items(entries)?),
+                Some(DropCommitAwards { staged, runtime: experience_runtime, events, awarded }) => {
+                    let StagedDrops { mut additions, awards, experience, .. } = staged;
+                    let orbs = additions.len();
+                    additions.extend(entries.into_iter()
+                        .map(|(state, random)| NativeEntityAddition::Item(state, random)));
+                    PreparedEntities::Awarded {
+                        entities: runtime.prepare_native_entities(additions)?,
+                        orbs, awards, experience, runtime: experience_runtime, events, awarded,
+                    }
+                }
+            };
             Ok((
                 (prepared, staged_player, staged_world, extra, next_id),
                 outcome.packets,
@@ -114,7 +186,7 @@ where
             *player_random = next_player;
             entity_counter.store(next_id, Ordering::Relaxed);
             before_spawn();
-            prepared.commit_with_world_random(next_world);
+            prepared.commit(next_world);
             // ServerPlayer.drop awards after world-add and before the menu's
             // shared publisher. Dirty stats do not emit a packet automatically.
             commit(extra);
@@ -142,10 +214,6 @@ impl LivePlayers {
             matches!(facts.rain, RainAvailability::NotRaining) || self.rain_context.is_some(),
             "item rain exposure provider unavailable"
         );
-        ensure!(
-            (f64::from(world::MIN_Y)..=f64::from(world::MAX_Y)).contains(&position.y),
-            "drop is outside the build height"
-        );
         let chunk = |value: f64| mc121_rust::entity_state::java_floor(value).div_euclid(16);
         self.chunk_runtime.certify_current_query_region(
             world,
@@ -168,3 +236,7 @@ impl LivePlayers {
 #[cfg(test)]
 #[path = "../tools/main_drop_commit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tools/main_survival_drops_tests.rs"]
+mod survival_drops_tests;

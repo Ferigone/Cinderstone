@@ -35,6 +35,7 @@ const SKIPPED = line => /"command\.context\.here"/.test(line) || EQUIP_SOUNDS.ha
 // another one in every run. Whether an attribute goes out before or after the
 // entity data depends on the tick in which a command arrives. A bystander that
 // starts to see the player gets everything, and what is still dirty once more.
+const RENEWED = line => line.startsWith('effect ') && line.split(' ')[2] === String(effect('water_breathing'));
 // Updates of one effect stay in their order; only different effects may swap.
 const effectOf = line => line.split(' ').slice(0, 3).join(' ');
 const inOrder = lines => lines.map((line, n) => [effectOf(line), n, line]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]).map(entry => entry[2]);
@@ -43,8 +44,8 @@ function comparable(lines, paired) {
   for (const line of lines) {
     if (/^(remove_)?effect /.test(line)) {
       const last = parts.effects.at(-1), kind = line.split(' ')[0];
-      // A turtle helmet renews its effect in every tick of the stage.
-      if (last?.kind === kind && last.lines.findLast(l => effectOf(l) === effectOf(line)) === line) continue;
+      // How often the turtle helmet renewed its effect depends on the tick count.
+      if (RENEWED(line) && last?.kind === kind && last.lines.findLast(l => effectOf(l) === effectOf(line)) === line) continue;
       if (last?.kind === kind) last.lines = inOrder([...last.lines, line]); else parts.effects.push({kind, lines: [line]});
     } else if (paired && (parts.attributes.includes(line) || parts.data.includes(line))) continue;
     else if (line.startsWith('attributes ')) parts.attributes.push(line);

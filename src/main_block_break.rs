@@ -64,10 +64,10 @@ pub(super) struct StagedDrops {
     pub(super) next_id: i32,
     pub(super) level_random: LegacyRandomSource,
     index: RuntimeEntityIndex,
-    experience: main_experience::NativeMenuExperienceStage,
-    additions: Vec<NativeEntityAddition>,
+    pub(super) experience: main_experience::NativeMenuExperienceStage,
+    pub(super) additions: Vec<NativeEntityAddition>,
     /// For each experience award the ordinals its orbs take in `additions`.
-    awards: Vec<std::ops::Range<usize>>,
+    pub(super) awards: Vec<std::ops::Range<usize>>,
 }
 impl StagedDrops {
     pub(super) fn new(players: &mut LivePlayers, next_id: i32) -> Result<Self> {
@@ -116,16 +116,18 @@ impl StagedDrops {
         let entities = item_runtime.prepare_native_entities(self.additions)?;
         ensure!(server.entities.compare_exchange(first_id, self.next_id, Ordering::AcqRel, Ordering::Acquire).is_ok(),
             "another entity was created meanwhile");
-        commit_entities(entities, self.level_random, self.awards, self.experience, experience_runtime, &server.entity_events);
+        commit_entities(entities, self.level_random, self.awards, self.experience, experience_runtime, &server.entity_events, |_| {});
         Ok(())
     }
 }
 
 /// Register the entities in order. An experience award is complete once the
-/// level holds the last of its orbs.
-fn commit_entities(entities: mc121_rust::runtime_entities::PreparedNativeEntityBatch<'_>, level_random: LegacyRandomSource,
+/// level holds the last of its orbs. `before` runs after the awards that end at
+/// an ordinal and before its entity, and once more after the last one.
+pub(super) fn commit_entities(entities: mc121_rust::runtime_entities::PreparedNativeEntityBatch<'_>, level_random: LegacyRandomSource,
     awards: Vec<std::ops::Range<usize>>, experience: main_experience::NativeMenuExperienceStage,
-    experience_runtime: &mut main_experience::MainExperienceRuntime, events: &broadcast::Sender<PlayerEvent>) {
+    experience_runtime: &mut main_experience::MainExperienceRuntime, events: &broadcast::Sender<PlayerEvent>,
+    mut before: impl FnMut(usize)) {
     let mut awards: std::collections::VecDeque<_> = awards.into_iter().zip(experience.into_awards()).collect();
     entities.commit_with_world_random_ordered(level_random, |event, _| {
         let done = match event {
@@ -143,6 +145,7 @@ fn commit_entities(entities: mc121_rust::runtime_entities::PreparedNativeEntityB
             let (_, award) = awards.pop_front().expect("checked front");
             award.commit_registered_parts(experience_runtime, events).expect("staged experience award");
         }
+        before(done);
     });
 }
 
@@ -243,12 +246,7 @@ impl MainDigHost<'_> {
             let retired = self.players.furnaces.prepare_removal_retirement(&snapshot, &retention)?;
             return Ok(Contents::Furnace { snapshot, retention, retired });
         }
-        let Some(kind) = native_block_entities::container_kind(state) else { return Ok(Contents::Nothing) };
-        ensure!(kind != native_block_entities::ContainerKind::Barrel
-            || inventory::block_state_property(state, "open").as_deref() == Some("false"),
-            "removing an open barrel is not supported");
-        // A spectator's menu is not in the opener counter.
-        ensure!(!self.players.native_containers.has_menu_at(at), "the container is open");
+        if native_block_entities::container_kind(state).is_none() { return Ok(Contents::Nothing) }
         Ok(Contents::Container(owners.prepare_container_removal(at, state, replacement)?
             .context("container removal keeps the block")?))
     }
@@ -457,7 +455,7 @@ impl MainDigHost<'_> {
         if !near.is_empty() {
             let _ = events.send(PlayerEvent::WorldAudience { recipients: Arc::new(near), packets: Arc::new(own_events) });
         }
-        commit_entities(entities, level_random, awards, experience, experience_runtime, events);
+        commit_entities(entities, level_random, awards, experience, experience_runtime, events, |_| {});
         math.with_random(|random| { *random = math_random; Ok(()) }).expect("staged Math.random");
         self.players.random_sequences = Some(sequences);
         if let Contents::Furnace { retired, .. } = contents {
@@ -633,6 +631,12 @@ pub(super) fn detached_drops(world: &WorldBackend, at: BlockPos, state: u32, do_
     })
 }
 
+/// `WorldBorder.isWithinBounds(BlockPos)`: the north-west corner of the block.
+pub(super) fn within_border(border: CollisionBorder, at: BlockPos) -> bool {
+    let (x, z) = (f64::from(at.0), f64::from(at.2));
+    x >= border.min_x && x < border.max_x && z >= border.min_z && z < border.max_z
+}
+
 impl Server {
     /// `Level.mayInteract`: spawn protection, then the world border.
     pub(super) fn may_interact(&self, uuid: [u8; 16], at: BlockPos, border: CollisionBorder) -> Result<bool> {
@@ -643,8 +647,7 @@ impl Server {
             let distance = at.0.wrapping_sub(spawn.x).wrapping_abs().max(at.2.wrapping_sub(spawn.z).wrapping_abs());
             if distance <= self.spawn_protection { return Ok(false); }
         }
-        let (x, z) = (f64::from(at.0), f64::from(at.2));
-        Ok(x >= border.min_x && x < border.max_x && z >= border.min_z && z < border.max_z)
+        Ok(within_border(border, at))
     }
 
     /// The end of a block, fluid or random tick phase: the drops of the blocks
@@ -734,6 +737,14 @@ mod tests {
 
     fn border() -> CollisionBorder {
         CollisionBorder { min_x: -1e7, min_z: -1e7, max_x: 1e7, max_z: 1e7 }
+    }
+    #[test]
+    fn a_fractional_border_admits_a_block_by_its_corner() {
+        let border = CollisionBorder { min_x: -2.5, min_z: -2.5, max_x: 2.5, max_z: 2.5 };
+        for (block, inside) in [(-3, false), (-2, true), (2, true), (3, false)] {
+            assert_eq!(within_border(border, (block, 64, 0)), inside, "x {block}");
+            assert_eq!(within_border(border, (0, 64, block)), inside, "z {block}");
+        }
     }
     fn named(name: &str, properties: &[(&str, &str)]) -> u32 {
         let properties = properties.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();

@@ -9,6 +9,28 @@ The project is built, run and verified locally. Railway is no longer used since
 24 December 2026 and there is no public endpoint. Entries below that leave hosted
 checks to #19 or describe hosted releases are historical; they are not open work.
 
+## Experience, drops and survival rules — `survival_combat.5` closed
+
+Every one of the 51 game rules was checked against its readers in Java. Each rule
+whose feature exists for players now acts, among them `doLimitedCrafting`,
+`spawnRadius` at the first join and `spawnChunkRadius`. Anvils work for survival
+players, cost levels and wear out. Adventure players place blocks that
+`can_place_on` allows. Operators can change and lock the difficulty from the client,
+and `server.properties` sets it at every start.
+
+Two faults were serious: a chest item burning in lava could end the server, and
+throwing the result out of a furnace disconnected the player. Drops above the build
+height were lost, an open chest could not be broken, and chests with a treasure map
+could not be opened. All of them are fixed.
+
+Fourteen stages were played on the original server and on this one and gave the
+same results ([report](validation/survival-rules-flow.json)).
+
+[Every rule and its state](reference/game-rules.md) (#57). Rules of missing features
+stay without effect. Mob loot, mob experience and regional difficulty come with the
+mobs (#58, #61, #62), spreading vines with the block callbacks (#34) and climbing
+(#66). The checklist is **63/100 code**, **59/100 Main** at `scope_version: 1`.
+
 ## Status effects, attributes and potions — `survival_combat.4` closed
 
 Players have all effects and attributes of Java 1.21. Effects act on health, food,
@@ -24,8 +46,8 @@ fractional values restored wrong saturation, changed health was sent twice, and
 the sounds of eating were sent to the eater.
 
 [Behaviour, evidence and limits](reference/player-effects.md) (#56). Omens, thrown
-potions, brewing and mobs have no owner yet. The checklist is **62/100 code**,
-**58/100 Main** at `scope_version: 1`.
+potions, brewing and mobs have no owner yet. The checklist was **62/100 code**,
+**58/100 Main** after this stage.
 
 ## Damage, death and respawn — `survival_combat.3` and `survival_combat.2` closed
 

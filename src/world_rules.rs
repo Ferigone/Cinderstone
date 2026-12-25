@@ -207,6 +207,13 @@ impl WorldRules {
         *current = value;
         Ok(())
     }
+    /// `DedicatedServer.initServer`: the legacy `announce-player-achievements` property
+    /// replaces the saved `announceAdvancements`. Without it the rule stays.
+    pub fn apply_announce_achievements(&mut self, property: Option<&str>) {
+        if let Some(text) = property {
+            self.values.insert("announceAdvancements", RuleValue::Boolean(parse_boolean(&text.into())));
+        }
+    }
     pub fn boolean(&self, name: &str) -> Option<bool> {
         match self.get(name) {
             Some(RuleValue::Boolean(value)) => Some(value),
@@ -287,6 +294,22 @@ mod tests {
             })
             .collect::<serde_json::Map<_, _>>();
         json!({"values":values,"written":written})
+    }
+    #[test]
+    fn the_legacy_property_replaces_the_announcement_rule() {
+        let mut rules = WorldRules::default();
+        for (property, expected) in [
+            (None, true),
+            (Some("false"), false),
+            (None, false),
+            (Some("TRUE"), true),
+            (Some("true "), false),
+            (Some(""), false),
+        ] {
+            rules.apply_announce_achievements(property);
+            assert_eq!(rules.boolean("announceAdvancements"), Some(expected), "{property:?}");
+        }
+        assert_eq!(rules.iter().count(), WorldRules::default().iter().count());
     }
     #[test]
     fn actual_original_gamerules_nbt_load_and_canonical_values() {

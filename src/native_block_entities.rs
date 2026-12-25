@@ -102,7 +102,7 @@ fn is_zero(seed: &i64) -> bool {
 /// survive restart, so this key is intentionally absent from saved images/NBT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContainerOwnerKey(u64);
-/// Original closed container captured before a different-block replacement.
+/// Original container captured before a different-block replacement.
 /// Callers cannot construct this receipt from selected contents. Item drops
 /// use all 27 original slots; only a private world clone may be drained before
 /// its immediate final block transition, never a published empty live owner.
@@ -576,7 +576,7 @@ impl NativeBlockEntities {
         );
         Ok(())
     }
-    fn validate_closed_container_removal_profile(
+    fn validate_container_removal_profile(
         &self,
         p: BlockPosition,
         state: u32,
@@ -588,18 +588,6 @@ impl NativeBlockEntities {
             entry.owner_key.0 != 0,
             "native container object identity missing"
         );
-        ensure!(
-            entry.viewers.is_empty(),
-            "active container removal requires actual retained menu owners"
-        );
-        match entry.image.kind {
-            // The other half of a pair is its own block entity and keeps its slots.
-            ContainerKind::Chest => {}
-            ContainerKind::Barrel => ensure!(
-                inventory::block_state_property(state, "open").as_deref() == Some("false"),
-                "open barrel removal requires actual opener callback composition"
-            ),
-        }
         for stack in &entry.image.slots {
             stack.encode_canonical()?;
         }
@@ -613,7 +601,8 @@ impl NativeBlockEntities {
     }
     /// Capture the actual 27-slot owner before different-block replacement.
     /// Same-block state changes preserve that object and do not drop contents.
-    /// This bounded path rejects viewers and open barrels before any caller consumes shared RNG or allocates item IDs.
+    /// Open menus keep their key of the removed object and close at their next
+    /// validity check.
     pub fn prepare_container_removal(
         &self,
         p: BlockPosition,
@@ -635,7 +624,7 @@ impl NativeBlockEntities {
         if container_kind(new) == Some(kind) {
             return Ok(None);
         }
-        self.validate_closed_container_removal_profile(p, old)?;
+        self.validate_container_removal_profile(p, old)?;
         let entry = self.entry(p)?;
         Ok(Some(ContainerRemovalSnapshot {
             image: entry.image.clone(),
@@ -646,7 +635,7 @@ impl NativeBlockEntities {
         }))
     }
     pub fn validate_container_removal(&self, removal: &ContainerRemovalSnapshot) -> Result<()> {
-        self.validate_closed_container_removal_profile(
+        self.validate_container_removal_profile(
             removal.image.position,
             removal.image.state,
         )?;
@@ -664,8 +653,7 @@ impl NativeBlockEntities {
                 .viewers
                 .iter()
                 .copied()
-                .eq(removal.viewers.iter().copied())
-                && removal.viewers.is_empty(),
+                .eq(removal.viewers.iter().copied()),
             "container removal viewer ownership changed"
         );
         ensure!(
@@ -686,11 +674,13 @@ impl NativeBlockEntities {
     /// Ordinary transition guards still reject nonempty containers and viewers.
     pub fn drain_container_removal(&mut self, removal: &ContainerRemovalSnapshot) -> Result<()> {
         self.validate_container_removal(removal)?;
-        let image = &mut self
+        let entry = self
             .entries
             .get_mut(&removal.image.position)
-            .expect("validated exact container owner")
-            .image;
+            .expect("validated exact container owner");
+        // stopOpen does nothing on a removed block entity.
+        entry.viewers.clear();
+        let image = &mut entry.image;
         image.slots.fill(ItemStack::empty());
         image.loot_table = None;
         image.loot_table_seed = 0;

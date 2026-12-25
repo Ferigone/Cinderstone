@@ -243,6 +243,13 @@ pub fn give_experience_points(
     Ok(())
 }
 
+/// Player.giveExperienceLevels for a loss: points and progress stay unless the
+/// level falls below zero.
+pub fn take_experience_levels(state: &mut ExperienceData, delta: i32) {
+    state.level = state.level.wrapping_add(delta);
+    if state.level < 0 { *state = ExperienceData { level: 0, total: 0, progress: 0. }; }
+}
+
 pub fn experience_packet(state: &ExperienceData) -> Packet {
     let mut w = Writer::new();
     w.f32(state.progress).varint(state.level).varint(state.total);

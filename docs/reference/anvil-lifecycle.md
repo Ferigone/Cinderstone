@@ -61,7 +61,7 @@ existing chat sequencing guard, then those same actual owners.
   owners and returns/drops each actual cursor/input set before player capture.
 
 After a successful actual Broadcast, the lifecycle also invokes dispatch's
-actual `require_anvil_actor`. A later creative-to-survival/spectator, effect,
+actual `require_anvil_actor`. A later spectator mode,
 mount, removed-body or other admitted-profile change can leave block validity
 true; this bounded runtime retires that unsupported actor through the same real
 close transaction. This is explicit native profile retirement, not a fabricated
@@ -131,7 +131,7 @@ That composition links these actual modules and supplies the proposed pure
 its external copy. The reserved repository Main/gameplay files were not edited
 by this owner. The executed regression uses actual native registry, lifecycle,
 canonical inventory and physical-state constructors, with dimension facts from
-the pinned public configuration capture. It checks creative/survival/spectator,
+the pinned public configuration capture. It checks survival/creative/adventure/spectator,
 effect, mount, removed and zero-health admission inputs and real close-context
 selection, including refusal with missing physical ownership. It does not
 execute a Server tick or publish a close transaction. No mock world, menu clone,

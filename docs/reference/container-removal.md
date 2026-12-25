@@ -119,6 +119,11 @@ real owner is connected.
 waterlogged chests, and unresolved loot tables now use the shared transaction in
 `src/main_block_break.rs` ([block breaking](block-breaking.md)).
 
+#57 connected the viewers. An open menu keeps the identity of the removed block
+entity and shows its slots as empty. Clicks do nothing, and the next tick sends
+the changes and closes the menu. Closing leaves the removed block entity alone
+and lowers the opener count of a surviving half.
+
 Comparator notification still requires the source horizontal scan and real
 world-query ownership. A supported empty-receiver path can establish that no
 actual comparator callback exists; connected receivers must not be silently

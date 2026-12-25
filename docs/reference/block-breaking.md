@@ -16,7 +16,7 @@ how it was checked, and what it leaves out.
 | Container loot | An unresolved `LootTable`/`LootTableSeed` is rolled at the first opening or at destruction, in item components and across restarts | `src/main_container_loot.rs`, `src/native_container_loot.rs` |
 | Random sequences | `random_sequences.dat` is created from the world seed, saved with the world and restored | `src/main_random_sequences.rs` |
 | Game modes | Survival, creative and adventure; `/gamemode`; the `gamemode` property for new players; items are used up outside creative mode | `src/main_gamemode.rs`, `src/main_item_use.rs` |
-| Protection | Spawn protection for breaking, placing and item use; adventure mode needs `can_break` | `src/main_block_break.rs`, `src/main_world_interactions.rs` |
+| Protection | Spawn protection for breaking, placing and item use; adventure mode needs `can_break` to break and `can_place_on` for the clicked block to place a block or use a bucket; a block on top of the build height gets the original message | `src/blocks/breaking/tool.rs`, `src/main_block_break.rs`, `src/main_world_interactions.rs` |
 | Lost support | Torches, carpets, lanterns, wall signs, cocoa, coral and doors leave with their block; water washes blocks away; both drop their loot | `src/world_interactions.rs`, `src/main_fluid_simulation.rs` |
 
 ## Rules for unported parts
@@ -58,11 +58,11 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 
 ## Limits
 
-- `/gamemode spectator` is refused. The anvil can be used in creative mode only.
-- `can_place_on` is not evaluated, so adventure players cannot place blocks.
-- Not breakable: open barrels, containers with an open menu, infested blocks, the
-  dragon egg, and blocks with a block entity that has no native owner. Attacking a
-  note block does not play it.
+- `/gamemode spectator` is refused.
+- An adventure predicate (`can_break`, `can_place_on`) on the data of a block entity is refused
+  and logged.
+- Not breakable: infested blocks, the dragon egg, and blocks with a block entity
+  that has no native owner. Attacking a note block does not play it.
 - Vines, glow lichen, dripstone, mushrooms, sugar cane, cactus, snow layers and
   bells do not yet leave with their support.
 - Redstone torches, plants without static collision, and blocks that act on an

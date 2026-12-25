@@ -147,6 +147,10 @@ pub trait RuntimeEntityHost {
         effect: RuntimeItemEffect,
         sound_seed: Option<i64>,
     ) -> Result<Vec<EffectDelivery>>;
+    /// A fresh entity ID and the random source of that new entity.
+    fn new_entity(&mut self) -> Result<(i32, LegacyRandomSource)> {
+        anyhow::bail!("actual entity creation owner is unavailable")
+    }
     fn entity_damage(
         &mut self,
         state: &EntityPhysicalState,
@@ -909,81 +913,12 @@ impl RuntimeEntities {
         self.index.entries().map(|entry| entry.handle.id).max()
     }
     fn prepare_item(&self, state: ItemState, random: LegacyRandomSource) -> Result<PreparedItem> {
-        state.validate()?;
-        ensure!(!state.removed, "cannot register a removed item");
-        let sender = ItemReplication::new(&state)?;
-        // Hidden entities satisfy the same sender contract before a later
-        // visibility transition can create their actual live tracker.
-        let snapshot = sender.snapshot(&state)?;
-        state.spawn_packets()?;
-        let section = crate::entity_spatial::section_coordinates(
-            crate::entity_spatial::section_at(state.position_vec()),
-        );
-        let accessible = self.chunk_visibility.get(&(section.0, section.2))
-            .copied().unwrap_or(Visibility::Hidden).accessible();
-        let tracking = if accessible { Some((sender, snapshot)) } else { None };
-        Ok(PreparedItem { state, random, tracking })
+        prepare_item(&self.chunk_visibility, state, random)
     }
 
     fn insert_prepared_item(&mut self, item: PreparedItem) -> EntityHandle {
-        let PreparedItem {
-            state,
-            random,
-            tracking,
-        } = item;
-        let visibility = &self.chunk_visibility;
-        let handle = self
-            .index
-            .register(
-                state.entity_id,
-                EntityKind::Item,
-                state.position_vec(),
-                false,
-                |chunk| {
-                    visibility
-                        .get(&chunk)
-                        .copied()
-                        .unwrap_or(Visibility::Hidden)
-                },
-            )
-            .expect("exclusive prepared insertion preserves validated identities and capacity");
-        self.items.insert(
-            handle.id,
-            RuntimeItem {
-                handle,
-                state,
-                random,
-            },
-        );
-        if let Some((sender, snapshot)) = tracking {
-            self.tracking.insert(
-                handle.id,
-                TrackedItem {
-                    handle,
-                    sender,
-                    last_section: crate::entity_spatial::section_at(
-                        snapshot.entity.position_vec(),
-                    ),
-                },
-            );
-            self.tracking_order.insert(handle.id, handle);
-            let revision = next_revision(&mut self.outbox.revision)
-                .expect("prepared tracking publication capacity");
-            self.outbox.send(RuntimeEntityEvent::Update {
-                revision,
-                snapshot: Box::new(snapshot),
-                packets: vec![],
-            });
-        }
-        // onEntityAdded starts tracking before ticking, matching onMove.
-        if self
-            .index
-            .visibility(handle)
-            .is_some_and(Visibility::ticking)
-        {
-            self.ticks.add(handle.id, handle);
-        }
-        handle
+        let Self { index, ticks, items, tracking, tracking_order, chunk_visibility, outbox, .. } = self;
+        ItemStore { index, ticks, items, tracking, tracking_order, chunk_visibility, outbox }.insert(item)
     }
 
     pub fn prepare_items(
@@ -1281,7 +1216,7 @@ impl RuntimeEntities {
             tracking,
             tracking_order,
             chunk_visibility,
-            world_random: _,
+            world_random,
             sound_random,
             outbox,
             ..
@@ -1299,6 +1234,7 @@ impl RuntimeEntities {
                         tracking: &mut *tracking,
                         tracking_order: &mut *tracking_order,
                         chunk_visibility: &*chunk_visibility,
+                        world_random: &mut *world_random,
                         sound_random: &mut *sound_random,
                         outbox: &mut *outbox,
                         host: &mut *host,
@@ -1347,7 +1283,7 @@ impl RuntimeEntities {
             tracking,
             tracking_order,
             chunk_visibility,
-            world_random: _,
+            world_random,
             sound_random,
             outbox,
             ..
@@ -1360,6 +1296,7 @@ impl RuntimeEntities {
                 tracking,
                 tracking_order,
                 chunk_visibility,
+                world_random,
                 sound_random,
                 outbox,
                 host,
@@ -1698,6 +1635,100 @@ fn simulate_level_entry_inner<H: RuntimeEntityHost>(
     outcome
 }
 
+fn prepare_item(
+    chunk_visibility: &BTreeMap<(i32, i32), Visibility>,
+    state: ItemState,
+    random: LegacyRandomSource,
+) -> Result<PreparedItem> {
+    state.validate()?;
+    ensure!(!state.removed, "cannot register a removed item");
+    let sender = ItemReplication::new(&state)?;
+    // Hidden entities satisfy the same sender contract before a later
+    // visibility transition can create their actual live tracker.
+    let snapshot = sender.snapshot(&state)?;
+    state.spawn_packets()?;
+    let section = crate::entity_spatial::section_coordinates(
+        crate::entity_spatial::section_at(state.position_vec()),
+    );
+    let accessible = chunk_visibility.get(&(section.0, section.2))
+        .copied().unwrap_or(Visibility::Hidden).accessible();
+    let tracking = if accessible { Some((sender, snapshot)) } else { None };
+    Ok(PreparedItem { state, random, tracking })
+}
+
+/// The owners which hold a registered item, inside or outside a level tick.
+struct ItemStore<'a> {
+    index: &'a mut RuntimeEntityIndex,
+    ticks: &'a mut EntityTickList<EntityHandle>,
+    items: &'a mut BTreeMap<i32, RuntimeItem>,
+    tracking: &'a mut BTreeMap<i32, TrackedItem>,
+    tracking_order: &'a mut TrackingEntityMap<EntityHandle>,
+    chunk_visibility: &'a BTreeMap<(i32, i32), Visibility>,
+    outbox: &'a mut EntityOutbox,
+}
+impl ItemStore<'_> {
+    fn insert(self, item: PreparedItem) -> EntityHandle {
+        let PreparedItem {
+            state,
+            random,
+            tracking,
+        } = item;
+        let visibility = self.chunk_visibility;
+        let handle = self
+            .index
+            .register(
+                state.entity_id,
+                EntityKind::Item,
+                state.position_vec(),
+                false,
+                |chunk| {
+                    visibility
+                        .get(&chunk)
+                        .copied()
+                        .unwrap_or(Visibility::Hidden)
+                },
+            )
+            .expect("exclusive prepared insertion preserves validated identities and capacity");
+        self.items.insert(
+            handle.id,
+            RuntimeItem {
+                handle,
+                state,
+                random,
+            },
+        );
+        if let Some((sender, snapshot)) = tracking {
+            self.tracking.insert(
+                handle.id,
+                TrackedItem {
+                    handle,
+                    sender,
+                    last_section: crate::entity_spatial::section_at(
+                        snapshot.entity.position_vec(),
+                    ),
+                },
+            );
+            self.tracking_order.insert(handle.id, handle);
+            let revision = next_revision(&mut self.outbox.revision)
+                .expect("prepared tracking publication capacity");
+            self.outbox.send(RuntimeEntityEvent::Update {
+                revision,
+                snapshot: Box::new(snapshot),
+                packets: vec![],
+            });
+        }
+        // onEntityAdded starts tracking before ticking, matching onMove.
+        if self
+            .index
+            .visibility(handle)
+            .is_some_and(Visibility::ticking)
+        {
+            self.ticks.add(handle.id, handle);
+        }
+        handle
+    }
+}
+
 struct TickParts<'a, H> {
     index: &'a mut RuntimeEntityIndex,
     ticks: &'a mut EntityTickList<EntityHandle>,
@@ -1705,6 +1736,7 @@ struct TickParts<'a, H> {
     tracking: &'a mut BTreeMap<i32, TrackedItem>,
     tracking_order: &'a mut TrackingEntityMap<EntityHandle>,
     chunk_visibility: &'a BTreeMap<(i32, i32), Visibility>,
+    world_random: &'a mut LegacyRandomSource,
     sound_random: &'a mut Option<LegacyRandomSource>,
     outbox: &'a mut EntityOutbox,
     host: &'a mut H,
@@ -1724,6 +1756,34 @@ impl<H: RuntimeEntityHost> TickParts<'_, H> {
             });
         }
         Ok(true)
+    }
+    /// `ItemUtils.onContainerDestroyed`. The new items first tick in the next
+    /// pass, because the running one iterates over a copy.
+    fn release_contents(&mut self, at: Vec3, stacks: Vec<ItemStack>) -> Result<()> {
+        let mut world_random = self.world_random.clone();
+        let mut prepared = Vec::with_capacity(stacks.len());
+        for stack in stacks {
+            let (id, random) = self.host.new_entity()?;
+            let (state, random) =
+                item_entity::spawn_at_with_factory(id, at, stack, &mut world_random, || Ok(random))?;
+            prepared.push(prepare_item(self.chunk_visibility, state, random)?);
+        }
+        self.index.validate_registration_batch(prepared.iter().map(|item| item.state.entity_id))?;
+        self.outbox.revision.checked_add(prepared.len() as u64).context("item revision exhausted")?;
+        *self.world_random = world_random;
+        for item in prepared {
+            ItemStore {
+                index: &mut *self.index,
+                ticks: &mut *self.ticks,
+                items: &mut *self.items,
+                tracking: &mut *self.tracking,
+                tracking_order: &mut *self.tracking_order,
+                chunk_visibility: self.chunk_visibility,
+                outbox: &mut *self.outbox,
+            }
+            .insert(item);
+        }
+        Ok(())
     }
     fn remove_item(&mut self, handle: EntityHandle, state: &ItemState) -> Result<()> {
         if self.unregister(handle)? {
@@ -1908,6 +1968,13 @@ impl<H: RuntimeEntityHost> RuntimeItemHost for ItemCallbacks<'_, '_, H> {
             .borrow_mut()
             .host
             .entity_damage(state, stack, health, causing_entity)
+    }
+    fn contents_released(
+        &mut self,
+        state: &EntityPhysicalState,
+        stacks: Vec<ItemStack>,
+    ) -> Result<()> {
+        self.parts.borrow_mut().release_contents(state.position_vec(), stacks)
     }
     fn discarded(
         &mut self,

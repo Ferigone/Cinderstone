@@ -1,0 +1,524 @@
+{
+ "equal": {
+  "join": true,
+  "difficulty": true,
+  "operators hear of commands": true,
+  "limited crafting": true,
+  "build limit of adventure": true,
+  "anvil": true,
+  "furnace result thrown": true,
+  "open chest broken": true,
+  "death in lava with containers": true,
+  "death above the build limit": true,
+  "death with keepInventory true": true,
+  "death with keepInventory false": true,
+  "mining with doTileDrops true": true,
+  "mining with doTileDrops false": true
+ },
+ "original": {
+  "join": {
+   "hardcore": false,
+   "limited": false,
+   "inRadius": true,
+   "y": 64,
+   "yaw": 0,
+   "pitch": 0
+  },
+  "difficulty": {
+   "keeper": [
+    [
+     "hard",
+     false
+    ],
+    [
+     "hard",
+     true
+    ],
+    [
+     "hard",
+     false
+    ],
+    [
+     "normal",
+     false
+    ]
+   ],
+   "rival": [
+    [
+     "hard",
+     false
+    ],
+    [
+     "hard",
+     true
+    ],
+    [
+     "hard",
+     false
+    ],
+    [
+     "normal",
+     false
+    ]
+   ]
+  },
+  "operators hear of commands": {
+   "first": [
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ],
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ],
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ]
+   ],
+   "silent": [
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ]
+   ]
+  },
+  "limited crafting": [
+   [
+    "oak_log",
+    "oak_planks 4"
+   ],
+   [
+    "nothing",
+    "empty"
+   ],
+   [
+    "birch_log",
+    "empty"
+   ],
+   [
+    "nothing",
+    "empty"
+   ],
+   [
+    "birch_log",
+    "birch_planks 4"
+   ],
+   [
+    "nothing",
+    "empty"
+   ]
+  ],
+  "build limit of adventure": [
+   [
+    "air",
+    "stone 4"
+   ],
+   [
+    "stone",
+    "stone 3"
+   ]
+  ],
+  "anvil": {
+   "cost": 1,
+   "offered": "diamond_pickaxe 1",
+   "xp": [
+    4,
+    0
+   ],
+   "poor": [
+    0,
+    0
+   ]
+  },
+  "furnace result thrown": {
+   "thrown": {
+    "items": [
+     "gold_ingot 2"
+    ],
+    "orbs": 2
+   },
+   "gained": 2
+  },
+  "open chest broken": {
+   "block": "air",
+   "items": [
+    "diamond 3"
+   ],
+   "rivalClosed": 1,
+   "id": true
+  },
+  "death in lava with containers": {
+   "kinds": [
+    "chest 1",
+    "furnace 1",
+    "netherite_ingot 5",
+    "shulker_box 1"
+   ],
+   "chat": {
+    "translate": "death.attack.lava",
+    "with": [
+     {
+      "clickEvent": {
+       "action": "suggest_command",
+       "value": "/tell Keeper "
+      },
+      "hoverEvent": {
+       "action": "show_entity",
+       "contents": {
+        "id": [
+         1240356609,
+         -826854701,
+         -1675913748,
+         -1369160612
+        ],
+        "name": "Keeper",
+        "type": "minecraft:player"
+       }
+      },
+      "insertion": "Keeper",
+      "text": "Keeper"
+     }
+    ]
+   }
+  },
+  "death above the build limit": {
+   "tooHigh": [
+    [
+     "stone",
+     "void_air",
+     []
+    ],
+    [
+     "stone",
+     "void_air",
+     [
+      {
+       "color": "red",
+       "translate": "build.tooHigh",
+       "with": [
+        319
+       ]
+      }
+     ]
+    ],
+    [
+     "void_air",
+     "void_air",
+     [
+      {
+       "color": "red",
+       "translate": "build.tooHigh",
+       "with": [
+        319
+       ]
+      }
+     ]
+    ]
+   ],
+   "dropped": {
+    "items": [
+     "diamond 7",
+     "stone 5"
+    ],
+    "orbs": 21
+   },
+   "xp": [
+    0,
+    0
+   ]
+  },
+  "death with keepInventory true": {
+   "dropped": {
+    "items": [],
+    "orbs": 0
+   },
+   "held": "emerald 6",
+   "level": 4
+  },
+  "death with keepInventory false": {
+   "dropped": {
+    "items": [
+     "emerald 6"
+    ],
+    "orbs": 28
+   },
+   "held": "not compared",
+   "level": "not compared"
+  },
+  "mining with doTileDrops true": {
+   "block": "air",
+   "items": [
+    "quartz 1"
+   ],
+   "experience": true
+  },
+  "mining with doTileDrops false": {
+   "block": "air",
+   "items": [],
+   "experience": true
+  }
+ },
+ "native": {
+  "join": {
+   "hardcore": false,
+   "limited": false,
+   "inRadius": true,
+   "y": 64,
+   "yaw": 0,
+   "pitch": 0
+  },
+  "difficulty": {
+   "keeper": [
+    [
+     "hard",
+     false
+    ],
+    [
+     "hard",
+     true
+    ],
+    [
+     "hard",
+     false
+    ],
+    [
+     "normal",
+     false
+    ]
+   ],
+   "rival": [
+    [
+     "hard",
+     false
+    ],
+    [
+     "hard",
+     true
+    ],
+    [
+     "hard",
+     false
+    ],
+    [
+     "normal",
+     false
+    ]
+   ]
+  },
+  "operators hear of commands": {
+   "first": [
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ],
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ],
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ]
+   ],
+   "silent": [
+    [
+     "chat.type.admin",
+     "gray",
+     1,
+     "Keeper"
+    ]
+   ]
+  },
+  "limited crafting": [
+   [
+    "oak_log",
+    "oak_planks 4"
+   ],
+   [
+    "nothing",
+    "empty"
+   ],
+   [
+    "birch_log",
+    "empty"
+   ],
+   [
+    "nothing",
+    "empty"
+   ],
+   [
+    "birch_log",
+    "birch_planks 4"
+   ],
+   [
+    "nothing",
+    "empty"
+   ]
+  ],
+  "build limit of adventure": [
+   [
+    "air",
+    "stone 4"
+   ],
+   [
+    "stone",
+    "stone 3"
+   ]
+  ],
+  "anvil": {
+   "cost": 1,
+   "offered": "diamond_pickaxe 1",
+   "xp": [
+    4,
+    0
+   ],
+   "poor": [
+    0,
+    0
+   ]
+  },
+  "furnace result thrown": {
+   "thrown": {
+    "items": [
+     "gold_ingot 2"
+    ],
+    "orbs": 2
+   },
+   "gained": 2
+  },
+  "open chest broken": {
+   "block": "air",
+   "items": [
+    "diamond 3"
+   ],
+   "rivalClosed": 1,
+   "id": true
+  },
+  "death in lava with containers": {
+   "kinds": [
+    "chest 1",
+    "furnace 1",
+    "netherite_ingot 5",
+    "shulker_box 1"
+   ],
+   "chat": {
+    "translate": "death.attack.lava",
+    "with": [
+     {
+      "clickEvent": {
+       "action": "suggest_command",
+       "value": "/tell Keeper "
+      },
+      "hoverEvent": {
+       "action": "show_entity",
+       "contents": {
+        "id": [
+         1240356609,
+         -826854701,
+         -1675913748,
+         -1369160612
+        ],
+        "name": "Keeper",
+        "type": "minecraft:player"
+       }
+      },
+      "insertion": "Keeper",
+      "text": "Keeper"
+     }
+    ]
+   }
+  },
+  "death above the build limit": {
+   "tooHigh": [
+    [
+     "stone",
+     "void_air",
+     []
+    ],
+    [
+     "stone",
+     "void_air",
+     [
+      {
+       "color": "red",
+       "translate": "build.tooHigh",
+       "with": [
+        319
+       ]
+      }
+     ]
+    ],
+    [
+     "void_air",
+     "void_air",
+     [
+      {
+       "color": "red",
+       "translate": "build.tooHigh",
+       "with": [
+        319
+       ]
+      }
+     ]
+    ]
+   ],
+   "dropped": {
+    "items": [
+     "diamond 7",
+     "stone 5"
+    ],
+    "orbs": 21
+   },
+   "xp": [
+    0,
+    0
+   ]
+  },
+  "death with keepInventory true": {
+   "dropped": {
+    "items": [],
+    "orbs": 0
+   },
+   "held": "emerald 6",
+   "level": 4
+  },
+  "death with keepInventory false": {
+   "dropped": {
+    "items": [
+     "emerald 6"
+    ],
+    "orbs": 28
+   },
+   "held": "not compared",
+   "level": "not compared"
+  },
+  "mining with doTileDrops true": {
+   "block": "air",
+   "items": [
+    "quartz 1"
+   ],
+   "experience": true
+  },
+  "mining with doTileDrops false": {
+   "block": "air",
+   "items": [],
+   "experience": true
+  }
+ }
+}

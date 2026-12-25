@@ -26,7 +26,8 @@ player, or when the state of the victim is on loan to the running tick. Queued
 hits are applied before the health packet of the same tick. Deaths are processed
 where the world is at hand: after the body tick, after a movement packet, after
 the falling-block phase and after an attack or `/kill`. A dead player has no body
-tick. Its movement, digging, item use, attacks and menu clicks are ignored; chat
+tick, but its food, time statistics and private health and experience packets go on
+until the respawn. Its movement, digging, item use, attacks and menu clicks are ignored; chat
 and the respawn button work.
 
 When the body vanishes, or at the respawn, the session forgets its entities and
@@ -71,10 +72,8 @@ graphical-client check or a comparison of complete worlds.
   limits have [their own page](player-effects.md).
 - Entities on shoulders and the advancement criteria of damage and death are absent.
 - A menu closes at the death, not when the body vanishes 20 ticks later.
-- Drops of a death outside the build height are lost at once.
 - `/kill` takes one online name that has finished joining. Selectors and other
   entities are refused.
-- `doLimitedCrafting` reaches the client, but the server does not restrict recipes.
 - Drops need loaded chunks and a settled world. If they fail, the event
   `player_death_drops_kept` is logged and the player respawns with the items.
 - The respawn search ignores other entities.

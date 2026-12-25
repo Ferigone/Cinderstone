@@ -1,7 +1,7 @@
 {
  "kind": "local protocol-client flow",
  "scope": "native flat scratch world, loopback, opt-level 1 build",
- "date": "2026-12-24",
+ "date": "2026-12-25",
  "ok": true,
  "checks": {
   "lethal_fall": {
@@ -21,9 +21,9 @@
   "dead_player_is_ignored": true,
   "respawn": {
    "position": {
-    "x": 10.5,
+    "x": 8.5,
     "y": 64,
-    "z": 12.5,
+    "z": 8.5,
     "yaw": 0,
     "pitch": 0,
     "flags": {
@@ -63,9 +63,9 @@
   },
   "restart": {
    "rival": {
-    "x": 17.5,
+    "x": 8.5,
     "y": 64,
-    "z": 16.5,
+    "z": 8.5,
     "yaw": 0,
     "pitch": 0,
     "flags": {
@@ -82,7 +82,7 @@
   },
   "lava": true,
   "rules": {
-   "day": "-563"
+   "day": "-584"
   },
   "shallow_water": {
    "block": 83,
@@ -94,7 +94,7 @@
    "corrected": 0,
    "damage": 0
   },
-  "cramming": 14.833333015441895,
+  "cramming": 9.5,
   "fire_protection_hits": 4
  }
 }

@@ -608,10 +608,6 @@ impl Server {
             )?
         };
         let output_events = next_open.menu.take_output_events();
-        ensure!(
-            output_events.is_empty() || outcome.drops.iter().all(|d| d.stack.is_empty()),
-            "furnace output XP plus item drop requires the combined native RNG transaction"
-        );
         if !detached && next_state.slots != old_state.slots {
             self.notify_native_furnace_changed_locked(world, players, open.position)?;
         }
@@ -621,7 +617,17 @@ impl Server {
             rewards.extend(final_reward_state.pending_recipe_rewards()?);
             final_reward_state.commit_recipe_rewards()?;
         }
-        let xp = if output_events.is_empty() {
+        // A thrown output awards its experience and then drops, both on one
+        // level random. Every other output only awards.
+        let thrown = !output_events.is_empty() && outcome.drops.iter().any(|d| !d.stack.is_empty());
+        let (staged_awards, thrown_math) = if thrown {
+            let (staged, math) =
+                main_experience::stage_furnace_experience(world, players, id, &rewards, &self.entities)?;
+            (Some(staged), Some(math))
+        } else {
+            (None, None)
+        };
+        let xp = if output_events.is_empty() || thrown {
             None
         } else {
             Some(main_experience::prepare_furnace_experience(
@@ -698,9 +704,11 @@ impl Server {
                 chunk_transports,
                 furnaces,
                 entity_source,
+                experience_runtime,
                 ..
             } = players;
-            menu_action_with_items(
+            let recipe_packets = if thrown { std::mem::take(&mut recipe_host.packets) } else { vec![] };
+            main_drop_commit::menu_action_with_awards_and_items(
                 &shared,
                 DropCommitOwner {
                     runtime: item_runtime,
@@ -710,6 +718,12 @@ impl Server {
                     stats,
                     entity_counter: &self.entities,
                 },
+                staged_awards.map(|staged| main_drop_commit::DropCommitAwards {
+                    staged,
+                    runtime: experience_runtime,
+                    events: &self.entity_events,
+                    awarded: Box::new(move || send(&self.entity_events, id, recipe_packets)),
+                }),
                 drop,
                 |m| {
                     ensure!(
@@ -827,8 +841,12 @@ impl Server {
         }
         let (open, _) = staged.into_inner();
         let world = world_slot.into_inner();
-        // The supported output path cannot also drop items, so the empty item
-        // batch preserved the exact XP token's source/index and RNG baselines.
+        if let Some(next) = thrown_math {
+            players.math_random.as_ref().expect("staged Math.random")
+                .with_random(|random| { *random = next; Ok(()) }).expect("staged Math.random");
+        }
+        // Without a thrown output the empty item batch preserved the exact XP
+        // token's source/index and RNG baselines.
         if let Some(xp) = xp {
             xp.commit(players, &self.entity_events)
                 .expect("prevalidated XP commit under exclusive world/player locks");
@@ -929,6 +947,7 @@ impl Server {
         if self.shutting_down.load(Ordering::Acquire) {
             return Ok(());
         }
+        if players.level_bodies_paused() { return Ok(()); }
         let positions = {
             let WorldBackend::Fixture(flat) = &*world else {
                 return Ok(());
@@ -936,10 +955,10 @@ impl Server {
             flat.native_block_entities().furnace_positions()
         };
         for p in positions {
-            if !players
-                .chunk_runtime
-                .manager
-                .current_block_ticking_chunk_ready((p.0.div_euclid(16), p.2.div_euclid(16)))?
+            let chunk = (p.0.div_euclid(16), p.2.div_euclid(16));
+            // Lighting up changes the block, whose callbacks need the halo.
+            if !players.chunk_runtime.manager.current_block_ticking_chunk_ready(chunk)?
+                || !main_block_ticks::MainBlockRuntime::halo_ready(&players.chunk_runtime, chunk)
             {
                 continue;
             }
@@ -998,5 +1017,82 @@ impl Server {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod spawn_chunk_tests {
+    use super::*;
+    use crate::persistence_smoke::{join, scratch, test_server};
+
+    async fn place(server: &Server, at: P, name: &str) {
+        let (_, border) = server.dig_context().unwrap();
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        let plan = {
+            let mut query = mc121_rust::world_interactions::RuntimeInteractionWorld::new(&mut *world, world::MIN_Y, world::MAX_Y + 1, border, |_, _| Ok(true)).unwrap();
+            mc121_rust::world_interactions::plan_edit(at, placement::block_named(name).unwrap(), 3, &mut query).unwrap()
+        };
+        server.commit_world_interaction(&mut world, &mut players, -1, plan).unwrap();
+        drop((world, players));
+        server.drain_world_interaction_phase().await.unwrap();
+    }
+    async fn burn_for(server: &Server, at: P, ticks: i32) {
+        let mut world = server.world.write().await;
+        let mut players = server.players.write().unwrap();
+        let before = images(&world).unwrap();
+        let mut next = state(&world, at).unwrap();
+        next.lit_time = ticks;
+        write_state(&mut world, at, next).unwrap();
+        observe(&mut players, &world, &before).unwrap();
+    }
+    async fn run(server: &Server, ticks: usize) {
+        for _ in 0..ticks {
+            server.clock.write().unwrap().advance();
+            server.poll_chunk_runtime().await.unwrap();
+            server.tick_block_world().await.unwrap();
+            server.drain_world_interaction_phase().await.unwrap();
+            server.tick_item_world().await.unwrap();
+            server.tick_native_furnaces().await.unwrap();
+        }
+    }
+    async fn lit_time(server: &Server, at: P) -> i32 { state(&*server.world.read().await, at).unwrap().lit_time }
+
+    #[tokio::test]
+    async fn furnaces_and_entities_at_the_spawn_stop_without_a_player() {
+        let folder = scratch("spawn-chunks-furnaces");
+        let server = test_server(&folder).await;
+        let spawn = server.world_spawn().unwrap();
+        server.set_default_spawn(&mut server.players.write().unwrap(), spawn).unwrap();
+        server.poll_chunk_runtime().await.unwrap();
+        // The second is in the outermost ticking chunk, without a loaded halo.
+        // It is placed while more chunks are loaded, as a player would do it.
+        let radius = |radius: u8| server.execute_gamerule_command(&format!("gamerule spawnChunkRadius {radius}"), None, 4).unwrap();
+        radius(4);
+        server.poll_chunk_runtime().await.unwrap();
+        let (inner, edge) = ((24, 64, 8), (40, 64, 8));
+        for at in [inner, edge] {
+            place(&server, at, "minecraft:furnace").await;
+            burn_for(&server, at, 5).await;
+        }
+        radius(2);
+        run(&server, 1).await;
+        burn_for(&server, inner, 5).await;
+        burn_for(&server, edge, 5).await;
+        run(&server, 10).await;
+        assert_eq!((lit_time(&server, inner).await, lit_time(&server, edge).await), (0, 5));
+        burn_for(&server, inner, 1000).await;
+        run(&server, 289).await;
+        assert_eq!(lit_time(&server, inner).await, 711);
+        place(&server, (3, 66, 3), "minecraft:sand").await;
+        run(&server, 40).await;
+        assert_eq!(lit_time(&server, inner).await, 711);
+        assert_eq!(server.players.read().unwrap().falling_blocks.count(), 1);
+        server.save().await.unwrap();
+        join(&server, 1, "Returning");
+        run(&server, 40).await;
+        assert_eq!(lit_time(&server, inner).await, 671);
+        assert_eq!(server.players.read().unwrap().falling_blocks.count(), 0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

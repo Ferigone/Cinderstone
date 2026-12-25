@@ -946,7 +946,10 @@ impl ChunkReadiness {
         effects: &mut Vec<ReadinessEffect>,
     ) {
         let entry = self.tasks[&task];
-        self.pending.retain(|id| *id != task);
+        // A task is queued once and usually runs near the front.
+        if let Some(index) = self.pending.iter().position(|id| *id == task) {
+            self.pending.remove(index);
+        }
         self.fire(entry.dependent, FireMode::Async, host, effects);
         if matches!(entry.queue, Queue::Priority { .. }) {
             Self::emit(

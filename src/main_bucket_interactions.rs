@@ -3,6 +3,7 @@
 use super::main_world_interactions::MainInteractionResult;
 use super::*;
 use mc121_rust::{
+    blocks::breaking::tool::can_place_on_in_adventure,
     bucket_interactions::{self, BucketAction, BucketKind, BucketResult, BucketWorld},
     fluid_physics::{FluidShapeCache, FluidState},
     geometry::VoxelShape,
@@ -16,7 +17,8 @@ struct BucketQuery<'a, 'b, F> {
     placement: RuntimeInteractionWorld<'a, F>,
     fluid_shapes: &'b mut FluidShapeCache,
     ultrawarm: bool,
-    may_build: bool,
+    /// The used stack of a player without mayBuild, for its can_place_on.
+    restricted: Option<&'b ItemStack>,
     /// `Level.mayInteract` for the using player.
     server: &'b Server,
     uuid: [u8; 16],
@@ -56,10 +58,14 @@ impl<F: FnMut(u32, BlockPosition) -> Result<bool>> BucketWorld for BucketQuery<'
     }
     fn may_use_item_at(
         &mut self,
-        _position: BlockPosition,
-        _face: geometry::Direction,
+        position: BlockPosition,
+        face: geometry::Direction,
     ) -> Result<bool> {
-        Ok(self.may_build)
+        let Some(stack) = self.restricted else { return Ok(true) };
+        // Player.mayUseItemAt steps back to the block that was hit.
+        let (x, y, z) = face.step();
+        let hit = (position.0.wrapping_sub(x), position.1.wrapping_sub(y), position.2.wrapping_sub(z));
+        can_place_on_in_adventure(stack, self.placement.block(hit)?)
     }
     fn ultrawarm(&mut self) -> Result<bool> {
         Ok(self.ultrawarm)
@@ -275,8 +281,7 @@ impl Server {
             )?,
             fluid_shapes: &mut players.world_interactions.fluid_shapes,
             ultrawarm,
-            // Without mayBuild only can_place_on admits a use; no evaluator.
-            may_build: player.gamemode != 2,
+            restricted: (player.gamemode == 2).then_some(&selected),
             server: self,
             uuid: player.profile.uuid,
             border,

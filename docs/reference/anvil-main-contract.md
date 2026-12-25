@@ -223,9 +223,9 @@ that were Java behavior.
   `MainExperienceRuntime::finish_native_experience_player_tick` compares only
   total, so a deduction preserving total needs a central
   `invalidate_sent_experience(id)` seam before that next tick. Do not emit XP
-  immediately or create an orb for an anvil cost. Existing current native
-  movement admission is creative; a creative flow proves neither paid XP nor
-  non-instabuild wear integration.
+  immediately or create an orb for an anvil cost. This is now
+  implemented (`take_experience_levels` and the last-sent reset in
+  [the runtime](anvil-runtime.md)); a creative flow proves neither paid XP nor wear.
 - **Inventory counter:** [PR72](https://github.com/Ferigone/Cinderstone/pull/72)
   merged during preparation. Reuse the actual canonical
   `PlayerInventory::{set_changed,get_times_changed}` transient counter, initialized
