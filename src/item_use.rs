@@ -282,32 +282,23 @@ fn float(bits: &Value) -> Result<f32> {
     Ok(f32::from_bits(bits.as_u64().context("food number missing")? as u32))
 }
 
-/// `MobEffectInstance` of a food or potion component.
+/// `new MobEffectInstance(effect)` of a food or potion component. The copy leaves
+/// out the hidden effect.
 fn effect_instance(value: &Value) -> Result<Effect> {
     let id = value["id"].as_i64().context("effect ID missing")? as i32;
     ensure!(effect_def(id).is_some(), "unknown effect {id}");
-    let mut chain = Vec::new();
-    let mut details = &value["details"];
-    while !details.is_null() {
-        chain.push(details);
-        details = &details["hiddenEffect"];
-    }
-    ensure!(!chain.is_empty(), "effect details missing");
-    let mut hidden = None;
-    for details in chain.into_iter().rev() {
-        let number = |name: &str| details[name].as_i64().context("effect number missing");
-        let flag = |name: &str| details[name].as_bool().context("effect flag missing");
-        hidden = Some(Box::new(Effect::with_hidden(
-            id,
-            number("duration")? as i32,
-            number("amplifier")? as i32,
-            flag("ambient")?,
-            flag("showParticles")?,
-            flag("showIcon")?,
-            hidden,
-        )));
-    }
-    Ok(*hidden.context("effect details missing")?)
+    let details = &value["details"];
+    let number = |name: &str| details[name].as_i64().context("effect number missing");
+    let flag = |name: &str| details[name].as_bool().context("effect flag missing");
+    Ok(Effect::with_hidden(
+        id,
+        number("duration")? as i32,
+        number("amplifier")? as i32,
+        flag("ambient")?,
+        flag("showParticles")?,
+        flag("showIcon")?,
+        None,
+    ))
 }
 
 fn contents(kind: UseKind, stack: &ItemStack) -> Result<Vec<Effect>> {
@@ -471,6 +462,13 @@ mod tests {
         menu.inventory.selected_stack(0).unwrap()
     }
 
+    #[test]
+    fn a_consumed_effect_leaves_its_hidden_one_behind() {
+        let details = |hidden| serde_json::json!({"amplifier":1,"duration":100,"ambient":false,"showParticles":true,"showIcon":true,"hiddenEffect":hidden});
+        let effect = effect_instance(&serde_json::json!({"id":0,"details":details(details(Value::Null))})).unwrap();
+        assert!(effect.hidden_effect().is_none());
+        assert_eq!((effect.duration(), effect.amplifier()), (100, 1));
+    }
     #[test]
     fn survival_food_shrinks_by_one_and_bowls_return_to_an_emptied_hand() {
         let (menu, rest) = finish(item("bread", 5), false);

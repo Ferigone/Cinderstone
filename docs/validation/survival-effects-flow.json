@@ -2,9 +2,9 @@
  "ok": true,
  "checks": {
   "digging_ms": {
-   "plain": 1078,
-   "haste": 817,
-   "fatigue": 3709
+   "plain": 1129,
+   "haste": 792,
+   "fatigue": 3731
   },
   "hits": [
    1,
@@ -39,7 +39,7 @@
     ],
     "HealthBoost": [
      1,
-     11999
+     11998
     ]
    },
    "luck": 3,

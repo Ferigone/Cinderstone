@@ -2392,8 +2392,11 @@ impl Server {
         for id in players.containers.keys().copied().collect::<Vec<_>>() {
             let equipment = players.containers[&id]
                 .read(|menu| PlayerEquipment::from_inventory(&menu.inventory))??;
-            if let Some(event) = players.registry.update_equipment_state(id, equipment)? {
-                equipment_events.insert(id, event);
+            // One player's unreadable item must not end the tick of everybody.
+            match players.registry.update_equipment_state(id, equipment) {
+                Ok(Some(event)) => { equipment_events.insert(id, event); }
+                Ok(None) => {}
+                Err(error) => main_world_interactions::report_once("equipment_unavailable", &format!("{error:#}")),
             }
         }
         main_scoreboard::tick(&mut players, &self.entity_events)?;

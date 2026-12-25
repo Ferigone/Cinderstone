@@ -1564,6 +1564,8 @@ fn skip_schema(
             "string" if budget.component_id == Some(12) => {
                 let before = r.remaining().len();
                 let name = crate::item_nbt::key(&r.string(32767)?)?;
+                // The added namespace must not make it unreadable.
+                ensure!(name.len() <= 32767, "attribute modifier id is too long");
                 let mut out = Writer::new();
                 out.string(&name);
                 budget.rewrite(before, r.remaining().len(), out.into_inner());
@@ -1927,6 +1929,18 @@ mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
 
+    #[test]
+    fn an_attribute_modifier_id_stays_readable_with_its_namespace() {
+        let stack = |id: &str| {
+            let mut w = Writer::new();
+            w.varint(1).varint(1).varint(1).varint(0).varint(12).varint(1).varint(0);
+            w.string(id).f64(1.).varint(0).varint(0).bool(true);
+            ItemStack::decode_exact(&w.into_inner())
+        };
+        let longest = stack(&"a".repeat(32767 - "minecraft:".len())).unwrap();
+        ItemStack::decode_exact(&longest.encode()).unwrap();
+        assert!(stack(&"a".repeat(32760)).is_err());
+    }
     #[test]
     fn actual_java_nested_required_slots_and_container256_limit() {
         let data: Value = serde_json::from_str(include_str!(

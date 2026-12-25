@@ -39,11 +39,19 @@ pub struct SavedEffect {
     pub hidden_effect: Option<Box<SavedEffect>>,
 }
 
-/// Far deeper than play can produce, and safe for the recursive readers.
-const MAX_HIDDEN_DEPTH: usize = 64;
+/// A save keeps this many levels. Commands can stack up to 256, but the readers
+/// are recursive; only the weakest effects at the end of a chain are lost.
+pub(crate) const MAX_HIDDEN_DEPTH: usize = 64;
 
 impl SavedEffect {
     pub fn capture(effect: &Effect) -> Option<Self> {
+        Self::capture_levels(effect, MAX_HIDDEN_DEPTH)
+    }
+
+    fn capture_levels(effect: &Effect, levels: usize) -> Option<Self> {
+        if levels == 0 {
+            return None;
+        }
         Some(Self {
             id: effect_key(*effect.effect())?,
             amplifier: effect.amplifier(),
@@ -51,7 +59,7 @@ impl SavedEffect {
             ambient: effect.is_ambient(),
             show_particles: effect.is_visible(),
             show_icon: effect.show_icon(),
-            hidden_effect: effect.hidden_effect().and_then(Self::capture).map(Box::new),
+            hidden_effect: effect.hidden_effect().and_then(|hidden| Self::capture_levels(hidden, levels - 1)).map(Box::new),
         })
     }
 

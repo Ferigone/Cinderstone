@@ -238,6 +238,20 @@ fn saved_effects_keep_the_hidden_chain() {
     assert!(broken.validate().is_err());
 }
 
+#[test]
+fn a_very_deep_hidden_chain_still_saves() {
+    let mut host = Host::new();
+    for level in 0..200 {
+        host.add(SPEED, 100_000 - level, level);
+    }
+    let saved = host.effects.save();
+    let depth = std::iter::successors(Some(&saved[0]), |effect| effect.hidden_effect.as_deref()).count();
+    assert_eq!((depth, saved[0].amplifier), (MAX_HIDDEN_DEPTH, 199));
+    saved[0].validate().unwrap();
+    let text = serde_json::to_vec(&vec![vec![&saved]]).unwrap();
+    assert_eq!(serde_json::from_slice::<Vec<Vec<Vec<SavedEffect>>>>(&text).unwrap()[0][0], saved);
+}
+
 /// Traces, tables and attribute sums recorded from the original server by
 /// `tools/effect_trace_generate.py`.
 mod vectors {

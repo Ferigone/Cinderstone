@@ -3,7 +3,7 @@
 //! and effects or attributes that vanilla does not know, are refused.
 use crate::{
     combat::attributes::PlayerAttribute, effects::mob_effects::effect_id,
-    player_attributes::{PlayerAttributes, SavedAttribute, SavedModifier}, player_effects::SavedEffect,
+    player_attributes::{PlayerAttributes, SavedAttribute, SavedModifier}, player_effects::{SavedEffect, MAX_HIDDEN_DEPTH},
     entity::Position, entity_state::java_floor, geometry::Vec3,
     inventory::{ItemStack, PlayerInventory}, item_nbt,
     metadata::{MetadataValue, PlayerEntityData}, nbt::{NbtRoot, Tag},
@@ -55,12 +55,8 @@ impl JavaPlayerSource{
         if version!=Some(DATA_VERSION){issues.push(PlayerImportIssue::DataVersion(version));}
         if let Some(effects)=tag.get("active_effects"){
             for effect in list(effects)?{
-                let mut next=Some(effect);
-                while let Some(effect)=next{
-                    let id=resource(text(effect.get("id").context("effect id missing")?)?)?;
-                    if effect_id(&id).is_none(){issues.push(PlayerImportIssue::UnknownEffect(id));}
-                    next=effect.get("hidden_effect");
-                }
+                let id=resource(text(effect.get("id").context("effect id missing")?)?)?;
+                if effect_id(&id).is_none(){issues.push(PlayerImportIssue::UnknownEffect(id));}
             }
         }
         if let Some(attributes)=tag.get("attributes"){
@@ -115,7 +111,9 @@ impl JavaPlayerSource{
             };
         }
         if let Some(recipe)=tag.get("recipeBook"){compound(recipe)?;lifecycle.recipe_book_nbt=Some(recipe.encode_network_anonymous()?);}
-        if let Some(effects)=tag.get("active_effects"){lifecycle.active_effects=list(effects)?.iter().map(|effect|read_effect(effect,0)).collect::<Result<_>>()?;}
+        if let Some(effects)=tag.get("active_effects"){lifecycle.active_effects=list(effects)?.iter().map(|effect|{
+            let id=resource(text(effect.get("id").context("effect id missing")?)?)?;read_effect(effect,&id,1)
+        }).collect::<Result<_>>()?;}
         if let Some(attributes)=tag.get("attributes"){lifecycle.attributes=list(attributes)?.iter().map(read_attribute).collect::<Result<_>>()?;}
         let max_health=PlayerAttributes::load(&lifecycle.attributes)?.value(PlayerAttribute::MaxHealth) as f32;
         lifecycle.java_source_nbt=Some(self.original_gzip.clone());
@@ -238,25 +236,26 @@ fn write_player(tag:&mut Tag,data:&PlayerData)->Result<()>{
     for (field,name) in [(19,"ShoulderEntityLeft"),(20,"ShoulderEntityRight")]{let Some(MetadataValue::CompoundTag(t))=data.entity_data.get(field)else{bail!("missing shoulder metadata");};tag.insert(name,(**t).clone())?;}
     Ok(())
 }
-/// `MobEffectInstance.load`.
-fn read_effect(tag:&Tag,depth:usize)->Result<SavedEffect>{
-    ensure!(depth<64,"too many hidden effects");
+/// `MobEffectInstance.load`. Only the outer compound has an ID.
+fn read_effect(tag:&Tag,id:&str,level:usize)->Result<SavedEffect>{
     let show_particles=boolean(tag.get("show_particles"),true)?;
     Ok(SavedEffect{
-        id:resource(text(tag.get("id").context("effect id missing")?)?)?,
+        id:id.into(),
         amplifier:int_field(tag,"amplifier",0)? as u8 as i32,duration:int_field(tag,"duration",0)?,
         ambient:boolean(tag.get("ambient"),false)?,show_particles,show_icon:boolean(tag.get("show_icon"),show_particles)?,
-        hidden_effect:tag.get("hidden_effect").map(|hidden|read_effect(hidden,depth+1)).transpose()?.map(Box::new),
+        hidden_effect:tag.get("hidden_effect").filter(|_|level<MAX_HIDDEN_DEPTH).map(|hidden|read_effect(hidden,id,level+1)).transpose()?.map(Box::new),
     })
 }
 fn write_effect(effect:&SavedEffect)->Result<Tag>{
-    let mut tag=empty();tag.insert("id",Tag::String(effect.id.as_str().into()))?;
+    let mut tag=empty();tag.insert("id",Tag::String(effect.id.as_str().into()))?;write_effect_details(effect,tag)
+}
+fn write_effect_details(effect:&SavedEffect,mut tag:Tag)->Result<Tag>{
     if effect.amplifier!=0{tag.insert("amplifier",Tag::Byte(effect.amplifier as i8))?;}
     if effect.duration!=0{tag.insert("duration",Tag::Int(effect.duration))?;}
     if effect.ambient{tag.insert("ambient",Tag::Byte(1))?;}
     if !effect.show_particles{tag.insert("show_particles",Tag::Byte(0))?;}
     tag.insert("show_icon",Tag::Byte(i8::from(effect.show_icon)))?;
-    if let Some(hidden)=&effect.hidden_effect{tag.insert("hidden_effect",write_effect(hidden)?)?;}
+    if let Some(hidden)=&effect.hidden_effect{tag.insert("hidden_effect",write_effect_details(hidden,empty())?)?;}
     Ok(tag)
 }
 const OPERATIONS:[&str;3]=["add_value","add_multiplied_base","add_multiplied_total"];
@@ -334,4 +333,19 @@ fn atomic_write(path:&Path,bytes:&[u8])->Result<()>{
     #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
     let result=(||->Result<()>{let mut file=options.open(&temporary)?;file.write_all(bytes)?;file.sync_all()?;fs::rename(&temporary,path)?;File::open(parent)?.sync_all()?;Ok(())})();
     if result.is_err(){let _=fs::remove_file(&temporary);}result.with_context(||format!("atomically saving {}",path.display()))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_hidden_effect_has_no_id_of_its_own() {
+        let mut hidden=empty();hidden.insert("duration",Tag::Int(3600)).unwrap();hidden.insert("show_icon",Tag::Byte(1)).unwrap();
+        let mut outer=empty();outer.insert("id",Tag::String("minecraft:speed".into())).unwrap();outer.insert("amplifier",Tag::Byte(1)).unwrap();
+        outer.insert("duration",Tag::Int(1800)).unwrap();outer.insert("show_icon",Tag::Byte(1)).unwrap();outer.insert("hidden_effect",hidden).unwrap();
+        let effect=read_effect(&outer,"minecraft:speed",1).unwrap();
+        let inner=effect.hidden_effect.as_ref().unwrap();
+        assert_eq!((inner.id.as_str(),inner.amplifier,inner.duration),("minecraft:speed",0,3600));
+        effect.validate().unwrap();
+        assert_eq!(write_effect(&effect).unwrap(),outer);
+    }
 }

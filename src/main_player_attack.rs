@@ -132,7 +132,7 @@ impl LivePlayers {
             && !self.has_effect(id, BLINDNESS);
         if critical { damage *= 1.5; }
         let sweep = full && !critical && !rush && body.on_ground()
-            && f64::from(body.walk_dist - body.walk_dist_old) < f64::from(0.1_f32)
+            && f64::from(body.walk_dist - body.walk_dist_old) < f64::from(self.attribute(id, PlayerAttribute::MovementSpeed)? as f32)
             && !weapon.is_empty() && inventory::item_name(weapon.item_id).is_some_and(|name| name.ends_with("_sword"));
 
         let health = self.player_health(target).context("attacked health missing")?;

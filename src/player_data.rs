@@ -327,6 +327,12 @@ impl PlayerData {
             let flags = *flags & !(crate::player_effects::INVISIBLE_FLAG | crate::player_effects::GLOWING_FLAG);
             staged.entity_data.set(0, MetadataValue::Byte(flags), false)?;
         }
+        // `setHealth` limits health before the equipment adds its modifiers.
+        let max_health = crate::player_attributes::PlayerAttributes::load(&self.lifecycle.attributes)?.value(crate::combat::attributes::PlayerAttribute::MaxHealth) as f32;
+        if let Some(MetadataValue::Float(health)) = staged.entity_data.get(9) {
+            let health = health.clamp(0., max_health);
+            staged.entity_data.set(9, MetadataValue::Float(health), false)?;
+        }
         staged.entity_data.clear_dirty();
         staged.metadata = entity::basic_metadata(&staged.entity_data)?;
         staged.equipment = Box::new(PlayerEquipment::from_inventory(&self.inventory)?);
@@ -583,6 +589,11 @@ mod tests {
         let mut lifecycle = PlayerLifecycle::new("minecraft:overworld", 0).unwrap();
         lifecycle.food.level = 9;
         let data = PlayerData::capture(&player, &inventory, &stats, lifecycle).unwrap();
+        // Health above the maximum that worn items gave is not kept.
+        let (mut above, mut joined) = (data.clone(), player.clone());
+        above.entity_data.set(9, MetadataValue::Float(40.), false).unwrap();
+        above.apply_to_player(&mut joined).unwrap();
+        assert_eq!(joined.entity_data.get(9), Some(&MetadataValue::Float(20.)));
         assert!(store.load(player.profile.uuid).unwrap().is_none());
         store.save(&data).unwrap();
         // New owner models a process restart, not an in-memory cache lookup.
