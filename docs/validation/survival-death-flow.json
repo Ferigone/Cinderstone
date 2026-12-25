@@ -1,4 +1,7 @@
 {
+ "kind": "local protocol-client flow",
+ "scope": "native flat scratch world, loopback, opt-level 1 build",
+ "date": "2026-12-25",
  "ok": true,
  "checks": {
   "lethal_fall": {
