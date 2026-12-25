@@ -8,7 +8,7 @@
 //! The omens, and the mobs, cobwebs and gusts that some effects create, have
 //! no owner yet. Those effects still show, count down and are saved.
 
-use crate::combat::attributes::PlayerAttribute;
+use crate::combat::{attributes::PlayerAttribute, location_effects::LocationEffects};
 use crate::effects::{mob_effects::*, EffectInstance, EffectTickHost};
 use crate::equipment::PlayerEquipment;
 use crate::metadata::Particle;
@@ -117,6 +117,7 @@ pub struct PlayerEffects {
     /// (invisible, ambient, visible particles) of the last publication.
     published: (bool, bool, usize),
     pub last_equipment: PlayerEquipment,
+    pub location: LocationEffects,
 }
 
 impl Default for PlayerEffects {
@@ -128,6 +129,7 @@ impl Default for PlayerEffects {
             dirty: true,
             published: (false, false, 0),
             last_equipment: PlayerEquipment::default(),
+            location: LocationEffects::default(),
         }
     }
 }

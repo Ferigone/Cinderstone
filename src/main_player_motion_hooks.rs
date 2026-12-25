@@ -298,7 +298,7 @@ impl MainMotionHooks<'_> {
         Ok(())
     }
 }
-fn emit_motion_broadcast(
+pub(super) fn emit_motion_broadcast(
     registry: &EntityRegistry,
     events: &broadcast::Sender<PlayerEvent>,
     actor: &EntityPhysicalState,
@@ -544,8 +544,7 @@ impl PlayerMotionHooks for MainMotionHooks<'_> {
         _: BlockPos,
     ) -> Result<()> {
         self.validate(state)?;
-        // Equipment was read from the actual menu before movement. No active
-        // enchantment/location-effect producer exists in this native profile.
+        // BodyHooks runs the location effects of the equipment after this check.
         self.gameplay.require_supported_floor()
     }
     fn fall_particles(

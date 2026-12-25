@@ -11,6 +11,7 @@ use mc121_rust::{
     effects::mob_effects::*,
     entity_state::EntityPhysicalState,
     main_player_motion::PlayerMotion,
+    player_attributes::ReplacedStack,
     player_effects::{self, Effect, EffectDamage, EffectVisuals, PlayerEffectHost, PlayerEffects, GLOWING_FLAG, INVISIBLE_FLAG},
     effects::attribute_instance::Operation,
 };
@@ -174,16 +175,24 @@ impl LivePlayers {
         result
     }
 
-    /// The attribute half of `LivingEntity.detectEquipmentUpdates`.
-    pub(super) fn update_equipment_attributes(&mut self, id: i32) {
+    /// The attribute half of `LivingEntity.detectEquipmentUpdates`, and the end
+    /// of the location effects of the replaced stacks.
+    pub(super) fn update_equipment_attributes(&mut self, id: i32) -> Vec<ReplacedStack> {
         let changed = (|| {
             let equipment = self.player_equipment(id)?;
-            let PlayerEffects { attributes, last_equipment, .. } = self.player_effects.get_mut(&id).context("player attribute owner missing")?;
-            attributes.change_equipment(last_equipment, &equipment)
+            let PlayerEffects { attributes, last_equipment, location, .. } = self.player_effects.get_mut(&id).context("player attribute owner missing")?;
+            let changed = attributes.change_equipment(last_equipment, &equipment)?;
+            for replaced in changed.iter().filter(|replaced| replaced.old_modifiers > 0) {
+                if main_location_effects::soul_speed_level(&replaced.old, replaced.slot)? > 0 {
+                    location.stop_soul_speed(attributes);
+                }
+            }
+            Ok(changed)
         })();
-        if let Err(error) = changed {
+        changed.unwrap_or_else(|error: anyhow::Error| {
             main_world_interactions::report_once("equipment_attributes_unavailable", &format!("{error:#}"));
-        }
+            vec![]
+        })
     }
     /// `LivingEntity.setSprinting`: the modifier follows the flag.
     pub(super) fn sync_sprint_modifier(&mut self, id: i32, sprinting: bool) {

@@ -12,3 +12,4 @@ pub mod attributes;
 pub mod damage_types;
 pub mod death_message;
 pub mod enchantment_effects;
+pub mod location_effects;

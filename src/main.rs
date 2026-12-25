@@ -96,6 +96,7 @@ pub mod main_item_gameplay;
 mod main_player_data;
 mod main_player_food;
 mod main_player_effects;
+mod main_location_effects;
 mod main_item_use;
 mod main_player_body;
 mod main_kill_command;
@@ -1557,6 +1558,13 @@ impl Server {
                 }
             }
         }
+        let mut equipped = Vec::new();
+        let worn = &mut equipped;
+        let operation = move |menu: &mut PlayerContainer| {
+            let mut outcome = operation(menu)?;
+            worn.append(&mut outcome.equipped);
+            Ok(outcome)
+        };
         let mut staged_gate = None;
         if let Some((slot, stack)) = &creative_attempt {
             stack.validate_creative()?;
@@ -1580,7 +1588,9 @@ impl Server {
             if creative_attempt.is_some() {
                 return Err(ItemRuntimeNotReady.into());
             }
-            return menu_without_world_drops(container, operation);
+            menu_without_world_drops(container, operation)?;
+            players.stacks_equipped(id, &equipped, &self.entity_events);
+            return Ok(());
         }
         let facts = players.world_context.item_facts(game_time, border, false)?;
         let rain_available =
@@ -1671,7 +1681,9 @@ impl Server {
                 },
                 commit: |prepared: main_item_gameplay::PreparedGameplayMenu<'_>| prepared.commit(),
             },
-        )
+        )?;
+        players.stacks_equipped(id, &equipped, &self.entity_events);
+        Ok(())
     }
     async fn drain_world_interaction_phase(&self) -> Result<()> {
         let now = self
@@ -4573,6 +4585,7 @@ async fn play(
                         let recipe_context=server.crafting_context(entity_id)?;
                         let result=server.execute_menu_action_with_candidate(entity_id,&container,|menu| {
                             let mut packets=Vec::new();
+                            let worn=menu.worn_stacks();
                             match menu.inventory.set_creative_slot(slot, stack)? {
                                 CreativeSlotAction::Assigned{slot} => {
                                     packets.push(Packet{id:0x15,payload:menu.inventory.set_slot_payload(slot)?});
@@ -4581,7 +4594,7 @@ async fn play(
                                 },
                                 CreativeSlotAction::Drop(_) | CreativeSlotAction::Ignored => {},
                             }
-                            Ok(ClickOutcome{packets,..ClickOutcome::default()})
+                            Ok(ClickOutcome{packets,equipped:menu.equipped_since(&worn)?,..ClickOutcome::default()})
                         },None,Some(candidate)).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },

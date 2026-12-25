@@ -429,7 +429,9 @@ impl PlayerMotionHooks for BodyHooks<'_> {
         s: &EntityPhysicalState,
         p: entity_move::BlockPos,
     ) -> Result<()> {
-        self.motion(|h| h.on_changed_block(w, s, p))
+        self.motion(|h| h.on_changed_block(w, s, p))?;
+        self.players.run_location_effects(self.id, w, s, self.events);
+        Ok(())
     }
     fn fall_particles(&mut self, s: &EntityPhysicalState, p: FallParticles) -> Result<()> {
         self.motion(|h| h.fall_particles(s, p))
@@ -581,6 +583,14 @@ impl PlayerBodyHooks for BodyHooks<'_> {
         body: &mut PlayerBodyState,
     ) -> Result<()> {
         match p {
+            PlayerBodyPhase::EnchantmentTick => {
+                self.players.tick_location_effects(self.id, w, m, self.events);
+                Ok(())
+            }
+            PlayerBodyPhase::BlockPosition => {
+                self.players.enter_block(self.id, w, &m.physical, self.events);
+                self.refresh_motion(m)
+            }
             PlayerBodyPhase::WallAndBorder => {
                 if main_player_environment::in_wall(w, &m.physical)? {
                     self.body_hurt(&m.physical, "in_wall", 1.)?;
@@ -591,7 +601,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
             }
             PlayerBodyPhase::Effects => self.effects(m, |host| player_effects::tick_effects(host)),
             PlayerBodyPhase::Equipment => {
-                self.players.update_equipment_attributes(self.id);
+                self.players.update_equipment(self.id, w, &m.physical, self.events);
                 self.refresh_motion(m)
             }
             PlayerBodyPhase::ItemUse => {

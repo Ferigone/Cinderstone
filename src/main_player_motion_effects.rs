@@ -22,7 +22,7 @@ pub(crate) struct PlayerStepState {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PlayerMotionBroadcast {
+pub(crate) struct PlayerMotionBroadcast {
     pub packet: Packet,
     pub origin: Vec3,
     pub radius: f64,
