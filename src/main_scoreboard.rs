@@ -266,25 +266,16 @@ impl Server {
             Ok(v) => (v, false),
             Err(e) => (e.to_string(), true),
         };
-        if let Some(id) = source_id {
-            if !error
-                && !players
-                    .world_context
-                    .rules
-                    .boolean("sendCommandFeedback")
-                    .context("sendCommandFeedback rule missing")?
-            {
-                return Ok(());
-            }
-            let feedback = mc121_rust::chat_wire::encode_system_chat(
-                &json!({"text":message,"color":if error{"red"}else{"white"}}),
-                false,
-            )?;
-            let _ = self.entity_events.send(PlayerEvent::WorldAudience {
-                recipients: Arc::new(vec![id]),
-                packets: Arc::new(vec![feedback]),
-            });
-        } else {
+        drop(players);
+        let component = if error { json!({"text":message,"color":"red"}) } else { json!({"text":message}) };
+        self.save_command_feedback(
+            source_id,
+            component,
+            !error && scoreboard::commands::informs_admins(line),
+            error,
+            None,
+        )?;
+        if source_id.is_none() {
             println!(
                 "{}",
                 json!({"event":"scoreboard_command","command":line,"ok":!error,"message":message})
@@ -304,6 +295,29 @@ pub(super) fn decorated_name(board: &Scoreboard, profile: &PlayerProfile) -> ser
 mod tests {
     use super::*;
     use mc121_rust::scoreboard::ScoreHolder;
+
+    #[tokio::test]
+    async fn changes_reach_the_other_operators_by_the_feedback_rule() {
+        use crate::persistence_smoke::{join, received, scratch, test_server};
+        let folder = scratch("scoreboard-feedback");
+        let server = test_server(&folder).await;
+        for (id, name) in [(1, "Source"), (2, "Operator"), (3, "Guest")] { join(&server, id, name); }
+        for name in ["Source", "Operator"] { server.execute_administration(&format!("op {name}"), None).await.unwrap(); }
+        let mut events = server.entity_events.subscribe();
+        let mut chat = |line: &str| {
+            server.execute_scoreboard(line, Some(1), "Source", 4).unwrap();
+            received(&mut events).into_iter().filter(|(_, packets)| packets[0].id == 0x6c)
+                .map(|(to, _)| to).collect::<Vec<_>>()
+        };
+        assert_eq!(chat("scoreboard objectives add n dummy"), [vec![1], vec![2]]);
+        assert_eq!(chat("scoreboard objectives list"), [vec![1]]);
+        assert_eq!(chat("scoreboard objectives add n dummy"), [vec![1]]);
+        server.players.write().unwrap().world_context.rules
+            .set("sendCommandFeedback", mc121_rust::world_rules::RuleValue::Boolean(false)).unwrap();
+        assert_eq!(chat("team add blue"), Vec::<Vec<i32>>::new());
+        assert_eq!(chat("team add blue"), [vec![1]]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
     #[test]
     fn persisted_board_replays_team_before_objective_and_keeps_extensions() {
         let folder =

@@ -211,7 +211,7 @@ struct Options {
     world: PathBuf,
     anvil_world: Option<PathBuf>,
     view_distance: i32,
-    difficulty: i32,
+    difficulty: Option<i32>,
     max_chained_neighbor_updates: i32,
     resource_pack: Option<ResourcePackOffer>,
     resource_pack_required: bool,
@@ -238,7 +238,7 @@ impl Options {
             world: "runtime/world.json".into(),
             anvil_world: None,
             view_distance: 2,
-            difficulty: 1,
+            difficulty: None,
             max_chained_neighbor_updates: 1_000_000,
             resource_pack: None,
             resource_pack_required: false,
@@ -303,10 +303,10 @@ impl Options {
                 "--resource-pack-sha1" => pack_hash = value,
                 "--resource-pack-id" => pack_id = Some(parse_pack_id(&value)?),
                 "--resource-pack-prompt" => pack_prompt = Some(value),
-                "--difficulty" => options.difficulty = match value.as_str() {
+                "--difficulty" => options.difficulty = Some(match value.as_str() {
                     "peaceful"|"0"=>0,"easy"|"1"=>1,"normal"|"2"=>2,"hard"|"3"=>3,
                     _=>bail!("difficulty must be peaceful, easy, normal or hard"),
-                },
+                }),
                 "--view-distance" => {
                     options.view_distance = value.parse().context("invalid view distance")?
                 }
@@ -532,6 +532,8 @@ struct SavedWorld {
     block_ticks: Option<main_block_ticks::SavedBlockRuntime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     level_random_position_value: Option<i32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    difficulty_locked: bool,
 }
 struct Server {
     options: Options,
@@ -561,7 +563,6 @@ struct Server {
     tick_events: watch::Sender<i64>,
     epoch: Instant,
     level: Option<Mutex<LevelData>>,
-    difficulty_locked: bool,
     hardcore: bool,
     world_spawn: StdRwLock<mc121_rust::commands::setworldspawn_command::WorldSpawn>,
     border: StdRwLock<WorldBorder>,
@@ -607,6 +608,7 @@ struct LivePlayers {
     item_runtime: RuntimeEntities,
     world_context: WorldContext,
     native_difficulty: mc121_rust::survival::Difficulty,
+    difficulty_locked: bool,
     rain_context: Option<mc121_rust::rain_physics::FreshFlatPlainsRain>,
     world_revision: u64,
     chunk_runtime: MainChunkRuntime,
@@ -911,6 +913,7 @@ impl LivePlayers {
             item_runtime,
             world_context,
             native_difficulty: mc121_rust::survival::Difficulty::Easy,
+            difficulty_locked: false,
             rain_context: fresh_unedited.then(
                 mc121_rust::rain_physics::FreshFlatPlainsRain::from_observed_empty_temperature_history,
             ),
@@ -2726,6 +2729,7 @@ impl Server {
                     experience_orbs: Vec::new(),
                     block_ticks: Some(block_checkpoint),
                     level_random_position_value: random_position_value,
+                    difficulty_locked: self.players.read().map_err(|_|anyhow!("players poisoned"))?.difficulty_locked,
                 };
                 // Serialize ONCE. Bind and write these identical bytes; a later
                 // parsed/pretty-printed equivalent is not this pairing proof.
@@ -2764,11 +2768,15 @@ impl Server {
                 .read()
                 .map_err(|_| anyhow!("world border lock poisoned"))?
                 .settings(self.epoch.elapsed().as_millis() as i64);
-            let difficulty = main_difficulty_command::id(self.players.read().map_err(|_|anyhow!("players poisoned"))?.native_difficulty);
+            let (difficulty, difficulty_locked) = {
+                let players = self.players.read().map_err(|_|anyhow!("players poisoned"))?;
+                (main_difficulty_command::id(players.native_difficulty), players.difficulty_locked)
+            };
             let mut level = level.lock().await;
             let spawn=self.world_spawn()?;
             level.set_spawn(spawn.x,spawn.y,spawn.z,spawn.angle)?;
             level.set_difficulty(difficulty)?;
+            level.set_difficulty_locked(difficulty_locked)?;
             level.set_border_settings(&border)?;
             level.set_rules(&rules)?;
             let wall_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
@@ -2961,6 +2969,7 @@ async fn main() -> Result<()> {
     let mut initial_fire_runtime = None;
     let mut had_fire_checkpoint = false;
     let mut initial_level_random_position_value = None;
+    let mut initial_difficulty_locked = false;
     let mut initial_block_ticks = None;
     let mut had_block_checkpoint = false;
     let fresh_unedited = options.anvil_world.is_none() && !fs::try_exists(&options.world).await?;
@@ -2998,6 +3007,7 @@ async fn main() -> Result<()> {
             fixture_world.restore_native_block_entities(records,initial_clock.game_time)?;
         }
         initial_level_random_position_value = saved.level_random_position_value;
+        initial_difficulty_locked = saved.difficulty_locked;
         let mut first_fluid = None;
         for change in fixture_world.changes() {
             if !mc121_rust::fluid_physics::FluidState::from_block(change.state)?.is_empty() {
@@ -3064,13 +3074,12 @@ async fn main() -> Result<()> {
         .as_ref()
         .map(LevelData::open)
         .transpose()?;
-    let difficulty_locked = level.as_ref().is_some_and(LevelData::difficulty_locked);
+    let difficulty_locked = level.as_ref().map_or(initial_difficulty_locked, LevelData::difficulty_locked);
     let hardcore = level.as_ref().is_some_and(LevelData::hardcore);
     let world_spawn = match &level {
         Some(level) => {let (x,y,z,angle)=level.spawn()?;mc121_rust::commands::setworldspawn_command::WorldSpawn{x,y,z,angle}},
         None => initial_spawn,
     };
-    if hardcore { options.difficulty = 3; }
     if let Some(level) = &level {
         initial_clock = level.clock()?;
     }
@@ -3201,6 +3210,13 @@ async fn main() -> Result<()> {
     )?;
     let spawn_protection = main_administration::property_value_from_bytes(&property_bytes, "spawn-protection")?
         .and_then(|value| value.trim().parse().ok()).unwrap_or(main_block_break::DEFAULT_SPAWN_PROTECTION);
+    main_difficulty_command::require_supported_hardcore(
+        main_administration::property_value_from_bytes(&property_bytes, "hardcore")?.as_deref(), level.is_some())?;
+    // DedicatedServer.forceDifficulty applies the property at every start.
+    let property_difficulty = main_difficulty_command::from_property(
+        main_administration::property_value_from_bytes(&property_bytes, "difficulty")?.as_deref());
+    let difficulty = if hardcore { 3 } else { options.difficulty.unwrap_or(property_difficulty) };
+    let announce_achievements = main_administration::property_value_from_bytes(&property_bytes, "announce-player-achievements")?;
     let game_modes = main_gamemode::GameModeSettings::load(
         |key| main_administration::property_value_from_bytes(&property_bytes, key),
     )?;
@@ -3251,8 +3267,10 @@ async fn main() -> Result<()> {
     players.game_modes = game_modes;
     players.math_random = Some(mc121_rust::item_use::JdkMathRandom::fresh()?);
     players.redstone_runtime.configure_neighbor_limit(options.max_chained_neighbor_updates);
-    players.native_difficulty = mc121_rust::survival::Difficulty::from_id(options.difficulty);
-    players.fire_runtime = main_fire_simulation::MainFireRuntime::new(options.difficulty)?;
+    players.world_context.rules.apply_announce_achievements(announce_achievements.as_deref());
+    players.difficulty_locked = difficulty_locked;
+    players.native_difficulty = mc121_rust::survival::Difficulty::from_id(difficulty);
+    players.fire_runtime = main_fire_simulation::MainFireRuntime::new(difficulty)?;
     // Saved native continuation can retain randValue. Legacy saves use the
     // value from the actual new Level constructor; vanilla does not store it
     // in level.dat. This is a cold level construction, not a VM suspension.
@@ -3272,7 +3290,7 @@ async fn main() -> Result<()> {
     }
     players.fluid_runtime = initial_fluid_runtime;
     if let Some(mut fire) = initial_fire_runtime {
-        fire.set_difficulty(options.difficulty)?;
+        fire.set_difficulty(difficulty)?;
         players.fire_runtime = fire;
     }
     if let Some(saved)=initial_block_ticks {
@@ -3342,7 +3360,6 @@ async fn main() -> Result<()> {
         tick_events,
         epoch: Instant::now(),
         level: level.map(Mutex::new),
-        difficulty_locked,
         hardcore,
         world_spawn: StdRwLock::new(world_spawn),
         border: StdRwLock::new(border),
@@ -3906,12 +3923,10 @@ async fn play(
     }));
     let (disconnect, mut disconnect_events) = watch::channel(None);
     let username = profile.name.clone();
-    // Bounded native admission profile: anchor the existing one-block-above
-    // position at shared spawn; saved actors are still restored below.
     let spawn=server.world_spawn()?;
     let mut position = Position {
         x: f64::from(spawn.x)+0.5, y: f64::from(spawn.y)+1., z: f64::from(spawn.z)+0.5,
-        yaw: spawn.angle, pitch: 0.0, on_ground: false,
+        yaw: 0.0, pitch: 0.0, on_ground: false,
     };
     let mut metadata;
     let gamemode;
@@ -3927,7 +3942,9 @@ async fn play(
         server.options.view_distance,
     );
     let _presence=PresenceGuard { entity_id, server:Arc::clone(&server) };
+    let (_,border)=server.dig_context()?;
     {
+        let mut world=server.world.write().await;
         let mut players = server
             .players
             .write()
@@ -3966,6 +3983,8 @@ async fn play(
             main_workstation_components::require_supported_inventory(&data.inventory)
                 .context("refusing unsupported saved/pending/imported player inventory before admission")?;
         }
+        // Java also searches for a saved player, whose position then replaces it.
+        if saved.is_none() { position=players.new_player_position(&mut world,spawn,border); }
         let math=players.math_random.as_ref().context("actual global Math.random owner missing")?;
         let constructor_math=[math.next_f64()?,math.next_f64()?,math.next_f64()?];
         let mut player = PlayerState::new(entity_id, profile, position)?;
@@ -4115,7 +4134,7 @@ async fn play(
         0x2b,
         encoded(|w| {
             w.i32(entity_id)
-                .bool(false)
+                .bool(server.hardcore)
                 .varint(1)
                 .string("minecraft:overworld")
                 .varint(maximum_players)
@@ -4380,6 +4399,8 @@ async fn play(
                         let name=main_anvil_dispatch::decode_anvil_rename(&packet.payload)?;
                         let _=server.rename_native_anvil(entity_id,&name).await?;
                     },
+                    0x02 => { let difficulty=fields.u8()?; fields.finish()?; server.change_difficulty_options(entity_id,Some(difficulty),None)?; },
+                    0x19 => { let locked=fields.bool()?; fields.finish()?; server.change_difficulty_options(entity_id,None,Some(locked))?; },
                     0x18 => {
                         let id = fields.i64()?; fields.finish()?;
                         match protocol.keep_alive_mut().receive(server.epoch.elapsed().as_millis() as i64,id) {

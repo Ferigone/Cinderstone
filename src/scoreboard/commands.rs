@@ -106,6 +106,18 @@ pub fn execute(
         .collect::<Vec<_>>();
     execute_as(sb, line, holder.as_ref(), permission, &players)
 }
+/// Whether the success of this command also goes to the other operators and the log:
+/// the `informAdmins` argument of the original's `sendSuccess` calls.
+pub fn informs_admins(line: &str) -> bool {
+    let words = line.split_whitespace().take(4).collect::<Vec<_>>();
+    !matches!(
+        words.as_slice(),
+        ["scoreboard", "objectives", "list", ..]
+            | ["scoreboard", "players", "list" | "get", ..]
+            | ["team", "list", ..]
+            | ["team", "modify", _, "prefix" | "suffix"]
+    )
+}
 /// Execute with the actual player identity, including its current display component.
 pub fn execute_as(
     sb: &mut Scoreboard,
@@ -551,6 +563,32 @@ mod tests {
         assert!(execute(&mut sb, "trigger button", Some("Alice"), 0, &[]).is_err());
         assert!(run(&mut sb, "team add broken trailing garbage").is_err());
         assert!(sb.team("broken").is_none());
+    }
+    #[test]
+    fn only_changes_inform_the_other_operators() {
+        for line in [
+            "scoreboard objectives list",
+            "scoreboard players list",
+            "scoreboard players list Alice",
+            "scoreboard players get Alice n",
+            "team list",
+            "team list blue",
+            r#"team modify blue prefix "x""#,
+            r#"team modify blue suffix "x""#,
+        ] {
+            assert!(!informs_admins(line), "{line}");
+        }
+        for line in [
+            "scoreboard objectives add n dummy",
+            "scoreboard objectives setdisplay list",
+            "scoreboard players set Alice n 3",
+            "scoreboard players reset list",
+            "team add list",
+            "team modify blue color red",
+            "team modify prefix color red",
+        ] {
+            assert!(informs_admins(line), "{line}");
+        }
     }
     #[test]
     fn teams_and_score_operations_use_live_model() {

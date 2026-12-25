@@ -80,9 +80,25 @@ impl Server {
         drop(players);
         if let ("doDaylightCycle", RuleValue::Boolean(on)) = (action.rule, value) {
             self.clock.write().map_err(|_| anyhow!("world clock lock poisoned"))?.daylight_cycle = on;
-            self.publish_time()?;
         }
         println!("{}", json!({"event":"gamerule_command","source":source,"rule":action.rule,"result":value.command_result()}));
         self.command_component_feedback(source, gamerule_command::set(action.rule, value), true, false, Some(value.command_result()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence_smoke::{received, scratch, test_server};
+
+    #[tokio::test]
+    async fn the_daylight_rule_stops_the_clock_without_a_time_packet() {
+        let folder = scratch("daylight-rule");
+        let server = test_server(&folder).await;
+        let mut events = server.entity_events.subscribe();
+        server.execute_gamerule_command("gamerule doDaylightCycle false", None, 4).unwrap();
+        assert!(!server.clock.read().unwrap().daylight_cycle);
+        assert!(received(&mut events).iter().all(|(_, packets)| packets.iter().all(|packet| packet.id != 0x64)));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
