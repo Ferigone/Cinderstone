@@ -101,7 +101,26 @@ fn still_valid(world: &mut WorldBackend, player: &PlayerState, p: (i32, i32, i32
     let range = player.block_interaction_range;
     Ok(geometry::can_interact_with_block(eyes, p, range, 4.))
 }
+impl LivePlayers {
+    /// What the crafting grids of this player may produce right now.
+    fn crafting_context(&self, uuid: &[u8; 16]) -> Result<RecipeContext> {
+        let limited = self.world_context.rules.boolean("doLimitedCrafting").context("missing doLimitedCrafting rule")?;
+        let unlocked = if limited {
+            Some(self.recipe_books.get(uuid).context("crafting recipe book missing")?.known().clone())
+        } else {
+            None
+        };
+        Ok(RecipeContext { unlocked, ..RecipeContext::default() })
+    }
+}
 impl Server {
+    /// The recipe book and rule as they are for one action in the 2x2 grid.
+    pub(super) fn crafting_context(&self, id: i32) -> Result<RecipeContext> {
+        let players = self.players.read().map_err(|_| anyhow!("player registry lock poisoned"))?;
+        let player = players.registry.get(id).context("crafting actor missing")?;
+        players.crafting_context(&player.profile.uuid)
+    }
+
     /// Resend the retained crafting menu, its real grid/result and its own
     /// cursor through sendAllDataToRemote. Do not execute another recipe/click
     /// or replace the preserved local inventory-criterion baseline.
@@ -168,9 +187,6 @@ impl Server {
         }
         players.require_current_native_source(&world)?;
         players.gameplay.require_supported_floor()?;
-        if players.world_context.rules.boolean("doLimitedCrafting") == Some(true) {
-            main_world_interactions::report_once("limited_crafting_unavailable", "crafting results ignore unlocked recipes");
-        }
         if let Some(window) = players.grindstones.window_id(id) {
             self.close_grindstone_with_context_locked(
                 &mut world, &mut players, id, window, true, now, border,
@@ -391,6 +407,7 @@ impl Server {
             );
         }
         players.require_current_native_source(world)?;
+        let recipes = players.crafting_context(&player.profile.uuid)?;
         let staged = RefCell::new(open);
         let staged = &staged;
         let world_slot = RefCell::new(world);
@@ -458,7 +475,7 @@ impl Server {
                         click.context("crafting click absent")?,
                         &mut m.inventory,
                         player.gamemode == 1,
-                        &RecipeContext::default(),
+                        &recipes,
                     )?
                 };
                 if close.is_some() {
@@ -583,6 +600,28 @@ impl Server {
             let packets = shared.read(|m| open.menu.broadcast_changes(&m.inventory))??;
             send(&self.entity_events, id, packets);
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc121_rust::{server_recipe_book::RecipeId, world_rules::{RuleValue, WorldRules}};
+
+    #[tokio::test]
+    async fn the_live_rule_and_recipe_book_decide_what_a_grid_may_craft() -> Result<()> {
+        let capture = fixtures(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/configuration.json")).await?;
+        let (events, _) = broadcast::channel(16);
+        let mut players = LivePlayers::new(LegacyRandomSource::new(1), LegacyRandomSource::new(2),
+            WorldContext::new(capture.dimension_facts, WorldRules::default(), WeatherState::default()), 2, true, events);
+        let uuid = [7; 16];
+        players.recipe_books.insert(uuid, Default::default());
+        assert!(players.crafting_context(&uuid)?.may_craft("minecraft:oak_planks")?);
+        players.world_context.rules.set("doLimitedCrafting", RuleValue::Boolean(true))?;
+        assert!(!players.crafting_context(&uuid)?.may_craft("minecraft:oak_planks")?);
+        players.recipe_books.get_mut(&uuid).unwrap().add_id(RecipeId::parse("minecraft:oak_planks")?);
+        assert!(players.crafting_context(&uuid)?.may_craft("minecraft:oak_planks")?);
         Ok(())
     }
 }

@@ -3918,7 +3918,6 @@ async fn play(
     let login_health;
     let login_lifecycle;
     let native_motion;
-    let recipe_context = RecipeContext::default();
     let mut requested_view_distance = client_information
         .map(|value| value.view_distance)
         .unwrap_or(entity_tracking::DEFAULT_REQUESTED_VIEW_DISTANCE);
@@ -4024,7 +4023,8 @@ async fn play(
         login_lifecycle = lifecycle;
         container.transact(|menu| {
             *menu = PlayerContainer::from_inventory(inventory);
-            menu.refresh_crafting(&recipe_context)?;
+            // The saved inventory has no grid, so no rule can matter here.
+            menu.refresh_crafting(&RecipeContext::default())?;
             Ok(((), vec![]))
         })?;
         let effects = main_player_effects::load(&login_lifecycle)?;
@@ -4512,6 +4512,7 @@ async fn play(
                         if server.click_native_crafting_table(entity_id,&click).await? {continue;}
                         if server.click_native_container(entity_id,&click).await? {continue;}
                         let creative=server.current_game_mode(entity_id)?==1;
+                        let recipe_context=server.crafting_context(entity_id)?;
                         let result=server.execute_menu_action(entity_id,&container,|menu|menu.click(&click,creative,&recipe_context),None).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },
@@ -4541,6 +4542,7 @@ async fn play(
                         // A detached admission observation of the actual packet
                         // stack; mutation still owns the decoded stack below.
                         let candidate=stack.clone();
+                        let recipe_context=server.crafting_context(entity_id)?;
                         let result=server.execute_menu_action_with_candidate(entity_id,&container,|menu| {
                             let mut packets=Vec::new();
                             match menu.inventory.set_creative_slot(slot, stack)? {

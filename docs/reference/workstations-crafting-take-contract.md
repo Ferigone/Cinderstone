@@ -74,9 +74,9 @@ These are existing callsites, not newly supplied integrations:
 | Existing path | Current behavior relevant to this contract |
 | --- | --- |
 | `src/main.rs:3179`, `:3252`, `:3673`–`:3675`, `:3712` | Creates a connection-local `RecipeContext::default()`, refreshes the retained PlayerContainer, dispatches external menus first, then window0 `PlayerContainer::click`; creative grid updates refresh the same 2x2 owner. |
-| `src/container.rs:490`, `:750`, `:772`, `:850` | `refresh_crafting` clones the 2x2 inputs and enumerates canonical `RecipeBook::vanilla()` by ID, rejecting ambiguous matches. It caches `(recipe ID,CraftResult)`; result take/quick-move consumes cloned cached `result.remaining` and refreshes afterwards. `ClickOutcome.crafted` records IDs. |
-| `src/main_crafting_table.rs:59`, `:105`, `:137`, `:176`, `:245`, `:346` | Opens the actual table position, requires doLimitedCrafting=false and the supported native gameplay source, uses one borrowed canonical player inventory, checks table validity and calls `CraftingTableMenu::click(...,&RecipeContext::default())` under the existing world/player ownership locks. |
-| `src/crafting_table.rs:80`, `:377`, `:596`, `:620`, `:720` | Its engine borrows the real inventory for each action and retains only grid/cursor/result state. Matching caches a CraftResult and rejects ambiguous recipe order. Consumption uses cached remainder copies over the occupied rectangle, with intermediate refreshes. Map extension requires supplied real saved-map data; map crafted postprocessing contexts reject explicitly. |
+| `src/container.rs:490`, `:750`, `:772`, `:850` | `refresh_crafting` clones the 2x2 inputs and enumerates canonical `RecipeBook::vanilla()` by ID and takes the match that the manager finds first. It caches `(recipe ID,CraftResult)`; result take/quick-move consumes cloned cached `result.remaining` and refreshes afterwards. `ClickOutcome.crafted` records IDs. |
+| `src/main_crafting_table.rs:59`, `:105`, `:137`, `:176`, `:245`, `:346` | Opens the actual table position, requires the supported native gameplay source, uses one borrowed canonical player inventory, checks table validity and calls `CraftingTableMenu::click` with the player's recipe book while `doLimitedCrafting` is on under the existing world/player ownership locks. |
+| `src/crafting_table.rs:80`, `:377`, `:596`, `:620`, `:720` | Its engine borrows the real inventory for each action and retains only grid/cursor/result state. Matching caches the CraftResult of the recipe that the manager finds first. Consumption uses cached remainder copies over the occupied rectangle, with intermediate refreshes. Map extension requires supplied real saved-map data; map crafted postprocessing contexts reject explicitly. |
 | `src/main_crafting_table.rs:382` | After the core click, drains take_crafted_items and stages crafted statistic increments before the gameplay menu commit. This is not the source's complete pre-remainder ItemStack/item/recipe callback sequence. |
 | `src/main.rs:1121`, `:1259`; `src/main_drop_commit.rs:24` | Existing shared-container/drop transaction stages canonical menu, actual player/world RNG, item entities/IDs, drop statistics and prepared gameplay commit. It supplies real drop ownership; it does not currently call the Level recipe manager or take-phase recipe awards. |
 | `src/main_item_gameplay.rs:192`, `:285` | The real NativeFixtureEmptyCriteria scope checks no active criterion/objective/block listener registrations and prepares readonly menu observations. Imported/registered effectful contexts are not certified. |
@@ -100,7 +100,7 @@ remainder values** only when its real owners certify all of these conditions:
   unchanged originals and remain fixed across preview, callbacks and take.
   The current grid has a unique matching recipe with the same remainder
   semantics; relying on BTreeMap ID order as the manager's encounter order is
-  insufficient. Limited crafting, recipe availability and result-feature gates
+  insufficient (`precedes_in_manager` restores it). Recipe availability and result-feature gates
   need their actual owners; default context construction does not prove them.
 - Real crafted-stat/item callbacks, recipeUsed awards/unlocks/criteria, menu
   listeners and any item postprocessing execute at their source points. Their

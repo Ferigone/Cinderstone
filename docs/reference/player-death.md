@@ -74,7 +74,6 @@ graphical-client check or a comparison of complete worlds.
 - Drops of a death outside the build height are lost at once.
 - `/kill` takes one online name that has finished joining. Selectors and other
   entities are refused.
-- `doLimitedCrafting` reaches the client, but the server does not restrict recipes.
 - Drops need loaded chunks and a settled world. If they fail, the event
   `player_death_drops_kept` is logged and the player respawns with the items.
 - The respawn search ignores other entities.
