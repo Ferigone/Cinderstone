@@ -6,7 +6,7 @@
   "thorns": true,
   "short fall": true,
   "mace smash": true,
-  "mace with density": false,
+  "mace with density": true,
   "soul speed": true,
   "equip sounds": true,
   "silk touch on infested stone": true,
@@ -413,14 +413,14 @@
    "worn": "mace 1; damage 1"
   },
   "mace smash": {
-   "lost": 4.033332824707031,
+   "lost": 6.133333206176758,
    "own": 0,
    "vertical": [
     79
    ],
    "sounds": [
     1109,
-    1102,
+    1099,
     801
    ],
    "events": [
@@ -1019,14 +1019,14 @@
    "worn": "mace 1; damage 1"
   },
   "mace smash": {
-   "lost": 4.033332824707031,
+   "lost": 6.133333206176758,
    "own": 0,
    "vertical": [
     79
    ],
    "sounds": [
     1109,
-    1102,
+    1099,
     801
    ],
    "events": [
@@ -1038,14 +1038,14 @@
    "worn": "mace 1; damage 1"
   },
   "mace with density": {
-   "lost": 6.449999809265137,
+   "lost": 9.675000190734863,
    "own": 0,
    "vertical": [
     79
    ],
    "sounds": [
     1109,
-    1102,
+    1099,
     801
    ],
    "events": [

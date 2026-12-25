@@ -110,6 +110,9 @@ await compare('tools', [25767, 25768], async ({keeper, rival, stage, until, seen
     await keeper.say('gamemode survival', 120);
     for (let h = height - .5; h >= .5; h -= .5) await move(keeper, x, base + h, z, false, 50);
     keeper.vertical = []; keeper.sounds = []; keeper.events = []; const full = rival.health, own = keeper.health;
+    // A tick between the last step and the hit puts the body on the ground, which
+    // decides about a critical hit. Both packets go out together.
+    keeper.client.write('position', {x, y: base + .5, z, onGround: false});
     keeper.client.write('use_entity', {target: rival.id, mouse: 1, sneaking: false}); await pause(150);
     await move(keeper, x, base, z, true, 400);
     const result = {lost: Math.fround(full - rival.health), own: own - keeper.health, vertical: keeper.vertical, sounds: heard(keeper).map(s => s[0]), events: keeper.events.filter(e => e[0] === 2013), worn: keeper.stacks['0:36']};
