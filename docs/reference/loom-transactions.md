@@ -90,8 +90,8 @@ as vanilla-compatible. The existing typed reach boundary retires the real menu
 through its normal ordered removal; it does not invent a modified attribute.
 
 Quick-craft with zero/one target has one possible encounter order. Several
-targets require the real Java Slot-identity HashSet owner; sorted native slot
-indices are explicitly unsupported instead of silently changing that order.
+targets are done in ascending slot order; the original's identity-hash order
+differs between runs.
 Actual configured tag vectors remain in packet encounter order, and missing
 tags remain empty. No made-up pattern registry, flat fallback, fake block entity,
 recipe order, preview owner or replacement listener is provided.

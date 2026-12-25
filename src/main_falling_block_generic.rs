@@ -120,7 +120,19 @@ impl OrdinaryFallingBlockHost for NativeBaseFallingHost<'_> {
 }
 
 impl Server {
+    /// `FallingBlock.tick`. A block whose removal is refused stays where it is.
     pub(super) fn tick_native_falling_block_callback_locked(&self, world: &mut WorldBackend,
+        players: &mut LivePlayers, position: BlockPosition, state: u32,
+        now: i64, border: CollisionBorder) -> Result<()> {
+        match self.run_falling_tick(world, players, position, state, now, border) {
+            Err(error) if error.downcast_ref::<main_falling_block_spawn::RefusedFall>().is_some() => {
+                main_falling_block_spawn::report_refused_edit(&error);
+                Ok(())
+            }
+            result => result,
+        }
+    }
+    fn run_falling_tick(&self, world: &mut WorldBackend,
         players: &mut LivePlayers, position: BlockPosition, state: u32,
         now: i64, border: CollisionBorder) -> Result<()> {
         match block::source_class(state)? {

@@ -1,0 +1,1228 @@
+{
+ "equal": {
+  "enchant command": true,
+  "anvil with enchantments": true,
+  "drag over several slots": true,
+  "thorns": true,
+  "short fall": true,
+  "mace smash": true,
+  "mace with density": true,
+  "soul speed": true,
+  "equip sounds": true,
+  "silk touch on infested stone": true,
+  "mending": true,
+  "frost walker": true
+ },
+ "original": {
+  "enchant command": [
+   [
+    "enchant Keeper sharpness",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.itemless",
+        "with": [
+         "Keeper"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "empty"
+   ],
+   [
+    "enchant Keeper sharpness 3",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.3"
+         }
+        ],
+        "translate": "enchantment.minecraft.sharpness"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper sharpness 3",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper smite 1",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 9",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.level",
+        "with": [
+         9,
+         3
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper efficiency",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 0",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.0"
+         }
+        ],
+        "translate": "enchantment.minecraft.unbreaking"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 2",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.2"
+         }
+        ],
+        "translate": "enchantment.minecraft.unbreaking"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3, unbreaking 2"
+   ],
+   [
+    "enchant Keeper mending",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "translate": "enchantment.minecraft.mending"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; mending 1, sharpness 3, unbreaking 2"
+   ],
+   [
+    "enchant Keeper sharpness",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Dirt"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "dirt 1"
+   ]
+  ],
+  "anvil with enchantments": [
+   [
+    "rename",
+    1,
+    "diamond_sword 1; name \"Edge\"; sharpness 3, unbreaking 2",
+    59
+   ],
+   [
+    "book",
+    4,
+    "diamond_sword 1; repair_cost 1; sharpness 4",
+    56
+   ],
+   [
+    "conflict",
+    5,
+    "diamond_sword 1; looting 2, sharpness 3; repair_cost 1",
+    55
+   ],
+   [
+    "only conflict",
+    null,
+    "empty",
+    60
+   ],
+   [
+    "books",
+    5,
+    "enchanted_book 1; mending 1, unbreaking 3; repair_cost 1",
+    55
+   ],
+   [
+    "swords",
+    6,
+    "iron_sword 1; damage 120; repair_cost 1; unbreaking 2",
+    54
+   ],
+   [
+    "stone tools",
+    3,
+    "stone_axe 1; damage 4; repair_cost 1",
+    57
+   ],
+   [
+    "wooden tools",
+    2,
+    "wooden_hoe 1; damage 34; repair_cost 1",
+    58
+   ],
+   [
+    "shield",
+    2,
+    "shield 1; damage 132; repair_cost 1",
+    58
+   ],
+   [
+    "ordinary items",
+    1,
+    "dirt 5; name \"Soil\"",
+    59
+   ],
+   [
+    "same name",
+    null,
+    "empty",
+    60
+   ],
+   [
+    "too expensive",
+    67,
+    "empty",
+    60
+   ]
+  ],
+  "drag over several slots": {
+   "grindstone": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ],
+   "loom": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ],
+   "anvil": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ]
+  },
+  "thorns": {
+   "hits": [
+    [
+     "rival",
+     32
+    ],
+    [
+     "keeper",
+     40
+    ]
+   ],
+   "lost": true,
+   "worn": "diamond_chestplate 1; damage 3; thorns 7"
+  },
+  "short fall": {
+   "lost": 1.7999992370605469,
+   "own": 0,
+   "vertical": [],
+   "sounds": [
+    1109,
+    1099
+   ],
+   "events": [],
+   "worn": "mace 1; damage 1"
+  },
+  "mace smash": {
+   "lost": 6.300000190734863,
+   "own": 0,
+   "vertical": [
+    79
+   ],
+   "sounds": [
+    1109,
+    1099,
+    801
+   ],
+   "events": [
+    [
+     2013,
+     750
+    ]
+   ],
+   "worn": "mace 1; damage 1"
+  },
+  "mace with density": {
+   "lost": 9.675000190734863,
+   "own": 0,
+   "vertical": [
+    79
+   ],
+   "sounds": [
+    1109,
+    1099,
+    801
+   ],
+   "events": [
+    [
+     2013,
+     750
+    ]
+   ],
+   "worn": "mace 1; damage 1; density 5"
+  },
+  "soul speed": [
+   [
+    "before",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "without boots",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "beside",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "on it",
+    [
+     [
+      [
+       "minecraft:enchantment.soul_speed/feet",
+       0.06149999797344208,
+       0
+      ]
+     ],
+     [
+      [
+       "minecraft:enchantment.soul_speed/feet",
+       1,
+       0
+      ]
+     ]
+    ]
+   ],
+   [
+    "left",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "boots off",
+    [
+     [],
+     []
+    ]
+   ]
+  ],
+  "equip sounds": [
+   [
+    6,
+    "iron_chestplate",
+    [
+     [
+      72,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    6,
+    "iron_chestplate",
+    []
+   ],
+   [
+    6,
+    "diamond_chestplate",
+    [
+     [
+      68,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    6,
+    "nothing",
+    []
+   ],
+   [
+    8,
+    "leather_boots",
+    [
+     [
+      73,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    45,
+    "shield",
+    [
+     [
+      70,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    5,
+    "carved_pumpkin",
+    [
+     [
+      70,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    36,
+    "iron_helmet",
+    []
+   ]
+  ],
+  "silk touch on infested stone": {
+   "block": "air",
+   "items": [
+    "stone 1"
+   ],
+   "worn": "diamond_pickaxe 1; damage 1; silk_touch 1"
+  },
+  "mending": {
+   "repaired": true,
+   "xp": 0
+  },
+  "frost walker": {
+   "water": [
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water"
+   ],
+   "frozen": [
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice"
+   ]
+  }
+ },
+ "native": {
+  "enchant command": [
+   [
+    "enchant Keeper sharpness",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.itemless",
+        "with": [
+         "Keeper"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "empty"
+   ],
+   [
+    "enchant Keeper sharpness 3",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.3"
+         }
+        ],
+        "translate": "enchantment.minecraft.sharpness"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper sharpness 3",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper smite 1",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 9",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.level",
+        "with": [
+         9,
+         3
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper efficiency",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Diamond Sword"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 0",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.0"
+         }
+        ],
+        "translate": "enchantment.minecraft.unbreaking"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3"
+   ],
+   [
+    "enchant Keeper unbreaking 2",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "extra": [
+         {
+          "": " "
+         },
+         {
+          "translate": "enchantment.level.2"
+         }
+        ],
+        "translate": "enchantment.minecraft.unbreaking"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; sharpness 3, unbreaking 2"
+   ],
+   [
+    "enchant Keeper mending",
+    [
+     {
+      "translate": "commands.enchant.success.single",
+      "with": [
+       {
+        "color": "gray",
+        "translate": "enchantment.minecraft.mending"
+       },
+       {
+        "clickEvent": {
+         "action": "suggest_command",
+         "value": "/tell Keeper "
+        },
+        "hoverEvent": {
+         "action": "show_entity",
+         "contents": {
+          "id": [
+           1240356609,
+           -826854701,
+           -1675913748,
+           -1369160612
+          ],
+          "name": "Keeper",
+          "type": "minecraft:player"
+         }
+        },
+        "insertion": "Keeper",
+        "text": "Keeper"
+       }
+      ]
+     }
+    ],
+    "diamond_sword 1; mending 1, sharpness 3, unbreaking 2"
+   ],
+   [
+    "enchant Keeper sharpness",
+    [
+     {
+      "color": "red",
+      "extra": [
+       {
+        "translate": "commands.enchant.failed.incompatible",
+        "with": [
+         "Dirt"
+        ]
+       }
+      ],
+      "text": ""
+     }
+    ],
+    "dirt 1"
+   ]
+  ],
+  "anvil with enchantments": [
+   [
+    "rename",
+    1,
+    "diamond_sword 1; name \"Edge\"; sharpness 3, unbreaking 2",
+    59
+   ],
+   [
+    "book",
+    4,
+    "diamond_sword 1; repair_cost 1; sharpness 4",
+    56
+   ],
+   [
+    "conflict",
+    5,
+    "diamond_sword 1; looting 2, sharpness 3; repair_cost 1",
+    55
+   ],
+   [
+    "only conflict",
+    null,
+    "empty",
+    60
+   ],
+   [
+    "books",
+    5,
+    "enchanted_book 1; mending 1, unbreaking 3; repair_cost 1",
+    55
+   ],
+   [
+    "swords",
+    6,
+    "iron_sword 1; damage 120; repair_cost 1; unbreaking 2",
+    54
+   ],
+   [
+    "stone tools",
+    3,
+    "stone_axe 1; damage 4; repair_cost 1",
+    57
+   ],
+   [
+    "wooden tools",
+    2,
+    "wooden_hoe 1; damage 34; repair_cost 1",
+    58
+   ],
+   [
+    "shield",
+    2,
+    "shield 1; damage 132; repair_cost 1",
+    58
+   ],
+   [
+    "ordinary items",
+    1,
+    "dirt 5; name \"Soil\"",
+    59
+   ],
+   [
+    "same name",
+    null,
+    "empty",
+    60
+   ],
+   [
+    "too expensive",
+    67,
+    "empty",
+    60
+   ]
+  ],
+  "drag over several slots": {
+   "grindstone": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ],
+   "loom": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ],
+   "anvil": [
+    "empty",
+    "cobblestone 4",
+    "cobblestone 4",
+    "cobblestone 4"
+   ]
+  },
+  "thorns": {
+   "hits": [
+    [
+     "rival",
+     32
+    ],
+    [
+     "keeper",
+     40
+    ]
+   ],
+   "lost": true,
+   "worn": "diamond_chestplate 1; damage 3; thorns 7"
+  },
+  "short fall": {
+   "lost": 1.7999992370605469,
+   "own": 0,
+   "vertical": [],
+   "sounds": [
+    1109,
+    1099
+   ],
+   "events": [],
+   "worn": "mace 1; damage 1"
+  },
+  "mace smash": {
+   "lost": 6.300000190734863,
+   "own": 0,
+   "vertical": [
+    79
+   ],
+   "sounds": [
+    1109,
+    1099,
+    801
+   ],
+   "events": [
+    [
+     2013,
+     750
+    ]
+   ],
+   "worn": "mace 1; damage 1"
+  },
+  "mace with density": {
+   "lost": 9.675000190734863,
+   "own": 0,
+   "vertical": [
+    79
+   ],
+   "sounds": [
+    1109,
+    1099,
+    801
+   ],
+   "events": [
+    [
+     2013,
+     750
+    ]
+   ],
+   "worn": "mace 1; damage 1; density 5"
+  },
+  "soul speed": [
+   [
+    "before",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "without boots",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "beside",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "on it",
+    [
+     [
+      [
+       "minecraft:enchantment.soul_speed/feet",
+       0.06149999797344208,
+       0
+      ]
+     ],
+     [
+      [
+       "minecraft:enchantment.soul_speed/feet",
+       1,
+       0
+      ]
+     ]
+    ]
+   ],
+   [
+    "left",
+    [
+     [],
+     []
+    ]
+   ],
+   [
+    "boots off",
+    [
+     [],
+     []
+    ]
+   ]
+  ],
+  "equip sounds": [
+   [
+    6,
+    "iron_chestplate",
+    [
+     [
+      72,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    6,
+    "iron_chestplate",
+    []
+   ],
+   [
+    6,
+    "diamond_chestplate",
+    [
+     [
+      68,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    6,
+    "nothing",
+    []
+   ],
+   [
+    8,
+    "leather_boots",
+    [
+     [
+      73,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    45,
+    "shield",
+    [
+     [
+      70,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    5,
+    "carved_pumpkin",
+    [
+     [
+      70,
+      "player",
+      1,
+      1
+     ]
+    ]
+   ],
+   [
+    36,
+    "iron_helmet",
+    []
+   ]
+  ],
+  "silk touch on infested stone": {
+   "block": "air",
+   "items": [
+    "stone 1"
+   ],
+   "worn": "diamond_pickaxe 1; damage 1; silk_touch 1"
+  },
+  "mending": {
+   "repaired": true,
+   "xp": 0
+  },
+  "frost walker": {
+   "water": [
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water",
+    "water"
+   ],
+   "frozen": [
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice",
+    "frosted_ice"
+   ]
+  }
+ }
+}

@@ -166,7 +166,7 @@ pub(super) struct ResourceArgument {
 impl ArgumentType for ResourceArgument {
     type Value = i32;
     fn network_info(&self) -> Option<ArgumentNetworkInfo> {
-        // A VarInt length and the registry key; both registries fit one length byte.
+        // A VarInt length and the registry key; every registry here fits one length byte.
         let mut template = vec![self.registry.len() as u8];
         template.extend_from_slice(self.registry.as_bytes());
         Some(ArgumentNetworkInfo { registry_id: 45, template })

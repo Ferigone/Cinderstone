@@ -8,8 +8,8 @@ bounded delivery has code connected to the current runtime; it is not a declarat
 of complete vanilla parity or comprehensive validation. **Partial** groups remain
 open even when individual subfeatures work.
 
-The separate fixed 100-item planning checklist currently records **63/100 code**
-and **59/100 main-server integration**, at `scope_version: 1`. These indicators do
+The separate fixed 100-item planning checklist currently records **64/100 code**
+and **60/100 main-server integration**, at `scope_version: 1`. These indicators do
 not measure behavioral coverage, engineering effort or remaining time. This more
 detailed roadmap does not add points to, rename or replace that checklist.
 
@@ -123,9 +123,9 @@ core logic; `player_motion.3` remains incomplete.
 - [x] Bounded native Loom Main with actual configured patterns, source-phased
       callbacks, sound/drop owners and [local pattern/lifetime/restart witness](validation/loom-flow.json).
 - [x] Bounded Grindstone Main with configured enchantment removal, source-ordered real XP/item effects and [actual conservation evidence](reference/grindstone-production.md).
-- [x] Bounded creative Anvil rename/take Main with real falling-block placement, current-menu lifetime and [local runtime witness](validation/falling-anvil-flow.json); broader enchantment/survival contexts remain open.
+- [x] Bounded creative Anvil rename/take Main with real falling-block placement, current-menu lifetime and [local runtime witness](validation/falling-anvil-flow.json).
 - [ ] Complete Loom templates/custom/reentrant/identity-order contexts and
-      remaining runtime coverage; multi-target drag still needs its actual owner.
+      remaining runtime coverage.
 - [ ] Complete Smithing trim/custom contexts, remaining workstation families and
       their actual Main lifetime/owner contracts.
 - [ ] Complete custom component reference identity, remaining workstation contexts
@@ -164,7 +164,10 @@ core logic; `player_motion.3` remains incomplete.
 - [ ] All remaining menus, workstations and special containers.
 - [ ] Full recipe-book placement, unlocks, advancement rewards and limited crafting.
 - [ ] Remaining complex item components and context-dependent recipe processing.
-- [ ] Mob, fishing and archaeology loot, datapack loot tables and the remaining enchantment effects.
+- [x] Item wear, Mending, anvil enchantments and repair, `/enchant`, Thorns, the mace, Soul
+      Speed and Frost Walker for players ([state and limits](reference/item-enchantments.md)).
+- [ ] Mob, fishing and archaeology loot and datapack loot tables; the enchanting table;
+      enchantments of ranged weapons, on mobs and from datapacks.
 
 The newer bounded removal stage is published for a closed
 single dry chest or closed barrel. Opaque container identity and its 27 actual

@@ -283,9 +283,17 @@ pub fn on_position(
     offset: f32,
     world: &mut impl EntityMoveWorld,
 ) -> Result<BlockPos> {
+    on_position_in(state, offset, |p| world.block_state(p))
+}
+/// `on_position` for a caller that only reads blocks.
+pub fn on_position_in(
+    state: &EntityPhysicalState,
+    offset: f32,
+    block_state: impl FnOnce(BlockPos) -> Result<u32>,
+) -> Result<BlockPos> {
     if let Some(support) = state.supporting_block {
         if offset > 1e-5_f32 {
-            let block = world.block_state(support)?;
+            let block = block_state(support)?;
             let f = *block_facts(block)?;
             if (offset as f64 <= 0.5 && f.fence()) || f.wall() || f.fence_gate() {
                 return Ok(support);

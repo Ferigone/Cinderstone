@@ -184,15 +184,13 @@ An explicit FoodProperties component 20 override with unresolved nested
 ItemStack reference identity is rejected before transfer, callbacks, packet
 baseline mutation or close. Stable prototypes and the original codec's proved
 primitive-only prototype elisions remain supported; equal wire bytes alone do
-not establish Java nested-stack identity. Multi-slot drag additionally
-requires the actual selected Slot-identity HashSet encounter order.
+not establish Java nested-stack identity. A drag over several slots uses
+the order that the host supplies; Main supplies ascending slot order.
 
 Enchantment combining is callable only through the actual-owner capability
-below. Its default is explicitly unavailable, so existing basic hosts still
-reject stored-enchantment and enchanted same-item sacrifices rather than
-fabricate a registry, compatibility, repair list or translation fallback. A
-production enchantment registry/map/component adapter remains pending alongside
-Main integration. Complete anvil gameplay and all-menu compatibility are not
+below. Its default is explicitly unavailable, so a basic host rejects
+stored-enchantment and enchanted same-item sacrifices. The production adapter
+of Main is `src/workstations/anvil_enchantments.rs`. Complete anvil gameplay and all-menu compatibility are not
 claimed.
 
 Focused native flows execute the new adapter rather than an unused test filter.
@@ -230,13 +228,14 @@ and selected-component serialization. It must reject foreign/unresolved values.
 The scratch map owns no live input, player inventory or output. Queries consume
 no RNG and do not mutate live owners. The provider's write-back replaces only
 the chosen enchantment component, preserving unrelated output components and
-base tooltip visibility. There is no production provider or fixed default
-rarity/cost table in this milestone.
+base tooltip visibility.
 
 A single incoming entry is admitted without guessing an encounter order.
-Multiple entries require the provider to certify the actual holder/hash-map
-encounter order; a boolean default or protocol-ID/BTree/wire ordering is not a
-source certificate. The native guard rejects uncertified multi-entry contexts.
+Multiple entries require the provider to declare that its order is one the
+original can produce; the native guard rejects them otherwise. The original's
+order follows identity hashes and differs between runs
+(`tools/anvil_result_oracle.java order`), so the production provider uses
+ascending registry order.
 The actual current mutable-map key order is also supplied after each setter.
 This matters when incoming enchantments conflict: accepted earlier entries can
 reject later entries, and the stack-count cost rule can also make order visible.
@@ -285,8 +284,7 @@ applicability override, stored-presence versus exact-item map choice, creative
 compatibility refusal, 40+ survival/creative behavior, uncertified multi-entry
 rejection and certified conflicting-order outcomes. An adapter flow uses that
 restricted owner through actual menu input/cursor/XP transitions and rejects
-registry-epoch or capability drift without publication. No Main callsite or
-complete enchantment gameplay is claimed.
+registry-epoch or capability drift without publication.
 
 
 ## Concrete atomic action publication and retained full-state resend

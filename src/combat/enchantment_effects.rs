@@ -56,8 +56,8 @@ pub fn damage_protection(equipment: &PlayerEquipment, damage: &DamageTypeFacts) 
 }
 
 /// `EnchantmentHelper.modifyDamage` for a melee hit on an entity of
-/// `victim_type` (`minecraft:zombie`). Density is not a damage effect: it
-/// belongs to `modifyFallBasedDamage`, which needs the fall distance of a mace.
+/// `victim_type` (`minecraft:zombie`). Density is not a damage effect: see
+/// `smash_damage_per_block`.
 pub fn attack_damage(weapon: &ItemStack, victim_type: &str, damage: f32) -> Result<f32> {
     let victim_is = |tag: &str| {
         facts()
@@ -74,6 +74,26 @@ pub fn attack_damage(weapon: &ItemStack, victim_type: &str, damage: f32) -> Resu
         };
         victim_is(tag).then(|| linear(2.5, 2.5, level))
     })
+}
+
+/// `EnchantmentHelper.modifyFallBasedDamage`: what one fallen block adds to the
+/// smash of a mace.
+pub fn smash_damage_per_block(weapon: &ItemStack, damage: f32) -> Result<f32> {
+    add_values(weapon, damage, |name, level| {
+        (name == "minecraft:density").then(|| linear(0.5, 0.5, level))
+    })
+}
+
+/// `MaceItem.getAttackDamageBonus` for an attacker who falls far enough to smash.
+pub fn mace_damage_bonus(weapon: &ItemStack, fall_distance: f32) -> Result<f32> {
+    let bonus = if fall_distance <= 3.0 {
+        4.0 * fall_distance
+    } else if fall_distance <= 8.0 {
+        12.0 + 2.0 * (fall_distance - 3.0)
+    } else {
+        22.0 + fall_distance - 8.0
+    };
+    Ok(bonus + smash_damage_per_block(weapon, 0.0)? * fall_distance)
 }
 
 /// `EnchantmentHelper.modifyKnockback` for a melee hit.
@@ -99,6 +119,32 @@ pub fn fire_aspect_seconds(weapon: &ItemStack) -> Result<f32> {
     })
 }
 
+/// The chance that thorns on a stack in `slot` answers a hit, or `None` without
+/// the enchantment. It counts in every slot, also in a hand.
+pub fn thorns_chance(stack: &ItemStack, slot: EquipmentSlot) -> Result<Option<f32>> {
+    Ok(item_enchantments(stack, false)?
+        .iter()
+        .find(|(name, _)| name == "minecraft:thorns" && enchantment_applies(name, slot))
+        .map(|(_, level)| linear(0.15, 0.15, *level)))
+}
+/// The bounds of the damage that thorns deals, and how much it wears its item.
+pub const THORNS_DAMAGE: (f32, f32) = (1.0, 5.0);
+pub const THORNS_WEAR: i32 = 2;
+
+/// `EnchantmentHelper.isImmuneToDamage`: frost walker boots on a hot block.
+pub fn immune_to_damage(equipment: &PlayerEquipment, damage: &DamageTypeFacts) -> Result<bool> {
+    if !damage.is("minecraft:burn_from_stepping") || damage.is("minecraft:bypasses_invulnerability") {
+        return Ok(false);
+    }
+    for slot in EquipmentSlot::ALL {
+        let worn = item_enchantments(equipment.get(slot), false)?;
+        if worn.iter().any(|(name, _)| name == "minecraft:frost_walker" && enchantment_applies(name, slot)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// `EnchantmentHelper.has(stack, PREVENT_EQUIPMENT_DROP)`.
 pub fn has_vanishing_curse(stack: &ItemStack) -> Result<bool> {
     Ok(item_enchantments(stack, false)?
@@ -122,6 +168,61 @@ mod tests {
 
     fn protection(equipment: &PlayerEquipment, damage: &str) -> f32 {
         damage_protection(equipment, damage_type(&format!("minecraft:{damage}")).unwrap()).unwrap()
+    }
+
+    fn vectors() -> serde_json::Value {
+        serde_json::from_str(include_str!("../../fixtures/melee-enchantment-vectors.json")).unwrap()
+    }
+    /// `["iron_sword", {"sharpness": 5}]`
+    fn wire(value: &serde_json::Value) -> ItemStack {
+        let mut stack = new_stack(&format!("minecraft:{}", value[0].as_str().unwrap())).unwrap();
+        for (name, level) in value[1].as_object().unwrap() {
+            enchant(&mut stack, &format!("minecraft:{name}"), level.as_i64().unwrap() as i32).unwrap();
+        }
+        stack
+    }
+    fn bits(value: f32) -> serde_json::Value {
+        (value.to_bits() as i32).into()
+    }
+
+    #[test]
+    fn protection_adds_up_like_the_original() {
+        for row in vectors()["protection"].as_array().unwrap() {
+            let mut worn = PlayerEquipment::default();
+            for (name, value) in row["in"]["equipment"].as_object().unwrap() {
+                let slot = ["mainhand", "offhand", "feet", "legs", "chest", "head"].iter().position(|slot| slot == name).unwrap();
+                worn.set(EquipmentSlot::ALL[slot], wire(value));
+            }
+            let expected = row["out"].as_array().unwrap();
+            assert_eq!(expected.len(), 47);
+            for entry in expected {
+                let damage = damage_type(entry[0].as_str().unwrap()).unwrap();
+                let actual = serde_json::json!([damage.name, bits(damage_protection(&worn, damage).unwrap()), immune_to_damage(&worn, damage).unwrap()]);
+                assert_eq!(&actual, entry, "{}", row["in"]);
+            }
+        }
+    }
+
+    #[test]
+    fn weapon_values_add_up_like_the_original() {
+        for row in vectors()["weapon"].as_array().unwrap() {
+            let input = &row["in"];
+            let weapon = wire(&input["weapon"]);
+            for (victim, expected) in input["victims"].as_array().unwrap().iter().zip(row["out"].as_array().unwrap()) {
+                let bonus = input["falls"].as_array().unwrap().iter().map(|fall| {
+                    let fall = fall.as_f64().unwrap() as f32;
+                    bits(if fall > 1.5 { mace_damage_bonus(&weapon, fall).unwrap() } else { 0.0 })
+                }).collect::<Vec<_>>();
+                let actual = serde_json::json!([
+                    bits(attack_damage(&weapon, victim.as_str().unwrap(), 6.0).unwrap()),
+                    bits(smash_damage_per_block(&weapon, 0.0).unwrap()),
+                    bits(attack_knockback(&weapon, 0.3).unwrap()),
+                    bits(armor_effectiveness(&weapon, 0.7).unwrap()),
+                    bonus,
+                ]);
+                assert_eq!(&actual, expected, "{} {victim}", input["weapon"]);
+            }
+        }
     }
 
     #[test]
@@ -190,6 +291,40 @@ mod tests {
         assert!(armor_effectiveness(&mace, 0.2).unwrap() < 0.0);
         assert_eq!(attack_knockback(&mace, 0.0).unwrap(), 0.0);
         assert_eq!(fire_aspect_seconds(&mace).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn a_mace_adds_less_for_every_further_block() {
+        let bonus = |level: i32, blocks: f32| {
+            let enchantments = [("density", level)];
+            mace_damage_bonus(&stack("minecraft:mace", &enchantments[..(level > 0) as usize]), blocks).unwrap()
+        };
+        assert_eq!([2.0, 3.0, 5.0, 8.0, 20.0].map(|blocks| bonus(0, blocks)), [8.0, 12.0, 16.0, 22.0, 34.0]);
+        assert_eq!(bonus(1, 2.0), 8.0 + 0.5 * 2.0);
+        assert_eq!(bonus(5, 20.0), 34.0 + 2.5 * 20.0);
+    }
+
+    #[test]
+    fn thorns_answers_from_every_slot() {
+        let worn = stack("minecraft:iron_chestplate", &[("thorns", 3)]);
+        for slot in EquipmentSlot::ALL {
+            assert_eq!(thorns_chance(&worn, slot).unwrap(), Some(0.15 + 0.15 * 2.0));
+        }
+        let plain = stack("minecraft:iron_chestplate", &[("protection", 3)]);
+        assert_eq!(thorns_chance(&plain, EquipmentSlot::Chest).unwrap(), None);
+    }
+
+    #[test]
+    fn frost_walker_boots_ignore_hot_blocks_only() {
+        let boots = stack("minecraft:iron_boots", &[("frost_walker", 1)]);
+        let immune = |slot, kind: &str| {
+            let mut equipment = PlayerEquipment::default();
+            equipment.set(slot, boots.clone());
+            immune_to_damage(&equipment, damage_type(&format!("minecraft:{kind}")).unwrap()).unwrap()
+        };
+        assert!(immune(EquipmentSlot::Feet, "hot_floor") && immune(EquipmentSlot::Feet, "campfire"));
+        assert!(!immune(EquipmentSlot::Feet, "lava") && !immune(EquipmentSlot::Feet, "generic_kill"));
+        assert!(!immune(EquipmentSlot::MainHand, "hot_floor"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Native1.21 signal queries and source-derived block callbacks.
 //! Unsupported declaring classes fail explicitly, including comparator BE
 //! outputs and live wire topology until their actual owners are connected.
-use crate::{geometry::Direction,inventory::{block_state_property,block_state_with_properties},placement::{self,PlacementWorld},runtime_world::RuntimeWorld,tick::TickPriority};
+use crate::{blocks::frosted_ice,geometry::Direction,inventory::{block_state_property,block_state_with_properties},placement::{self,PlacementWorld},runtime_world::RuntimeWorld,tick::TickPriority};
 use anyhow::{anyhow,bail,ensure,Context,Result};use serde::Deserialize;use std::{collections::{BTreeMap,VecDeque},sync::OnceLock};
 pub type Position=(i32,i32,i32);
 pub const DIRECTIONS:[Direction;6]=[Direction::Down,Direction::Up,Direction::North,Direction::South,Direction::West,Direction::East];
@@ -50,6 +50,10 @@ pub trait RedstoneWorld:SignalWorld{
  fn arrow_on_button(&mut self,p:Position,s:u32)->Result<bool>;
  /// `Level.random.nextFloat()`.
  fn random_float(&mut self)->Result<f32>;
+ /// `Level.random.nextInt(bound)`.
+ fn random_below(&mut self,_bound:i32)->Result<i32>{bail!("bounded level random owner required")}
+ /// `Level.getMaxLocalRawBrightness`.
+ fn local_brightness(&mut self,_p:Position)->Result<i32>{bail!("level light owner required")}
  fn schedule_water(&mut self,p:Position)->Result<()>;
 }
 #[derive(Default)]pub struct RedstoneRuntime{burnout:VecDeque<(Position,i64)>}
@@ -60,12 +64,13 @@ fn diode_priority(w:&mut impl SignalWorld,p:Position,s:u32)->Result<TickPriority
 fn diode_output(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{let d=direction(s)?;let q=step(p,d.opposite());w.update_neighbors(q,s,Some(d))}
 fn switch_neighbors(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{w.update_neighbors(p,s,None)?;w.update_neighbors(step(p,connected(s)?.opposite()),s,None)}
 pub fn owns_scheduled_callback(s:u32,delay:i32)->Result<bool>{let b=block(s)?;Ok(match b.class.as_str(){"dmc"=>delay==4,"dlj"=>delay==2,"dmg"=>matches!(delay,1|2|4|6|8),"dmd"|"dme"=>matches!(delay,2|160),"dgi"=>delay==b.pressed_time,"dlw"|"dpp"=>delay==b.pressed_time,_=>false})}
-pub fn owns_neighbor_callback(s:u32)->Result<bool>{Ok(matches!(block(s)?.neighbor.as_str(),"dtb"|"dmc"|"dmd"|"dme"|"die"|"dom"|"dix")||block(s)?.name=="minecraft:repeater")}
+pub fn owns_neighbor_callback(s:u32)->Result<bool>{Ok(matches!(block(s)?.neighbor.as_str(),"dtb"|"dmc"|"dmd"|"dme"|"die"|"dom"|"dix"|"djd")||block(s)?.name=="minecraft:repeater")}
 pub fn neighbor_changed(w:&mut impl RedstoneWorld,p:Position,source:u32)->Result<bool>{let s=w.block(p)?;let b=block(s)?;match b.neighbor.as_str(){
 "dtb"=>Ok(true),"dmc"=>{let on=yes(s,"lit")?;let input=has_neighbor_signal(w,p)?;if on!=input{if on{w.schedule(p,s,4,TickPriority::Normal)?}else{w.set_block(p,set(s,"lit",true)?,2)?;}}Ok(true)},
 "dmd"|"dme"=>{let input=torch_input(w,p,s)?;if yes(s,"lit")?==input&&!w.will_tick(p,s)?{w.schedule(p,s,2,TickPriority::Normal)?;}Ok(true)},
 "dia" if b.name=="minecraft:repeater"=>{if !diode_locked(w,p,s)?&&yes(s,"powered")?!=diode_input(w,p,s)?&&!w.will_tick(p,s)?{let priority=diode_priority(w,p,s)?;w.schedule(p,s,2*prop(s,"delay")?.parse::<i32>()?,priority)?;}Ok(true)},
 "die"|"dom"|"dix"=>opening_neighbor_changed(w,p,s,source).map(|()|true),
+"djd"=>frosted_ice::neighbor_changed(w,p,s,source).map(|()|true),
 _=>Ok(false)}}
 /// `neighborChanged` of doors, trapdoors and fence gates: a signal opens them
 /// and its end closes them.
@@ -110,6 +115,7 @@ pub fn scheduled_tick(runtime:&mut RedstoneRuntime,w:&mut impl RedstoneWorld,p:P
 "dmd"|"dme"=>{let input=torch_input(w,p,s)?;let _=runtime.recent(p,now,false);if yes(s,"lit")?&&input{w.set_block(p,set(s,"lit",false)?,3)?;if runtime.recent(p,now,true){w.level_event(p,1502,0)?;w.schedule(p,s,160,TickPriority::Normal)?;}}else if !yes(s,"lit")?&&!input&&!runtime.recent(p,now,false){w.set_block(p,set(s,"lit",true)?,3)?;}},
 "dgi"=>{if yes(s,"powered")?{check_button(w,p,s)?;}},
 "dlw"|"dpp"=>{pressure_plate_tick_state(w,p,s)?;},
+"djd"=>frosted_ice::tick(w,p,s)?,
 _=>bail!("unported scheduled redstone block {}",b.name)}Ok(())}
 fn check_button(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{let b=block(s)?;let arrow=b.arrows&&w.arrow_on_button(p,s)?;let on=yes(s,"powered")?;if on!=arrow{let next=set(s,"powered",arrow)?;w.set_block(p,next,3)?;switch_neighbors(w,p,next)?;w.sound(p,if arrow{b.on_sound}else{b.off_sound},1.,1.)?;w.game_event(p,if arrow{"minecraft:block_activate"}else{"minecraft:block_deactivate"})?;}if arrow{w.schedule(p,s,b.pressed_time,TickPriority::Normal)?;}Ok(())}
 /// The actual pressure tick branch needs no torch-burnout engine owner.
@@ -131,7 +137,7 @@ pub fn on_changed(w:&mut impl RedstoneWorld,p:Position,old:u32,new:u32)->Result<
 /// The host invokes this only after its actual FluidSimulation callback has
 /// executed LiquidBlock.onPlace. Old block removal still executes here.
 pub fn on_changed_after_fluid(w:&mut impl RedstoneWorld,p:Position,old:u32,new:u32)->Result<()>{on_changed_with_fluid_owner(w,p,old,new,true)}
-fn on_changed_with_fluid_owner(w:&mut impl RedstoneWorld,p:Position,old:u32,new:u32,fluid_done:bool)->Result<()>{let a=block(old)?;let b=block(new)?;if a.min!=b.min{match a.on_remove.as_str(){"dtb"|"dfy"=>{},"dkl"|"dgi"=>{if yes(old,"powered")?{switch_neighbors(w,p,old)?;}},"dfm"=>{if plate_power(old)?>0{w.update_neighbors(p,old,None)?;w.update_neighbors(step(p,Direction::Down),old,None)?;}},"dmd"|"dme"=>{for d in DIRECTIONS{w.update_neighbors(step(p,d),old,None)?;}},"dia" if a.name=="minecraft:repeater"=>diode_output(w,p,old)?,other=>bail!("unported onRemove {other} for {}",a.name)}}match b.on_place.as_str(){"dtb"|"dfy"=>{},"dko"|"diy" if fluid_done=>{},"dia" if b.name=="minecraft:repeater"=>diode_output(w,p,new)?,"dmd"|"dme"=>{if a.min!=b.min{for d in DIRECTIONS{w.update_neighbors(step(p,d),new,None)?;}}},other=>bail!("unported onPlace {other} for {}",b.name)}Ok(())}
+fn on_changed_with_fluid_owner(w:&mut impl RedstoneWorld,p:Position,old:u32,new:u32,fluid_done:bool)->Result<()>{let a=block(old)?;let b=block(new)?;if a.min!=b.min{match a.on_remove.as_str(){"dtb"|"dfy"=>{},"dkl"|"dgi"=>{if yes(old,"powered")?{switch_neighbors(w,p,old)?;}},"dfm"=>{if plate_power(old)?>0{w.update_neighbors(p,old,None)?;w.update_neighbors(step(p,Direction::Down),old,None)?;}},"dmd"|"dme"=>{for d in DIRECTIONS{w.update_neighbors(step(p,d),old,None)?;}},"dia" if a.name=="minecraft:repeater"=>diode_output(w,p,old)?,other=>bail!("unported onRemove {other} for {}",a.name)}}match b.on_place.as_str(){"dtb"|"dfy"=>{},"djd"=>frosted_ice::on_place(w,p,new)?,"dko"|"diy" if fluid_done=>{},"dia" if b.name=="minecraft:repeater"=>diode_output(w,p,new)?,"dmd"|"dme"=>{if a.min!=b.min{for d in DIRECTIONS{w.update_neighbors(step(p,d),new,None)?;}}},other=>bail!("unported onPlace {other} for {}",b.name)}Ok(())}
 pub fn owns_placed_by(s:u32)->Result<bool>{Ok(block(s)?.name=="minecraft:repeater")}
 pub fn placed_by(w:&mut impl RedstoneWorld,p:Position,s:u32)->Result<()>{ensure!(owns_placed_by(s)?,"unported setPlacedBy");if diode_input(w,p,s)?{w.schedule(p,s,1,TickPriority::Normal)?;}Ok(())}
 pub fn static_conductor(state:u32)->Result<bool>{conductor(state)}
@@ -143,7 +149,7 @@ pub fn owns_change_callbacks(old:u32,new:u32)->Result<bool>{let a=block(old)?;le
 pub fn owns_change_callbacks_after_fluid(old:u32,new:u32)->Result<bool>{
  let a=block(old)?;let b=block(new)?;
  Ok((a.min==b.min||matches!(a.on_remove.as_str(),"dtb"|"dfy"|"dkl"|"dgi"|"dfm"|"dmd"|"dme")||a.name=="minecraft:repeater")
-   &&(matches!(b.on_place.as_str(),"dtb"|"dfy"|"dmd"|"dme"|"dko"|"diy")||b.name=="minecraft:repeater"))
+   &&(matches!(b.on_place.as_str(),"dtb"|"dfy"|"dmd"|"dme"|"dko"|"diy"|"djd")||b.name=="minecraft:repeater"))
 }
 
 #[cfg(test)]

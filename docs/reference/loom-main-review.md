@@ -84,7 +84,6 @@ retained full-state API for spectator/refused-prediction recovery, and retire
 only the actual current external menu when a supported-profile boundary
 requires its real ordered close.
 
-Keep multi-target drag explicitly unsupported until an actual original
-Slot-identity HashSet encounter owner is available; a sorted `BTreeSet` is not
-that owner. Compiler/runtime verification and deployment must refer to the
+A drag over several slots does them in ascending slot order; the original's
+identity-hash order differs between runs. Compiler/runtime verification and deployment must refer to the
 eventual exported Main composition, not these helper modules alone.

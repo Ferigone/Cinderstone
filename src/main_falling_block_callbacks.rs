@@ -87,9 +87,10 @@ pub(super) fn preflight_water_plan(services:&mut ActualFallingBlockEditServices<
             // above. Adjacent powder still requires an interleaved shape/fluid
             // owner; do not turn wet hardening into a quiescent callback.
             // Snowy/plant/custom/Falling neighbors require their real owner.
-            ensure!(matches!(block.class.as_str(),"dfy"|"dev"|"dko"),
+            let ice=mc121_rust::blocks::frosted_ice::is_frosted_ice(value)?;
+            ensure!(ice||matches!(block.class.as_str(),"dfy"|"dev"|"dko"),
                 "mixed active shape callback cannot be moved across fluid scheduling");
-            ensure!(block.neighbor=="dtb"||(block.neighbor=="dko"&&fluid.kind==FluidKind::Water),
+            ensure!(ice||block.neighbor=="dtb"||(block.neighbor=="dko"&&fluid.kind==FluidKind::Water),
                 "water edit reaches actual active non-fluid neighborChanged");
         }
     }

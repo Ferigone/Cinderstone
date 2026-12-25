@@ -7,6 +7,8 @@ use mc121_rust::{
     furnace::FurnaceKind,
     player_stats::{StatKey, ITEM_DROPPED},
 };
+#[path = "main_melee_tests.rs"]
+mod melee;
 
 struct TestServer {
     server: Arc<Server>,
@@ -254,7 +256,8 @@ async fn drops_outside_the_build_height_fall_like_any_other() {
         assert!(items.iter().all(|item| item.on_ground() && item.position.y == 64.));
         let orbs = test.orbs();
         assert_eq!(orbs.iter().map(|orb| orb.value * orb.count).sum::<i32>(), 14);
-        assert!(orbs.iter().all(|orb| (64. ..65.).contains(&orb.position.y)));
+        // Those near player 1 circle around the middle of their body.
+        assert!(orbs.iter().all(|orb| (64. ..66.).contains(&orb.position.y)), "{:?}", orbs.iter().map(|orb| orb.position).collect::<Vec<_>>());
     }
 }
 

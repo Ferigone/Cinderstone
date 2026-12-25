@@ -123,7 +123,7 @@ Open means code or Main not complete in `docs/coordination/checklist-v1.json`. D
 | `crafting.4` | Vanilla advancement unlocks/rewards | no | no | [WP-E6](https://github.com/Ferigone/Cinderstone/issues/27) |
 | `crafting.5` | Crafting3x3 i wszystkie stacje | no | no | team #3 |
 | `items.3` | Używanie jedzenia i przedmiotów | no | no | [WP-I1](https://github.com/Ferigone/Cinderstone/issues/48) |
-| `items.4` | Durability, enchantments i narzędzia | no | no | [WP-I2](https://github.com/Ferigone/Cinderstone/issues/49) |
+| `items.4` | Durability, enchantments i narzędzia | yes | yes | [WP-I2](https://github.com/Ferigone/Cinderstone/issues/49) |
 | `items.5` | Broń dystansowa i pociski | no | no | [WP-I3](https://github.com/Ferigone/Cinderstone/issues/50) |
 | `entities.4` | Łodzie, minecarts i pasażerowie | no | no | [WP-S1](https://github.com/Ferigone/Cinderstone/issues/52) |
 | `entities.5` | Pozostałe typy encji i ich lifecycle | no | no | [WP-S2](https://github.com/Ferigone/Cinderstone/issues/53) |

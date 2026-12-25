@@ -5,7 +5,7 @@
 //! and enchantment side effects are represented by EquipmentChange for the
 //! simulation owner; this module implements the comparison and wire policy.
 use crate::{
-    inventory::{ItemStack, PlayerInventory},
+    inventory::{item_name, ItemStack, PlayerInventory},
     protocol::{Packet, Writer},
 };
 use anyhow::{ensure, Result};
@@ -84,6 +84,43 @@ impl PlayerEquipment {
             Ok(Some(equipment_packet(entity_id, &entries)?))
         }
     }
+}
+
+/// `Equipable.get`: the slot of a wearable item and its equip sound. Animal
+/// armor and carpets belong to the body slot, which a player does not have.
+pub fn equipable(stack: &ItemStack) -> Option<(EquipmentSlot, &'static str)> {
+    if stack.is_empty() {
+        return None;
+    }
+    let name = item_name(stack.item_id)?;
+    match name {
+        "elytra" => return Some((EquipmentSlot::Chest, "item.armor.equip_elytra")),
+        "shield" => return Some((EquipmentSlot::OffHand, "item.armor.equip_generic")),
+        "carved_pumpkin" | "skeleton_skull" | "wither_skeleton_skull" | "zombie_head"
+        | "player_head" | "creeper_head" | "dragon_head" | "piglin_head" => {
+            return Some((EquipmentSlot::Head, "item.armor.equip_generic"))
+        }
+        _ => {}
+    }
+    let (material, part) = name.rsplit_once('_')?;
+    let slot = match part {
+        "helmet" => EquipmentSlot::Head,
+        "chestplate" => EquipmentSlot::Chest,
+        "leggings" => EquipmentSlot::Legs,
+        "boots" => EquipmentSlot::Feet,
+        _ => return None,
+    };
+    let sound = match material {
+        "leather" => "item.armor.equip_leather",
+        "chainmail" => "item.armor.equip_chain",
+        "iron" => "item.armor.equip_iron",
+        "golden" => "item.armor.equip_gold",
+        "diamond" => "item.armor.equip_diamond",
+        "netherite" => "item.armor.equip_netherite",
+        "turtle" => "item.armor.equip_turtle",
+        _ => return None,
+    };
+    Some((slot, sound))
 }
 
 /// Exact ItemStack.matches semantics: empty stacks compare equal, otherwise
@@ -182,6 +219,23 @@ pub fn detect_equipment_changes(
 mod tests {
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine as _};
+    #[test]
+    fn every_item_with_an_equipment_slot_has_an_equip_sound() {
+        let facts: std::collections::BTreeMap<i32, serde_json::Value> =
+            serde_json::from_str(include_str!("../tools/container_oracle_equipment.json")).unwrap();
+        for (item, row) in facts {
+            let slot = match row["equipment_slot"].as_str().unwrap() {
+                "HEAD" => Some(EquipmentSlot::Head),
+                "CHEST" => Some(EquipmentSlot::Chest),
+                "LEGS" => Some(EquipmentSlot::Legs),
+                "FEET" => Some(EquipmentSlot::Feet),
+                "OFFHAND" => Some(EquipmentSlot::OffHand),
+                _ => None,
+            };
+            let stack = ItemStack::new(item, 1).unwrap();
+            assert_eq!(equipable(&stack).map(|(slot, _)| slot), slot, "{}", row["name"]);
+        }
+    }
     #[test]
     fn inventory_slot_mapping_and_selected_hotbar_match_player_get_item_by_slot() {
         let mut inventory = PlayerInventory::new();

@@ -146,9 +146,23 @@ pub(super) fn sound(name: &str) -> Result<i32> {
         "player.small_fall" => 1115,
         "generic.burn" => 572,
         "item.ominous_bottle.dispose" => 1011,
+        "particle.soul_escape" => 1296,
+        "item.armor.equip_chain" => 67,
+        "item.armor.equip_diamond" => 68,
+        "item.armor.equip_elytra" => 69,
+        "item.armor.equip_generic" => 70,
+        "item.armor.equip_gold" => 71,
+        "item.armor.equip_iron" => 72,
+        "item.armor.equip_leather" => 73,
+        "item.armor.equip_netherite" => 74,
+        "item.armor.equip_turtle" => 75,
         "event.mob_effect.bad_omen" => 1608,
         "event.mob_effect.trial_omen" => 1609,
         "event.mob_effect.raid_omen" => 1610,
+        "item.mace.smash_air" => 800,
+        "item.mace.smash_ground" => 801,
+        "item.mace.smash_ground_heavy" => 802,
+        "minecraft:enchant.thorns.hit" => 1381,
         _ => bail!("sound {name} is not recorded"),
     })
 }
@@ -212,8 +226,12 @@ impl LivePlayers {
     }
     pub(super) fn play_player_sound_at(&mut self, except: Option<i32>, at: Vec3, name: &str, (volume, pitch): (f32, f32),
         events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
-        let id = sound(name)?;
         let seed = self.item_runtime.next_sound_seed()?;
+        self.play_seeded_player_sound(except, at, name, (volume, pitch), seed, events)
+    }
+    pub(super) fn play_seeded_player_sound(&mut self, except: Option<i32>, at: Vec3, name: &str, (volume, pitch): (f32, f32),
+        seed: i64, events: &broadcast::Sender<PlayerEvent>) -> Result<()> {
+        let id = sound(name)?;
         let payload = encoded(|w| {
             w.varint(id + 1).varint(7)
                 .i32((at.x * 8.) as i32).i32((at.y * 8.) as i32).i32((at.z * 8.) as i32)
@@ -449,6 +467,7 @@ impl PlayerDamageContext for HurtHost<'_> {
     fn is_invulnerable_to(&mut self, source: &DamageSource) -> Result<bool> {
         if self.players.combat(self.id)?.removed || self.body.removed { return Ok(true); }
         if self.body.invulnerable && !source.is("bypasses_invulnerability") { return Ok(true); }
+        if enchantment_effects::immune_to_damage(&self.players.player_equipment(self.id)?, source.facts)? { return Ok(true); }
         for (tag, rule) in [("is_drowning", "drowningDamage"), ("is_fall", "fallDamage"), ("is_fire", "fireDamage"), ("is_freezing", "freezeDamage")] {
             if source.is(tag) { return Ok(!self.players.world_context.rules.boolean(rule).with_context(|| format!("{rule} missing"))?); }
         }
@@ -769,11 +788,15 @@ mod tests {
             "player.hurt_freeze", "player.hurt_on_fire", "player.hurt_sweet_berry_bush", "player.small_fall", "generic.burn"] {
             assert_eq!(names[sound(name).unwrap() as usize], format!("minecraft:entity.{name}"));
         }
-        for name in ["item.ominous_bottle.dispose", "event.mob_effect.bad_omen", "event.mob_effect.trial_omen", "event.mob_effect.raid_omen"] {
+        for name in ["item.ominous_bottle.dispose", "event.mob_effect.bad_omen", "event.mob_effect.trial_omen", "event.mob_effect.raid_omen", "particle.soul_escape",
+            "item.mace.smash_air", "item.mace.smash_ground", "item.mace.smash_ground_heavy",
+            "item.armor.equip_chain", "item.armor.equip_diamond", "item.armor.equip_elytra", "item.armor.equip_generic", "item.armor.equip_gold",
+            "item.armor.equip_iron", "item.armor.equip_leather", "item.armor.equip_netherite", "item.armor.equip_turtle"] {
             assert_eq!(names[sound(name).unwrap() as usize], format!("minecraft:{name}"));
         }
-        for source in ["fall", "drown", "lava", "freeze", "sweet_berry_bush"] {
-            sound(DamageSource::new(source).unwrap().facts.hurt_sound()).unwrap();
+        for source in ["fall", "drown", "lava", "freeze", "sweet_berry_bush", "thorns"] {
+            let name = DamageSource::new(source).unwrap().facts.hurt_sound();
+            assert_eq!(names[sound(name).unwrap() as usize], name);
         }
     }
     #[test]

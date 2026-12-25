@@ -61,8 +61,8 @@ graphical-client check, a comparison of complete worlds or a performance claim.
 - `/gamemode spectator` is refused.
 - An adventure predicate (`can_break`, `can_place_on`) on the data of a block entity is refused
   and logged.
-- Not breakable: infested blocks, the dragon egg, and blocks with a block entity
-  that has no native owner. Attacking a note block does not play it.
+- Not breakable: infested blocks without Silk Touch (the silverfish has no owner), the
+  dragon egg, and blocks with a block entity that has no native owner. Attacking a note block does not play it.
 - Vines, glow lichen, dripstone, mushrooms, sugar cane, cactus, snow layers and
   bells do not yet leave with their support.
 - Redstone torches, plants without static collision, and blocks that act on an

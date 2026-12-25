@@ -24,36 +24,32 @@ language asset and raw disassembly remain outside the repository.
 * `TieredItem.isValidRepairItem` (`cwj.a`, line22) consults the actual tier's
   repair ingredient, then its false superclass. `Tiers` (`cwk`) suppliers use
   iron ingot, diamond, gold ingot and netherite ingot for the corresponding
-  tiers. Wood and stone use PLANKS and STONE_TOOL_MATERIALS tags. Those two
-  tag-dependent branches are explicit unsupported contexts in this milestone.
+  tiers. Wood and stone use the PLANKS and
+  STONE_TOOL_MATERIALS tags.
 * `ArmorItem.isValidRepairItem` (`csf.a`, line151) consults its actual armor
   material holder's ingredient. Original `ArmorMaterials` (`csh`) suppliers
   bind leather; iron ingot for chain and iron; gold ingot; diamond; turtle
   scute; netherite ingot; armadillo scute. Runtime reflection confirmed wolf
-  armor (`cse`) inherits this method. These fixed source bindings are ported;
-  unrelated item-name prefixes cannot enter them because the item must first
-  belong to the finite captured original set.
+  armor (`cse`) inherits this method. The materials of all 63 repairable
+  items are listed in `fixtures/item-names-1.21.json` (vanilla tags).
 * `ElytraItem.isValidRepairItem` (`ctm.a`, line26) tests phantom membrane;
   `MaceItem.isValidRepairItem` (`cvb.a`, line107) tests breeze rod.
-  `ShieldItem.isValidRepairItem` (`cvt.a`, line61) needs actual PLANKS and
-  therefore returns an explicit unsupported-context error here.
+  `ShieldItem.isValidRepairItem` (`cvt.a`, line61) tests PLANKS.
 * `ItemStack.getHoverName` (`cuq.w`, lines725–733) chooses CUSTOM_NAME5,
   ITEM_NAME6, then `Item.getName(stack)`. `Component.getString` visits content
   and siblings without style. The port preserves literal UTF-16 units, including
-  isolated surrogates. Nonliteral contents need their actual text owner and
-  are rejected. A colored shield's component50 changes its description key
-  (`ShieldItem.getDescriptionId`, lines30–34); the plain Shield name is never
-  silently used for that case.
+  isolated surrogates. `src/item_names.rs`
+  resolves literals and the captured translation keys. A selector, score, NBT or
+  keybind part, or another key, returns the typed `UnsupportedText`: the action
+  is refused and the menu is sent again. Potions, tipped arrows, colored
+  shields, lodestone compasses, written books and player heads have the names
+  of their item classes.
 * `Language.loadDefault` (`tw.c`, lines39–48) loads the JAR's real
   `/assets/minecraft/lang/en_us.json`; it is not generally correct to return a
-  translation key. After the unchanged original `SharedConstants.tryDetectVersion`
-  and `Bootstrap.bootStrap`, reflection observed each of the77 rows' runtime
-  class, declaring repair method and actual
-  `ItemStack.getHoverName().getString()`. Only those functional name facts
-  are retained as source constants. No whole language file is copied.
-  A second unchanged original-Java invocation directly confirmed the fixed
-  repair predicates across all admitted material families, elytra and mace,
-  plus inherited-false and wrong-material negative cases.
+  translation key. `tools/anvil_result_generate.py`
+  bootstraps the original classes and records the name of all 1333 items, the
+  names of the item classes with variants, and every repair material. No whole
+  language file is copied.
 * `AnvilMenu.onTake` and its `ContainerLevelAccess` lambda (`cpw`) call the
   current block owner. Actual creative instabuild short-circuits wear and the
   player RNG draw and emits level event1030/data0. The host reads the captured
@@ -61,13 +57,8 @@ language asset and raw disassembly remain outside the repository.
   stages the level cost, the wear draw of the player's stream and the block
   edit that the draw leads to; Main prepares that edit before the menu action.
 
-The77 name observations include the seven inherited-false damageable families,
-all six tool tiers and six armor families, elytra/mace/shield/wolf/turtle,
-needed repair materials, stone and paper. Unknown default names fail; arbitrary
-items with supported literal CUSTOM_NAME/ITEM_NAME can still resolve those
-owned component values. This finite service represents the certified native
-bootstrap/default-language profile, not an injected Language or reloadable
-Item registry.
+The table represents the native bootstrap and default language, not an
+injected Language or a reloaded tag.
 
 ## Actual transaction contract
 
@@ -95,10 +86,9 @@ an advancement registry and must not survive moving or replacing that owner.
 
 `begin_stage` copies every mutable proposal: canonical inventory and its real
 transient counter, player RNG, actual XP level/ability flag, current block and
-ordered event log. It shares only immutable access/item-method observations and
+ordered event log. It shares only immutable access observations and
 an ephemeral synchronous one-shot publication capability. That `Rc` is never
-stored in `LivePlayers` or retained across `await`; the pure item service is
-`Arc<dyn NativeAnvilItemMethods + Send + Sync>`.
+stored in `LivePlayers` or retained across `await`.
 
 `publish_stage` checks the binding/token/capability and component admission
 before calling the one-shot real publisher. An error must leave actual
@@ -127,21 +117,15 @@ arguments; only the real runtime allocates their entities, RNG, IDs and stats.
 a detached `PlayerContainer` wrapper, retaining its result/remainder semantics
 without changing the retained window0 cursor/grid/sync owner.
 
-The inherited enchantment snapshot is explicitly `None`. The controller kernel
-can preserve copied base enchantments, but this Main milestone deliberately
-rejects surviving nonempty normal9/stored23 maps in canonical inventory,
-inputs/preview/cursor and client predictions, including nested item components
-29/30/52. Preserving encoded bytes does not establish canonical holder identity
-for menu equality. `require_anvil_stack_context`,
-`require_anvil_inventory_context` and `require_anvil_prediction_context` expose
-this boundary with typed `UnsupportedAnvilEnchantmentContext`; empty maps with
-their tooltip flag contain no holder keys and remain admitted. An incoming
-enchanted-book merge still requires the canonical configured registry, actual
-holder/map encounter order and source session, so it errors while that
-capability is absent. No holder IDs, costs, compatibility or empty registry
-are fabricated. Multi-slot QuickCraft likewise
-errors without the actual Slot-identity HashSet encounter-order owner;
-single-slot source recursion remains available. Every action uses the captured
+The enchantment session is `src/workstations/anvil_enchantments.rs`, backed by
+the static vanilla registry of the loot code. Enchanted stacks are admitted
+everywhere, and books and same-item sacrifices merge. The original visits the
+incoming enchantments in the order of their identity hashes, which differs
+between runs of the original; the server visits them in ascending registry
+order. This only shows when a book holds enchantments that exclude each other.
+A drag over several slots does the targets in ascending slot order; the
+original's order follows the identity hashes of its Slot objects and differs
+between runs. Every action uses the captured
 real ability flag without pretending an unknown actor is creative.
 Food20/nested identity contexts use the existing actual component admission
 rule; they are never normalized by changing a live stack.
@@ -150,12 +134,13 @@ rule; they are never normalized by changing a live stack.
 
 The original-Java probes above observe class/method/name and repair facts directly. The
 native tests in this file are source-derived flows, not original-Java menu
-execution: finite fixed item repair/name predicates, unsupported tag/name,
-colored-shield and nested enchantment-identity boundaries, lossless literal siblings, actual-owner gameplay
+execution: an enchanted book on a sword, a drag over several slots, a rename
+without a name owner, actual-owner gameplay
 certificate rejection, and a real native anvil controller over a FlatWorld /
 PlayerState fixture. The controller flow checks repair output, phase/cursor
 observations, creative actual XP/RNG preservation and late-publication failure
-without menu/inventory/revision mutation.
+without menu/inventory/revision mutation. `fixtures/anvil-result-vectors.json`
+holds 441 results of the original menu; `anvil_enchantments.rs` checks them.
 
 The external combined integration probe (fresh Root005e source, PR76's staged
 core, the five proposed anvil modules and agreed temporary Main seams) passed

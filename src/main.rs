@@ -96,10 +96,12 @@ pub mod main_item_gameplay;
 mod main_player_data;
 mod main_player_food;
 mod main_player_effects;
+mod main_location_effects;
 mod main_item_use;
 mod main_player_body;
 mod main_kill_command;
 mod main_effect_command;
+mod main_enchant_command;
 mod main_player_attack;
 mod main_player_damage;
 mod main_player_death;
@@ -1261,6 +1263,7 @@ impl Server {
         if let Some(distance) = players.player_motion_runtime.fall_distance(id) {
             lifecycle.fall_distance = distance;
         }
+        if let Some(entry) = players.player_motion_runtime.players.get(&id) { lifecycle.impulse = entry.motion.save_impulse(); }
         if let Some(effects) = players.player_effects.get(&id) {
             lifecycle.active_effects = effects.save();
             lifecycle.attributes = effects.attributes.save();
@@ -1495,19 +1498,6 @@ impl Server {
         operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
         creative_attempt: Option<(i16, ItemStack)>,
     ) -> Result<()> {
-        self.execute_menu_action_with_candidate(
-            id, container, operation, creative_attempt, None,
-        ).await
-    }
-
-    async fn execute_menu_action_with_candidate(
-        &self,
-        id: i32,
-        container: &SharedContainer,
-        operation: impl FnOnce(&mut PlayerContainer) -> Result<ClickOutcome>,
-        creative_attempt: Option<(i16, ItemStack)>,
-        candidate: Option<ItemStack>,
-    ) -> Result<()> {
         let _operation = self.chat_dispatch.lock().await;
         let game_time = self
             .clock
@@ -1538,25 +1528,13 @@ impl Server {
             return Ok(());
         };
         let (uuid, position, pose) = (player.profile.uuid, player.position, player.metadata.pose);
-        if let Some(candidate) = &candidate {
-            if players.anvils.has_open(id) {
-                if let Err(error) = main_anvil_context::require_anvil_stack_context(candidate) {
-                    if !error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>() {
-                        return Err(error);
-                    }
-                    eprintln!("{}", json!({
-                        "event":"native_component_admission_refused", "entity_id":id,
-                        "packet_id":0x32, "reason":format!("{error:#}"),
-                    }));
-                    // Selection, refusal and genuine retained-state recovery
-                    // share the same actual operation/world/player interval.
-                    self.resync_native_anvil_locked(
-                        &mut world, &mut players, id, game_time, border,
-                    )?;
-                    return Ok(());
-                }
-            }
-        }
+        let mut equipped = Vec::new();
+        let worn = &mut equipped;
+        let operation = move |menu: &mut PlayerContainer| {
+            let mut outcome = operation(menu)?;
+            worn.append(&mut outcome.equipped);
+            Ok(outcome)
+        };
         let mut staged_gate = None;
         if let Some((slot, stack)) = &creative_attempt {
             stack.validate_creative()?;
@@ -1580,7 +1558,9 @@ impl Server {
             if creative_attempt.is_some() {
                 return Err(ItemRuntimeNotReady.into());
             }
-            return menu_without_world_drops(container, operation);
+            menu_without_world_drops(container, operation)?;
+            players.stacks_equipped(id, &equipped, &self.entity_events);
+            return Ok(());
         }
         let facts = players.world_context.item_facts(game_time, border, false)?;
         let rain_available =
@@ -1671,7 +1651,9 @@ impl Server {
                 },
                 commit: |prepared: main_item_gameplay::PreparedGameplayMenu<'_>| prepared.commit(),
             },
-        )
+        )?;
+        players.stacks_equipped(id, &equipped, &self.entity_events);
+        Ok(())
     }
     async fn drain_world_interaction_phase(&self) -> Result<()> {
         let now = self
@@ -1800,6 +1782,7 @@ impl Server {
                     players.update_equipment_attributes(id);
                     players.admit_respawned_body(id, &world)?;
                 }
+                self.freeze_discs_locked(&mut world, &mut players, game_time, border);
                 self.process_deaths_locked(&mut world, &mut players, game_time, border);
                 if let Some(gate)=players.creative_drop.get_mut(&id){gate.tick();}
                 continue;
@@ -1882,8 +1865,7 @@ impl Server {
                     if let Some(candidate) = candidate {
                         match anvils.preflight_inventory_pickup(id, pickup, inventory, candidate, hooks) {
                             Ok(()) => Ok(ExternalMenuPickupResult::Admit),
-                            Err(error) if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                                || error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
+                            Err(error) if error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
                                 Ok(ExternalMenuPickupResult::Refuse),
                             Err(error) => Err(error),
                         }
@@ -4567,12 +4549,10 @@ async fn play(
                             finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                             continue;
                         }
-                        // A detached admission observation of the actual packet
-                        // stack; mutation still owns the decoded stack below.
-                        let candidate=stack.clone();
                         let recipe_context=server.crafting_context(entity_id)?;
-                        let result=server.execute_menu_action_with_candidate(entity_id,&container,|menu| {
+                        let result=server.execute_menu_action(entity_id,&container,|menu| {
                             let mut packets=Vec::new();
+                            let worn=menu.worn_stacks();
                             match menu.inventory.set_creative_slot(slot, stack)? {
                                 CreativeSlotAction::Assigned{slot} => {
                                     packets.push(Packet{id:0x15,payload:menu.inventory.set_slot_payload(slot)?});
@@ -4581,8 +4561,8 @@ async fn play(
                                 },
                                 CreativeSlotAction::Drop(_) | CreativeSlotAction::Ignored => {},
                             }
-                            Ok(ClickOutcome{packets,..ClickOutcome::default()})
-                        },None,Some(candidate)).await;
+                            Ok(ClickOutcome{packets,equipped:menu.equipped_since(&worn)?,..ClickOutcome::default()})
+                        },None).await;
                         finish_menu_action(result,&container,&codec,&mut writer,&mut container_revision).await?;
                     },
                     0x24 => {
@@ -4590,7 +4570,8 @@ async fn play(
                         if sequence < 0 || !(0..=6).contains(&action) || !(0..=5).contains(&face) { bail!("invalid creative digging request"); }
                         server.record_player_action(entity_id)?;
                         if action==6 {
-                            container.transact(|menu| Ok(((),menu.swap_hands()?)))?;
+                            let equipped=container.transact(|menu| {let worn=menu.worn_stacks();let packets=menu.swap_hands()?;Ok((menu.equipped_since(&worn)?,packets))})?;
+                            server.players.write().map_err(|_|anyhow!("player registry lock poisoned"))?.stacks_equipped(entity_id,&equipped,&server.entity_events);
                             server.release_item_use(entity_id).await?;
                             continue;
                         }

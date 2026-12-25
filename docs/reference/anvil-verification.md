@@ -47,10 +47,9 @@ fixtures.
   never fall through to hidden InventoryMenu state.
 
 The admitted source slice is real alive unmounted Overworld/default
-configuration, finite source-proved item/name methods and no unresolved
-enchantment holders. Actual lifecycle XP pays for a take outside creative mode, and the
-anvil wears; tag-dependent repairs, nonliteral/unknown text, nonempty9/23 and unavailable
-multi-slot encounter order remain explicit errors. Source callbacks/default
+configuration. Actual lifecycle XP pays for a take outside creative mode, and the
+anvil wears; a name with a selector, score, NBT, keybind or unknown
+translation part remains an explicit refusal. Source callbacks/default
 criteria are certified from their actual owners. Independent readiness and
 process factory entropy acquisition are not falsely promised rollback; actual
 canonical gameplay/player-Level streams/items/IDs/outbox publication is staged.

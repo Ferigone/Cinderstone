@@ -480,8 +480,11 @@ impl FallingBlockTickHost for MainFallingTickHost<'_, '_> {
         ensure!(self.powder_landing.is_none(), "powder tick attempted a second independent landing");
         let owner = self.powder_owner.context("powder landing lacks its installed actual Block owner")?;
         require_concrete_powder_binding(owner, *original)?;
-        let admission = main_falling_block_powder::prepare_landing(&mut self.services,
-            owner, actor, *original, position, state, captured_replaced, flags)?;
+        let admission = match main_falling_block_powder::prepare_landing(&mut self.services,
+            owner, actor, *original, position, state, captured_replaced, flags) {
+            Ok(admission) => admission,
+            Err(reason) => { super::main_falling_block_spawn::report_refused_edit(&reason); return Ok(false); }
+        };
         self.powder_landing = Some(admission);
         self.powder_landing.as_mut().expect("retained actual powder landing")
             .commit_first(&mut self.services)

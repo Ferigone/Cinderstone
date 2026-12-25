@@ -1351,13 +1351,20 @@ fn validate_component_value(type_id: i32, value: &Value) -> Result<()> {
     Ok(())
 }
 
+/// `NbtOps` stores the elements of a mixed list as `{"": element}`.
+fn list_element(tag: &Tag) -> &Tag {
+    match tag {
+        Tag::Compound(fields) if fields.len() == 1 && fields[0].0 == "" => &fields[0].1,
+        _ => tag,
+    }
+}
 fn validate_text_component(tag: &Tag) -> Result<()> {
     match tag {
         Tag::String(_) => {}
         Tag::List { values, .. } => {
             ensure!(!values.is_empty(), "component list must have contents");
             for value in values {
-                validate_text_component(value)?;
+                validate_text_component(list_element(value))?;
             }
         }
         Tag::Compound(_) => {
@@ -1403,7 +1410,7 @@ fn validate_text_component(tag: &Tag) -> Result<()> {
                 };
                 ensure!(!values.is_empty(), "component extra must have contents");
                 for child in values {
-                    validate_text_component(child)?;
+                    validate_text_component(list_element(child))?;
                 }
             }
         }

@@ -15,6 +15,8 @@ pub(super) struct MainBlockRuntime {
     pub(super) queue:BlockTickScheduler,
     loaded:BTreeSet<(i32,i32)>, saved:BTreeMap<(i32,i32),Vec<SavedTick<u32>>>,
     stopped:Option<String>, native_source:bool, was_used:bool,
+    /// `Level.skyDarken` of the current level tick.
+    pub(super) sky_darken:i32,
     falling_owner:Option<main_falling_block_damage::NativeFallingDamageTypes>,
     concrete_powder_owner:Option<main_falling_block_powder::NativeConcretePowderOwner>,
 }
@@ -30,7 +32,7 @@ impl mc121_rust::entity_persistence::NativeBlockTickOwner for EditBlockTicks {
     }
 }
 impl MainBlockRuntime {
-    pub fn new(native_source:bool)->Self{Self{queue:BlockTickScheduler::new(),loaded:BTreeSet::new(),saved:BTreeMap::new(),stopped:None,native_source,was_used:false,falling_owner:None,concrete_powder_owner:None}}
+    pub fn new(native_source:bool)->Self{Self{queue:BlockTickScheduler::new(),loaded:BTreeSet::new(),saved:BTreeMap::new(),stopped:None,native_source,was_used:false,sky_darken:0,falling_owner:None,concrete_powder_owner:None}}
     pub(super) fn install_falling_owner(&mut self, owner:main_falling_block_damage::NativeFallingDamageTypes)->Result<()>{self.require_healthy()?;ensure!(self.falling_owner.is_none(),"falling callback owner was already installed");self.falling_owner=Some(owner);Ok(())}
     pub(super) fn falling_damage_types(&self)->Result<&main_falling_block_damage::NativeFallingDamageTypes>{self.require_healthy()?;self.falling_owner.as_ref().context("actual configured falling callback owner is unavailable")}
     /// Capture from the actual outgoing configuration once, after restoring
@@ -88,11 +90,14 @@ impl MainBlockRuntime{fn pending_chunks(&self)->Vec<(i32,i32)>{self.loaded.iter(
 }
 impl Server{
  pub(super) async fn tick_block_world(&self)->Result<MainBlockTickReport>{
-  let now=self.clock.read().map_err(|_|anyhow!("clock poisoned"))?.game_time;
+  let clock=*self.clock.read().map_err(|_|anyhow!("clock poisoned"))?;let now=clock.game_time;
   let b=self.border.read().map_err(|_|anyhow!("border poisoned"))?.bounds(self.epoch.elapsed().as_millis()as i64);let border=CollisionBorder{min_x:b.min_x,min_z:b.min_z,max_x:b.max_x,max_z:b.max_z};
   let mut world=self.world.write().await;let mut players=self.players.write().map_err(|_|anyhow!("players poisoned"))?;
   if players.block_runtime.was_used(){if let Some(source)=players.entity_source.as_mut(){source.observe_block_scheduler_use();}}
   if players.block_runtime.pending_count()==0{return Ok(MainBlockTickReport::default())}
+  // Level.updateSkyBrightness runs before the day time advances.
+  let day_time=clock.day_time.wrapping_sub(i64::from(clock.daylight_cycle));
+  players.block_runtime.sky_darken=mc121_rust::random_block_ticks::sky_darken(day_time,None,&players.world_context.weather());
   players.block_runtime.require_healthy()?;{let LivePlayers{block_runtime,chunk_runtime,..}=&mut*players;block_runtime.sync_saved(chunk_runtime,now)?;}
   let mut tickable=BTreeSet::new();for c in players.block_runtime.pending_chunks(){if main_fluid_simulation::current_block_ready(&players.chunk_runtime,c)?&&MainBlockRuntime::halo_ready(&players.chunk_runtime,c){let LivePlayers{block_runtime,chunk_runtime,..}=&mut*players;block_runtime.prepare_halo(&world,chunk_runtime,c,now)?;tickable.insert(c);}}
   let mut queue=std::mem::replace(&mut players.block_runtime.queue,BlockTickScheduler::new());let mut report=MainBlockTickReport::default();
@@ -107,6 +112,9 @@ impl Server{
    else if mc121_rust::native_block_entities::container_kind(state).is_some(){self.tick_native_container_block_locked(&mut world,&mut players,p,state,now,border)}
    else if main_falling_block_redstone::pressure_plate_profile(state)?.is_some(){self.tick_native_pressure_plate_locked(&mut world,&mut players,p,now,border)}
    else{players.tick_redstone_block(&mut world,p,now,border,&self.entity_events)}})();
+   // Level.setBlock runs its callbacks at once, so none may wait for the next
+   // tick of this phase: a falling block requires that all of them ran.
+   let done=done.and_then(|()|self.finish_block_phase(&mut world,&mut players,now,border));
    std::mem::swap(queue,&mut players.block_runtime.queue);done
   });players.block_runtime.queue=queue;
   if players.block_runtime.was_used(){if let Some(source)=players.entity_source.as_mut(){source.observe_block_scheduler_use();}}

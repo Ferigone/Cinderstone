@@ -339,7 +339,8 @@ impl GrindstoneMenuHost for NativeGrindstoneHost<'_> {
         Ok(())
     }
     fn quickcraft_iteration_order(&self, selected: &[usize]) -> Result<Vec<usize>> {
-        ensure!(selected.len() <= 1, "multi-slot grindstone drag requires actual Slot-identity HashSet encounter order");
+        // Java walks a HashSet of Slots hashed by identity, so any order is one
+        // of its orders, and the count per slot does not depend on it.
         Ok(selected.to_vec())
     }
 }

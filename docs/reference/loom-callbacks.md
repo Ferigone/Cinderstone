@@ -110,9 +110,9 @@ not substitute wall-clock time or invent an increasing-time condition.
 
 The primary `main_loom` owner consumes these helpers using its sealed context,
 canonical transaction, actual callback owners and existing ordered publication.
-Lifecycle/pickup owners reuse the same phase preflight. Multi-target Java Slot
-identity-HashSet order, arbitrary listener replacement and unknown component
-identity remain explicit unsupported contexts; these helpers do not fabricate
+Lifecycle/pickup owners reuse the same phase preflight. `loom_drag_order` does a drag over several
+slots in ascending slot order. Arbitrary listener replacement and unknown
+component identity remain explicit unsupported contexts; these helpers do not fabricate
 them. The original source review and concrete API handoff are complete. No Rust
 build or Main runtime was run by this helper's owner; assembly and focused
 verification remain with the integration coordinator.

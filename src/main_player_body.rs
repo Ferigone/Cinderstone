@@ -9,7 +9,7 @@ use mc121_rust::{
     entity_move::{self, EntityMoveWorld, ProfileEvent},
     entity_state::EntityPhysicalState,
     main_player_motion::{
-        FallParticles, PlayerBodyTickHooks, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks,
+        FallParticles, PlayerBodyTickHooks, PlayerImpulseContext, PlayerMotion, PlayerMotionFrame, PlayerMotionHooks,
         PlayerMoveHooks, PlayerTeleportRequest,
     },
     player_body::{self, PlayerBodyHooks, PlayerBodyPhase, PlayerBodyState},
@@ -415,8 +415,8 @@ impl PlayerMotionHooks for BodyHooks<'_> {
     fn food_exhaustion(&mut self, s: &EntityPhysicalState, amount: f32) -> Result<()> {
         self.motion(|h| h.food_exhaustion(s, amount))
     }
-    fn fall_on(&mut self, s: &EntityPhysicalState, fall_distance: f32) -> Result<()> {
-        self.motion(|h| h.fall_on(s, fall_distance))
+    fn fall_on(&mut self, s: &EntityPhysicalState, fall_distance: f32, impulse: &mut PlayerImpulseContext) -> Result<()> {
+        self.motion(|h| h.fall_on(s, fall_distance, impulse))
     }
     fn hit_ground(&mut self, s: &EntityPhysicalState, b: u32) -> Result<()> {
         self.motion(|h| h.hit_ground(s, b))?;
@@ -429,7 +429,9 @@ impl PlayerMotionHooks for BodyHooks<'_> {
         s: &EntityPhysicalState,
         p: entity_move::BlockPos,
     ) -> Result<()> {
-        self.motion(|h| h.on_changed_block(w, s, p))
+        self.motion(|h| h.on_changed_block(w, s, p))?;
+        self.players.run_location_effects(self.id, w, s, self.events);
+        Ok(())
     }
     fn fall_particles(&mut self, s: &EntityPhysicalState, p: FallParticles) -> Result<()> {
         self.motion(|h| h.fall_particles(s, p))
@@ -581,6 +583,14 @@ impl PlayerBodyHooks for BodyHooks<'_> {
         body: &mut PlayerBodyState,
     ) -> Result<()> {
         match p {
+            PlayerBodyPhase::EnchantmentTick => {
+                self.players.tick_location_effects(self.id, w, m, self.events);
+                Ok(())
+            }
+            PlayerBodyPhase::BlockPosition => {
+                self.players.enter_block(self.id, w, &m.physical, self.events);
+                self.refresh_motion(m)
+            }
             PlayerBodyPhase::WallAndBorder => {
                 if main_player_environment::in_wall(w, &m.physical)? {
                     self.body_hurt(&m.physical, "in_wall", 1.)?;
@@ -591,7 +601,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
             }
             PlayerBodyPhase::Effects => self.effects(m, |host| player_effects::tick_effects(host)),
             PlayerBodyPhase::Equipment => {
-                self.players.update_equipment_attributes(self.id);
+                self.players.update_equipment(self.id, w, &m.physical, self.events);
                 self.refresh_motion(m)
             }
             PlayerBodyPhase::ItemUse => {
@@ -713,8 +723,7 @@ impl PlayerBodyHooks for BodyHooks<'_> {
                                 if let Some(candidate) = candidate {
                                     match anvils.preflight_inventory_pickup(actor_id, pickup, inventory, candidate, hooks) {
                                         Ok(()) => Ok(ExternalMenuPickupResult::Admit),
-                                        Err(error) if error.is::<main_anvil_context::UnsupportedAnvilEnchantmentContext>()
-                                            || error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
+                                        Err(error) if error.is::<main_workstation_components::UnsupportedFoodIdentity>() =>
                                             Ok(ExternalMenuPickupResult::Refuse),
                                         Err(error) => Err(error),
                                     }

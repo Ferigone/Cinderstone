@@ -386,15 +386,15 @@ The fixed planning checklist has **100 named, unweighted delivery items** at
 
 | Checklist indicator | Recorded implementation scope |
 | --- | ---: |
-| Native code deliveries | **63/100** |
-| Deliveries connected to the main server | **59/100** |
+| Native code deliveries | **64/100** |
+| Deliveries connected to the main server | **60/100** |
 
 These are **planning-checklist indicators**, not percentages of Minecraft's
 functional compatibility, engineering effort or remaining time. Partial features
 can be implemented without completing a broader checklist item. The machine
 readable source of truth is [`progress/checklist.json`](progress/checklist.json).
 The denominator and definition change only with an explicit scope-version change.
-The latest increment closes the existing `survival_combat.5` delivery; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
+The latest increment closes the existing `items.4` delivery; it does not redefine other rows or establish a percentage of full Minecraft compatibility.
 
 ## Development
 

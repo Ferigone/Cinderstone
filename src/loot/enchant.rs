@@ -247,8 +247,8 @@ fn weighted_random(
     Ok(None)
 }
 
-/// `Enchantment.areCompatible`.
-fn are_compatible(first: usize, second: usize) -> bool {
+/// `Enchantment.areCompatible` of two registry indices.
+pub fn are_compatible(first: usize, second: usize) -> bool {
     let a = &facts().enchantments[first];
     let b = &facts().enchantments[second];
     first != second && !a.excludes(&b.id) && !b.excludes(&a.id)

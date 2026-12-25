@@ -15,7 +15,7 @@ use super::{main_falling_block_spawn::ActualFallingBlockEditServices,
 pub(super) struct MainRedstoneRuntime{pub(super) engine:redstone::RedstoneRuntime,native:bool,limit:i32,stopped:Option<String>}
 impl MainRedstoneRuntime{pub fn new(native:bool)->Self{Self{engine:redstone::RedstoneRuntime::new(),native,limit:1_000_000,stopped:None}}pub fn configure_neighbor_limit(&mut self,v:i32){self.limit=v;}pub fn require_healthy(&self)->Result<()>{ensure!(self.native,"native redstone source unavailable");ensure!(self.stopped.is_none(),"redstone stopped: {:?}",self.stopped);Ok(())}}
 struct NeighborTask{p:P,source:u32,next:usize,except:Option<Direction>}
-struct Host<'a>{world:&'a mut WorldBackend,fluid:main_fluid_simulation::MainFluidHost<'a>,queue:&'a mut block_ticks::BlockTickScheduler,order:&'a mut i64,sounds:&'a mut RuntimeEntities,now:i64,actors:NativePlateQuery<'a>,work:NeighborWork,exclude:Option<i32>,fluid_done:bool}
+struct Host<'a>{world:&'a mut WorldBackend,fluid:main_fluid_simulation::MainFluidHost<'a>,queue:&'a mut block_ticks::BlockTickScheduler,order:&'a mut i64,sounds:&'a mut RuntimeEntities,now:i64,actors:NativePlateQuery<'a>,work:NeighborWork,exclude:Option<i32>,fluid_done:bool,sky_darken:i32}
 impl SignalWorld for Host<'_>{fn block(&mut self,p:P)->Result<u32>{self.world.block(p.0,p.1,p.2)}}
 struct NeighborWork { limit:i32,count:i32,working:bool,pending:Vec<NeighborTask> }
 impl NeighborWork { fn new(limit:i32)->Self {Self {limit,count:0,working:false,pending:Vec::new()}} }
@@ -45,11 +45,17 @@ impl NeighborDispatch for Host<'_> {
  fn neighbor_work(&mut self)->&mut NeighborWork {&mut self.work}
  fn fluid_callbacks_done(&self)->bool {self.fluid_done}
 }
-impl Host<'_> {fn notify(&mut self,p:P,source:u32,except:Option<Direction>)->Result<()> {
+impl Host<'_> {
+ /// `Level.setBlockAndUpdate` of frosted ice and the game event of Frost Walker.
+ fn freeze(&mut self,p:P)->Result<bool> {
+  let ice=mc121_rust::placement::block_named("minecraft:frosted_ice")?;self.set_block(p,ice,3)?;
+  let frozen=self.block(p)?==ice;if frozen{self.game_event(p,"minecraft:block_place")?;}Ok(frozen)
+ }
+ fn notify(&mut self,p:P,source:u32,except:Option<Direction>)->Result<()> {
  dispatch_neighbors(self,p,source,except)
 }}
 impl RedstoneWorld for Host<'_>{
- fn set_block(&mut self,p:P,s:u32,flags:u32)->Result<()>{let old=self.world.block(p.0,p.1,p.2)?;let changes=self.fluid.set_block_or_skip(self.world,p,s,flags,super::main_fluid_simulation::PrimaryCallbacks::Full)?;if self.world.block(p.0,p.1,p.2)?!=s{return Ok(())}self.fluid.interactions.mark_redstone_primary(p,old,s);redstone::on_changed(self,p,old,s)?;mc121_rust::fluid_simulation::FluidSimulationHost::block_changes(&mut self.fluid,&changes)}
+ fn set_block(&mut self,p:P,s:u32,flags:u32)->Result<()>{let old=self.world.block(p.0,p.1,p.2)?;let changes=self.fluid.set_block_or_skip(self.world,p,s,flags,super::main_fluid_simulation::PrimaryCallbacks::Full)?;if self.world.block(p.0,p.1,p.2)?!=s{return Ok(())}self.fluid.interactions.mark_redstone_primary(p,old,s);redstone::on_changed_after_fluid(self,p,old,s)?;mc121_rust::fluid_simulation::FluidSimulationHost::block_changes(&mut self.fluid,&changes)}
  fn schedule(&mut self,p:P,s:u32,delay:i32,priority:TickPriority)->Result<()>{block_ticks::schedule(self.queue,p,s,self.now,delay,priority,self.order)?;Ok(())}
  fn has_scheduled(&self,p:P,s:u32)->Result<bool>{Ok(self.queue.has_scheduled_tick(block_ticks::pos(p),&block_ticks::key(s)?))}
  fn will_tick(&mut self,p:P,s:u32)->Result<bool>{Ok(self.queue.will_tick_this_tick(block_ticks::pos(p),&block_ticks::key(s)?))}
@@ -60,9 +66,14 @@ impl RedstoneWorld for Host<'_>{
  fn entities_on_plate(&mut self,p:P,mobs_only:bool)->Result<usize>{self.actors.count(self.sounds,p,mobs_only)}
  fn arrow_on_button(&mut self,_:P,_:u32)->Result<bool>{Ok(false)} // actual indexed native classes contain no Arrow.
  fn random_float(&mut self)->Result<f32>{Ok(self.sounds.world_random_mut().next_f32())}
+ fn random_below(&mut self,bound:i32)->Result<i32>{Ok(self.sounds.world_random_mut().next_bounded_i32(bound)?)}
+ // Without light the ice stays as it is. That must not end the level tick.
+ fn local_brightness(&mut self,p:P)->Result<i32>{let WorldBackend::Fixture(flat)=&*self.world else{bail!("native light source is unavailable")};
+  let read=(||{let light=self.fluid.chunks.native_lighting_mut()?;light.require_current(flat)?;Ok(i32::from(light.raw_brightness(flat,p,u8::try_from(self.sky_darken)?)?))})();
+  Ok(read.unwrap_or_else(|error:anyhow::Error|{super::main_world_interactions::report_once("block_light_unavailable",&format!("{error:#}"));0}))}
  fn schedule_water(&mut self,p:P)->Result<()>{self.fluid.interactions.append(-1,[mc121_rust::world_interactions::InteractionEvent::ScheduleWaterTick{position:p}]);Ok(())}
 }
-#[derive(Clone,Copy)]enum Action{Changed(P,u32,u32),Neighbors(P,u32),Tick(P),Use(P,bool,Option<i32>),Inside(P),Placed(P,u32)}
+#[derive(Clone,Copy)]enum Action{Changed(P,u32,u32),Neighbors(P,u32),Tick(P),Use(P,bool,Option<i32>),Inside(P),Placed(P,u32),Freeze(P)}
 impl LivePlayers{
  fn redstone_frame(&mut self,world:&mut WorldBackend,now:i64,border:CollisionBorder,events:&broadcast::Sender<PlayerEvent>,action:Action,override_body:Option<&mc121_rust::entity_state::EntityPhysicalState>)->Result<bool>{
   if let Action::Changed(_,old,new)=action{let a=redstone::block(old)?;let b=redstone::block(new)?;if (a.min==b.min||matches!(a.on_remove.as_str(),"dtb"|"dfy"))&&matches!(b.on_place.as_str(),"dtb"|"dfy"|"dko"|"diy"){return Ok(true)}}
@@ -72,7 +83,7 @@ impl LivePlayers{
   self.entity_source.as_ref().context("native redstone source owner is unavailable")?
       .require_owned_callback_world(world)
       .context("validating the actual native redstone callback world")?;
-  let p=match action{Action::Changed(p,..)|Action::Neighbors(p,..)|Action::Tick(p)|Action::Use(p,..)|Action::Inside(p)|Action::Placed(p,..)=>p};
+  let p=match action{Action::Changed(p,..)|Action::Neighbors(p,..)|Action::Tick(p)|Action::Use(p,..)|Action::Inside(p)|Action::Placed(p,..)|Action::Freeze(p)=>p};
   self.block_runtime.prepare_halo(world,&self.chunk_runtime,(p.0.div_euclid(16),p.2.div_euclid(16)),now)?;
   let snapshots=self.registry.snapshot();
   let external=capture_external_trigger_bodies(&self.item_runtime,
@@ -82,18 +93,21 @@ impl LivePlayers{
       ensure!(self.item_runtime.entity_kind(handle)==Some(mc121_rust::runtime_entity_index::EntityKind::Player),
           "actual current redstone body is not the expected Player");Ok((handle,body))}).transpose()?;
   let Self{block_runtime,redstone_runtime,fluid_runtime,chunk_runtime,item_runtime,gameplay,world_interactions,entity_source,world_revision,random_block_ticks,registry,player_motion_runtime,fluid_drops,..}=self;
-  block_runtime.mark_used();if let Some(source)=entity_source.as_mut(){source.observe_block_scheduler_use();}let exclude=if let Action::Use(_,_,id)=action{id}else{None};
+  let sky_darken=block_runtime.sky_darken;block_runtime.mark_used();if let Some(source)=entity_source.as_mut(){source.observe_block_scheduler_use();}let exclude=if let Action::Use(_,_,id)=action{id}else{None};
   let fluid=main_fluid_simulation::MainFluidHost{chunks:chunk_runtime,gameplay,interactions:world_interactions,entity_source,revision:world_revision,events,players:snapshots,active_items:item_runtime.item_count(),border,random_ticks:Some(random_block_ticks),detached:Some(fluid_drops),loot:None,deferred:false};
   let actors=NativePlateQuery {registry,motion:player_motion_runtime,external:&external,trigger};
-  let mut host=Host{world,fluid,queue:&mut block_runtime.queue,order:&mut fluid_runtime.sub_tick_order,sounds:item_runtime,now,actors,work:NeighborWork::new(redstone_runtime.limit),exclude,fluid_done:matches!(action,Action::Neighbors(..))};
-  let result=match action{Action::Changed(p,a,b)=>redstone::on_changed_after_fluid(&mut host,p,a,b).map(|_|true),Action::Neighbors(p,s)=>host.notify(p,s,None).map(|_|true),Action::Tick(p)=>redstone::scheduled_tick(&mut redstone_runtime.engine,&mut host,p,now).map(|_|true),Action::Use(p,may_build,_)=>redstone::use_block(&mut host,p,may_build),Action::Inside(p)=>redstone::entity_inside(&mut host,p),Action::Placed(p,s)=>redstone::placed_by(&mut host,p,s).map(|_|true)};
-  // The edit waits for the chunks around it, so the tick comes back.
-  let result=result.and_then(|done|{if let Action::Tick(p)=action{if std::mem::take(&mut host.fluid.deferred){let state=host.world.block(p.0,p.1,p.2)?;host.schedule(p,state,20,TickPriority::Normal)?;}}Ok(done)});
+  let ticked=if let Action::Tick(p)=action{Some((p,block_ticks::key(world.block(p.0,p.1,p.2)?)?))}else{None};
+  let mut host=Host{world,fluid,queue:&mut block_runtime.queue,order:&mut fluid_runtime.sub_tick_order,sounds:item_runtime,now,actors,work:NeighborWork::new(redstone_runtime.limit),exclude,fluid_done:matches!(action,Action::Neighbors(..)),sky_darken};
+  let result=match action{Action::Changed(p,a,b)=>redstone::on_changed_after_fluid(&mut host,p,a,b).map(|_|true),Action::Neighbors(p,s)=>host.notify(p,s,None).map(|_|true),Action::Tick(p)=>redstone::scheduled_tick(&mut redstone_runtime.engine,&mut host,p,now).map(|_|true),Action::Use(p,may_build,_)=>redstone::use_block(&mut host,p,may_build),Action::Inside(p)=>redstone::entity_inside(&mut host,p),Action::Placed(p,s)=>redstone::placed_by(&mut host,p,s).map(|_|true),Action::Freeze(p)=>host.freeze(p)};
+  // The edit waits for the chunks around it, so the tick comes back, unless the
+  // tick replaced its own block before.
+  let result=result.and_then(|done|{if let Some((p,ticked))=ticked{if std::mem::take(&mut host.fluid.deferred){let state=host.world.block(p.0,p.1,p.2)?;if block_ticks::key(state)?==ticked{host.schedule(p,state,20,TickPriority::Normal)?;}}}Ok(done)});
   if let Err(e)=&result{redstone_runtime.stopped=Some(format!("{e:#}"));}result
  }
  pub(super) fn observe_redstone_change(&mut self,w:&mut WorldBackend,p:P,old:u32,new:u32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Changed(p,old,new),None).map(|_|())}
  pub(super) fn observe_redstone_neighbors(&mut self,w:&mut WorldBackend,p:P,source:u32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Neighbors(p,source),None).map(|_|())}
  pub(super) fn tick_redstone_block(&mut self,w:&mut WorldBackend,p:P,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Tick(p),None).map(|_|())}
+ pub(super) fn freeze_water(&mut self,w:&mut WorldBackend,p:P,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<bool>{self.redstone_frame(w,now,border,e,Action::Freeze(p),None)}
  pub(super) fn redstone_set_placed_by(&mut self,w:&mut WorldBackend,p:P,s:u32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<()>{self.redstone_frame(w,now,border,e,Action::Placed(p,s),None).map(|_|())}
  pub(super) fn use_redstone_block(&mut self,w:&mut WorldBackend,p:P,id:i32,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<bool>{let may=self.registry.get(id).and_then(|v|self.player_lifecycle.get(&v.profile.uuid)).context("redstone actor lifecycle missing")?.abilities.may_build;self.redstone_frame(w,now,border,e,Action::Use(p,may,Some(id)),None)}
  pub(super) fn redstone_entity_inside_with_body(&mut self,w:&mut WorldBackend,p:P,body:&mc121_rust::entity_state::EntityPhysicalState,now:i64,border:CollisionBorder,e:&broadcast::Sender<PlayerEvent>)->Result<bool>{self.redstone_frame(w,now,border,e,Action::Inside(p),Some(body))}
